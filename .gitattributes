@@ -1,0 +1,7 @@
+# 统一使用 LF，避免 Windows CRLF 影响 macOS runner 上的 Makefile / shell 脚本
+* text=auto eol=lf
+
+# 二进制资源不做换行转换
+*.png binary
+*.svg text eol=lf
+*.deb binary
