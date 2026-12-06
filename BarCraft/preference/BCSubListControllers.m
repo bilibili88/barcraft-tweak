@@ -5,10 +5,11 @@
 
 #import "BCSubListControllers.h"
 
+// 参数本身已经是 ObjC 字符串字面量（@"Time"），宏里不要再加 @
 #define BC_DEFINE_PANE(CLASS_NAME, PANE_NAME, PANE_TITLE) \
 @implementation CLASS_NAME \
-- (NSString *)paneName { return @PANE_NAME; } \
-- (NSString *)paneTitle { return @PANE_TITLE; } \
+- (NSString *)paneName { return PANE_NAME; } \
+- (NSString *)paneTitle { return PANE_TITLE; } \
 @end
 
 BC_DEFINE_PANE(BCTimeListController,         @"Time",         @"时间显示设置")
