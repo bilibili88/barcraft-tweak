@@ -462,9 +462,6 @@ static NSInteger const BCTagBase = 700000;
     }
 
     NSString *detail = row.detail;
-    if (detail.length == 0 && [row.cellName isEqualToString:@"PSEditTextCell"]) {
-        detail = [self stringForRow:row];
-    }
 
     [cell applyIcon:[self iconForRow:row]
               emoji:row.emoji
