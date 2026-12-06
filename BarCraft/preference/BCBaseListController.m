@@ -75,9 +75,7 @@ static NSInteger const BCTagBase = 700000;
 
     // 系统有可能在 super viewDidLoad 里绕过 specifiers getter 直接改写 _specifiers，
     // 这里再补一次占位，保证任何 _specifiers[section] 访问都落在合法范围内。
-    if (_specifiers.count < BCPlaceholderSpecifiers) {
-        [self specifiers];
-    }
+    [self specifiers];
 
     self.paneBundle = [NSBundle bundleForClass:[self class]];
     self.paneSections = [BCPaneModel sectionsFromPlistName:self.paneName bundle:self.paneBundle];
@@ -470,16 +468,28 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 /// 而表格有十几个 section，系统实现一取就：
 ///   -[__NSArrayM objectAtIndex:] -> NSRangeException -> abort()
 /// 塞一批占位之后，任何 _specifiers[section] 访问都落在合法范围内。
+///
+/// 这里用 runtime API 拿 ivar，而不是直接写 _specifiers：
+/// 直接访问父类 ivar 会引入 _OBJC_IVAR_$_PSListController._specifiers 这个
+/// 外部符号（非 fragile ABI 下 ivar 偏移由类所在的镜像导出），
+/// 我们的链接 stub 并不提供它，直接访问会链接失败。
 - (NSArray *)specifiers {
-    if (_specifiers != nil && _specifiers.count >= BCPlaceholderSpecifiers) {
-        return _specifiers;
+    Ivar ivar = class_getInstanceVariable([PSListController class], "_specifiers");
+    if (ivar == NULL) {
+        return @[];
     }
+
+    NSArray *current = object_getIvar(self, ivar);
+    if (current.count >= BCPlaceholderSpecifiers) {
+        return current;
+    }
+
     NSMutableArray *placeholders = [NSMutableArray arrayWithCapacity:BCPlaceholderSpecifiers];
     for (NSInteger i = 0; i < BCPlaceholderSpecifiers; i++) {
         [placeholders addObject:[PSSpecifier emptyGroupSpecifier]];
     }
-    _specifiers = placeholders;
-    return _specifiers;
+    object_setIvar(self, ivar, placeholders);
+    return placeholders;
 }
 
 /// v1.0.3 崩溃点（Preferences 进程，Preferences 框架内）：
