@@ -8,7 +8,8 @@ BUNDLE_NAME = BarCraftPreference
 BarCraftPreference_FILES = BCRootListController.m BCSubListControllers.m
 BarCraftPreference_EXTRA_FRAMEWORKS = CepheiPrefs Cephei
 BarCraftPreference_FRAMEWORKS = Foundation UIKit
-BarCraftPreference_PRIVATE_FRAMEWORKS = Preferences
+# Preferences 框架由 CepheiPrefs/运行时提供，下载的 Theos SDK 中可能不含该私有框架
+# 不显式链接：ObjC 消息在运行时解析，避免 ld 报 framework not found
 BarCraftPreference_CFLAGS = -fobjc-arc -Wno-unused-parameter
 
 include $(THEOS_MAKE_PATH)/bundle.mk
