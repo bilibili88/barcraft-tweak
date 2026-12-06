@@ -13,6 +13,8 @@ BarCraftPreference_FRAMEWORKS = Foundation UIKit
 # Preferences 私有框架不显式链接：下载的 Theos SDK 中可能不含它，
 # PSListController / PSSpecifier 在运行时由设置进程提供，ObjC 消息动态解析。
 BarCraftPreference_CFLAGS = -fobjc-arc -Wno-unused-parameter -Wno-error
+# PSListController 是系统私有类，运行时由设置进程提供，链接期用动态查找
+BarCraftPreference_LDFLAGS += -undefined dynamic_lookup
 
 include $(THEOS_MAKE_PATH)/bundle.mk
 
