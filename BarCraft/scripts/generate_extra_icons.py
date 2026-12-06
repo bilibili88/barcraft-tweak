@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""补充生成 4 个原创模块图标：天气 / 临退模式 / 常用手势 / 实用功能。"""
+"""生成 BarCraft 补充模块图标：天气 / 临退 / 手势 / 实用 / 悬浮。"""
 from pathlib import Path
+
+from icon_common import render_icon
 
 ROOT = Path(__file__).resolve().parent.parent
 PNG_DIR = ROOT / "preference" / "Resources"
 SVG_DIR = ROOT / "Resources" / "icons"
-SIZE = 60
-PNG_SIZE = 90
-PNG_DPI = 216
+TARGETS = (
+    ("", 87, 216),
+    ("@2x", 58, 144),
+    ("@3x", 87, 216),
+)
 
-# (文件名, 背景色, 图形名)
 EXTRA = [
     ("bc_weather", "#F5A623", "weather"),
     ("bc_escape",  "#1EB8C4", "shield"),
@@ -28,58 +31,22 @@ SVG_SHAPES = {
 }
 
 
-def draw_png(name, bg, shape, out_path):
-    from PIL import Image, ImageDraw
-    img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((2, 2, SIZE - 3, SIZE - 3), radius=14, fill=bg)
-    if shape == "weather":
-        d.ellipse((15, 15, 33, 33), outline="white", width=3)
-        for x1, y1, x2, y2 in [(24,7,24,12),(24,36,24,41),(7,24,12,24),(36,24,41,24),(12,12,15,15),(33,33,36,36),(33,12,36,15),(12,33,15,36)]:
-            d.line((x1, y1, x2, y2), fill="white", width=3)
-        d.ellipse((16, 30, 36, 46), fill="white")
-        d.ellipse((26, 26, 48, 46), fill="white")
-        d.rectangle((16, 38, 48, 46), fill="white")
-    elif shape == "shield":
-        d.polygon([(30,9),(48,16),(48,30),(44,41),(30,51),(16,41),(12,30),(12,16)], outline="white", width=3)
-        d.line((30,9,30,51), fill="white", width=3)
-        d.polygon([(33,16),(21,33),(29,33),(26,45),(40,27),(32,27)], fill="white")
-    elif shape == "hand":
-        for cx in (26, 34, 42):
-            d.rounded_rectangle((cx-4, 14 if cx==26 else (12 if cx==34 else 18), cx+4, 34), radius=4, outline="white", width=3)
-        d.rounded_rectangle((12, 26, 46, 48), radius=8, outline="white", width=3)
-        d.rounded_rectangle((8, 30, 18, 42), radius=4, outline="white", width=3)
-    elif shape == "gear":
-        d.ellipse((19, 19, 41, 41), outline="white", width=5)
-        d.ellipse((26, 26, 34, 34), fill="white")
-        import math
-        for i in range(8):
-            a = i * math.pi / 4
-            cx = 30 + 15 * math.cos(a)
-            cy = 30 + 15 * math.sin(a)
-            d.ellipse((cx-3.5, cy-3.5, cx+3.5, cy+3.5), fill="white")
-    elif shape == "float":
-        d.rounded_rectangle((10, 16, 50, 44), radius=6, outline="white", width=3)
-        d.line((16, 26, 30, 26), fill="white", width=3)
-        d.line((16, 34, 24, 34), fill="white", width=3)
-        d.ellipse((32, 25, 46, 39), outline="white", width=3)
-    out_dir = out_path.parent
-    # 基础名也输出 90px+216DPI（scale=3），保证 imageWithContentsOfFile 直接读时也清晰
-    hi = img.resize((90, 90), Image.LANCZOS)
-    hi.save(out_dir / f"{name}.png", "PNG", dpi=(216, 216))
-    img.resize((60, 60), Image.LANCZOS).save(out_dir / f"{name}@2x.png", "PNG")
-    hi.save(out_dir / f"{name}@3x.png", "PNG")
-
-
 def main():
     PNG_DIR.mkdir(parents=True, exist_ok=True)
     SVG_DIR.mkdir(parents=True, exist_ok=True)
+
     for name, bg, shape in EXTRA:
-        draw_png(name, bg, shape, PNG_DIR / f"{name}.png")
-        (SVG_DIR / f"{name}.svg").write_text(
-            f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60" width="60" height="60">\n  <rect x="2" y="2" width="56" height="56" rx="14" fill="{bg}"/>\n  {SVG_SHAPES[shape]}\n</svg>\n',
-            encoding="utf-8")
-        print("generated", name)
+        for suffix, size, dpi in TARGETS:
+            image = render_icon(bg, shape, size)
+            image.save(PNG_DIR / f"{name}{suffix}.png", "PNG", dpi=(dpi, dpi))
+        svg = f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60" width="60" height="60">
+  <rect x="2" y="2" width="56" height="56" rx="14" fill="{bg}"/>
+  {SVG_SHAPES[shape]}
+</svg>
+'''
+        (SVG_DIR / f"{name}.svg").write_text(svg, encoding="utf-8")
+        print(f"generated {name}.png / {name}@2x.png / {name}@3x.png")
 
 
 if __name__ == "__main__":

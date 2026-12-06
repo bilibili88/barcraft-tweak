@@ -15,7 +15,7 @@
 		<key>bundle</key>
 		<string>BarCraftPreference</string>
 		<key>controller</key>
-		<string>BCRootListController</string>
+		<string>BCRootViewController</string>
 	</dict>
 </dict>
 </plist>
