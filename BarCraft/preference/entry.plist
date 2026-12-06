@@ -4,18 +4,18 @@
 <dict>
 	<key>entry</key>
 	<dict>
+		<key>bundle</key>
+		<string>BarCraftPreference</string>
 		<key>cell</key>
 		<string>PSLinkCell</string>
-		<key>label</key>
-		<string>BarCraft</string>
+		<key>detail</key>
+		<string>BCRootListController</string>
 		<key>icon</key>
 		<string>bc_entry.png</string>
 		<key>isController</key>
 		<true/>
-		<key>bundle</key>
-		<string>BarCraftPreference</string>
-		<key>controller</key>
-		<string>BCRootListController</string>
+		<key>label</key>
+		<string>BarCraft</string>
 	</dict>
 </dict>
 </plist>

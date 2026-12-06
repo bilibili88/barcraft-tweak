@@ -62,7 +62,10 @@
                                               bundle:(NSBundle *)bundle {
     if (plistName.length == 0 || bundle == nil) return @[];
 
-    NSString *path = [bundle pathForResource:plistName ofType:@"plist"];
+    // 面板自己的 plist 统一加 BC 前缀：系统 PSListController 会自动去读 bundle 里的
+    // Root.plist，我们的页面文件不叫这个名字，就不会和系统解析器抢同一份数据。
+    NSString *resourceName = [@"BC" stringByAppendingString:plistName];
+    NSString *path = [bundle pathForResource:resourceName ofType:@"plist"];
     if (path.length == 0) return @[];
 
     NSDictionary *root = [NSDictionary dictionaryWithContentsOfFile:path];

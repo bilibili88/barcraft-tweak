@@ -396,9 +396,9 @@ PAGES["Appearance"] = page("深浅色独立样式", [
 
 def main():
     for name, obj in PAGES.items():
-        with open(RES / f"{name}.plist", "wb") as f:
+        with open(RES / f"BC{name}.plist", "wb") as f:
             plistlib.dump(obj, f)
-        print("written", name + ".plist", len(obj["items"]), "rows")
+        print("written", "BC" + name + ".plist", len(obj["items"]), "rows")
 
     new_keys = {k:v for k,v in KEYS.items() if k not in EXISTING}
     (ROOT / "scripts" / "new_keys.json").write_text(

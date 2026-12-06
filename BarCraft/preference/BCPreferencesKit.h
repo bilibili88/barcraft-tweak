@@ -14,7 +14,7 @@
 /// 面板版本号：构建时由 preference/Makefile 从 ../control 的 Version 字段注入，
 /// 保证面板里显示的版本号与 deb 包版本永远一致。
 #ifndef BC_VERSION_STRING
-#define BC_VERSION_STRING @"1.0.1"
+#define BC_VERSION_STRING @"1.0.2"
 #endif
 
 /// 卡片行左侧图标边长

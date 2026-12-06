@@ -46,6 +46,11 @@ static NSInteger const BCTagBase = 700000;
     self.rootPane = [self.paneName isEqualToString:@"Root"];
     self.title = self.paneTitle;
 
+    // 页面配置没读到时给一行提示，避免出现「进得去但整页空白」这种情况
+    if (self.paneSections.count == 0) {
+        self.paneSections = @[[self placeholderSection]];
+    }
+
     UITableView *table = [self resolveTableView];
     [self configureTable:table];
     self.paneTable = table;
@@ -98,6 +103,19 @@ static NSInteger const BCTagBase = 700000;
 }
 
 #pragma mark - 表格
+
+/// 页面 plist 缺失时的兜底分组
+- (BCPaneSection *)placeholderSection {
+    BCPaneRow *row = [[BCPaneRow alloc] init];
+    row.label = [NSString stringWithFormat:@"未读取到页面配置（缺少 BC%@.plist）", self.paneName];
+    row.rowStyle = BCPaneRowStyleInfoCenter;
+
+    BCPaneSection *section = [[BCPaneSection alloc] init];
+    section.header = @"";
+    section.footer = @"请确认 BarCraftPreference.bundle 已完整安装";
+    section.rows = @[row];
+    return section;
+}
 
 /// 找到承载内容的 UITableView。
 /// 系统偏好页的结构是 PSListController 的 view 本身就是一张分组表格，
@@ -684,7 +702,8 @@ static NSInteger const BCTagBase = 700000;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
-                                   "1.0.1  设置面板按 NiceBarX 卡片样式 1:1 重绘，修复点击闪退\n"
+                                   "1.0.2  修复点击设置闪退：入口用 detail 键指定控制器，补齐 NSPrincipalClass\n"
+                                   "1.0.1  设置面板按 NiceBarX 卡片样式 1:1 重绘\n"
                                    "1.0.0  首个可运行版本",
                                    BC_VERSION_STRING];
     [self showMessageWithTitle:@"更新日志" message:message];

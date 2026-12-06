@@ -68,7 +68,7 @@ root = {
     "title": "BarCraft",
 }
 
-with open("BarCraft/preference/Resources/Root.plist", "wb") as fh:
+with open("BarCraft/preference/Resources/BCRoot.plist", "wb") as fh:
     plistlib.dump(root, fh, sort_keys=True)
 
-print("Root.plist written, items =", len(items))
+print("BCRoot.plist written, items =", len(items))
