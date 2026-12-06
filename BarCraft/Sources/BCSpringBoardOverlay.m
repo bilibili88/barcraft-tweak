@@ -22,11 +22,11 @@ static NSInteger const kBCOverlayCornerTag     = 0x42434331; // "BCC1"
 static NSInteger const kBCOverlayStatusBarTag  = 0x42435331; // "BCS1"
 static NSInteger const kBCOverlayTransientTag  = 0x42435431; // "BCT1"
 
-// 手势 action 对应的 plist 值（与 Gesture.plist titles 一致）
-static NSInteger const kBCTapActionRefresh       = 1; // 刷新状态栏
-static NSInteger const kBCTapActionBatteryDetail = 2; // 显示电池详情
-static NSInteger const kBCSwipeActionAppearance  = 1; // 切换深浅色配色
-static NSInteger const kBCSwipeActionWeather     = 2; // 显示天气
+// 统一动作编号：plist 里点击/滑动都填 1 或 2，按来源重映射到不同编号
+static NSInteger const kBCActionRefresh        = 1; // 刷新状态栏（点击 1）
+static NSInteger const kBCActionBatteryDetail  = 2; // 显示电池详情（点击 2）
+static NSInteger const kBCActionAppearance     = 3; // 切换深浅色（滑动 1 -> 3）
+static NSInteger const kBCActionWeather        = 4; // 显示天气（滑动 2 -> 4）
 
 // 图标点击手势上挂的 bundle id
 static char kBCBundleIDKey;
@@ -247,42 +247,46 @@ static NSString *BCBatteryDetailText(void) {
 
 - (void)onCornerSingleTap:(UITapGestureRecognizer *)recognizer {
     BCPreferences *prefs = [BCPreferences sharedInstance];
-    [self runAction:prefs.gestureSingleTopRight];
+    [self runAction:prefs.gestureSingleTopRight fromSwipe:NO];
 }
 
 - (void)onCornerDoubleTap:(UITapGestureRecognizer *)recognizer {
     BCPreferences *prefs = [BCPreferences sharedInstance];
-    [self runAction:prefs.gestureDoubleTopRight];
+    [self runAction:prefs.gestureDoubleTopRight fromSwipe:NO];
 }
 
 - (void)onCornerLongPress:(UILongPressGestureRecognizer *)recognizer {
     if (recognizer.state != UIGestureRecognizerStateBegan) return;
     BCPreferences *prefs = [BCPreferences sharedInstance];
-    [self runAction:prefs.gestureLongTopRight];
+    [self runAction:prefs.gestureLongTopRight fromSwipe:NO];
 }
 
 - (void)onStatusBarSwipeLeft:(UISwipeGestureRecognizer *)recognizer {
     BCPreferences *prefs = [BCPreferences sharedInstance];
-    [self runAction:prefs.gestureStatusLeft];
+    [self runAction:prefs.gestureStatusLeft fromSwipe:YES];
 }
 
 - (void)onStatusBarSwipeRight:(UISwipeGestureRecognizer *)recognizer {
     BCPreferences *prefs = [BCPreferences sharedInstance];
-    [self runAction:prefs.gestureStatusRight];
+    [self runAction:prefs.gestureStatusRight fromSwipe:YES];
 }
 
 #pragma mark - 动作分发
 
-- (void)runAction:(NSInteger)action {
+- (void)runAction:(NSInteger)action fromSwipe:(BOOL)fromSwipe {
+    if (fromSwipe) {
+        if (action == 1) action = kBCActionAppearance;
+        else if (action == 2) action = kBCActionWeather;
+    }
     switch (action) {
-        case kBCTapActionRefresh:
+        case kBCActionRefresh:
             BCRefreshStatusBar();
             [self showTransientText:@"BarCraft：状态栏已刷新"];
             break;
-        case kBCTapActionBatteryDetail:
+        case kBCActionBatteryDetail:
             [self showTransientText:BCBatteryDetailText()];
             break;
-        case kBCSwipeActionAppearance: {
+        case kBCActionAppearance: {
             BCPreferences *prefs = [BCPreferences sharedInstance];
             BOOL next = !prefs.useSeparateAppearance;
             [prefs writeObject:@(next) forKey:@"useSeparateAppearance"];
@@ -290,7 +294,7 @@ static NSString *BCBatteryDetailText(void) {
             BCRefreshStatusBar();
             break;
         }
-        case kBCSwipeActionWeather: {
+        case kBCActionWeather: {
             BCWeatherManager *weather = [BCWeatherManager sharedInstance];
             weather.showWeatherNow = !weather.showWeatherNow;
             if (weather.showWeatherNow) [weather refreshNow];
