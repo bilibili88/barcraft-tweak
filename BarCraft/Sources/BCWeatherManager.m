@@ -41,7 +41,10 @@ NSString * const BCWeatherDidUpdateUserInfoText = @"text";
     return self;
 }
 
-@synthesize displayText = _text;
+/// displayText 直接返回内部 text，避免两个属性共用合成 ivar
+- (NSString *)displayText {
+    return self.text;
+}
 
 #pragma mark - 生命周期
 
@@ -179,9 +182,6 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status {
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) return;
 
-    NSURLRequest *request = [NSURLRequest requestWithURL:url
-                                             cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                                         timeoutInterval:15.0];
     __weak typeof(self) weakSelf = self;
     self.currentTask = [[NSURLSession sharedSession] dataTaskWithURL:url
                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
