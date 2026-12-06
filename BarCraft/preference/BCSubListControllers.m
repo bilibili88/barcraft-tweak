@@ -6,13 +6,24 @@
 
 #import "BCSubListControllers.h"
 
+// 系统私有头未声明的三参数重载，运行时由 Preferences 提供
+@interface PSListController (BCPrivate)
+- (NSArray *)loadSpecifiersFromPlistName:(NSString *)name
+                                  target:(id)target
+                                  bundle:(NSBundle *)bundle;
+@end
+
 #define BC_DEFINE_PANE(CLASS_NAME, PLIST_NAME) \
 @implementation CLASS_NAME { \
     NSArray *_bcSpecifiers; \
 } \
 - (NSArray *)specifiers { \
     if (!_bcSpecifiers) { \
-        _bcSpecifiers = [self loadSpecifiersFromPlistName:PLIST_NAME target:self]; \
+        NSBundle *bundle = [NSBundle bundleForClass:[self class]]; \
+        _bcSpecifiers = [self loadSpecifiersFromPlistName:PLIST_NAME target:self bundle:bundle]; \
+        if (_bcSpecifiers.count == 0) { \
+            _bcSpecifiers = [self loadSpecifiersFromPlistName:PLIST_NAME target:self]; \
+        } \
     } \
     return _bcSpecifiers; \
 } \
