@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PNG_DIR = ROOT / "preference" / "Resources"
 SVG_DIR = ROOT / "Resources" / "icons"
 SIZE = 60
-PNG_SIZE = 30
+PNG_SIZE = 90
+PNG_DPI = 216
 
 # (文件名, 背景色, 图形名)
 EXTRA = [
@@ -62,8 +63,11 @@ def draw_png(name, bg, shape, out_path):
         d.line((16, 26, 30, 26), fill="white", width=3)
         d.line((16, 34, 24, 34), fill="white", width=3)
         d.ellipse((32, 25, 46, 39), outline="white", width=3)
-    img = img.resize((PNG_SIZE, PNG_SIZE), Image.LANCZOS)
-    img.save(out_path, "PNG")
+    out_dir = out_path.parent
+    for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
+        px = 30 * scale
+        resized = img.resize((px, px), Image.LANCZOS)
+        resized.save(out_dir / f"{name}{suffix}.png", "PNG")
 
 
 def main():
