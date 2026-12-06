@@ -1,0 +1,96 @@
+# BarCraft 云端编译工作流
+# 推送代码后自动构建 RootHide 与 rootless 两种 deb，在 Actions 页面下载 artifact
+name: Build BarCraft.deb
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-roothide:
+    name: Build (RootHide)
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache Theos
+        id: theos-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/theos
+            ~/.cache/theos-sdks
+          key: theos-roothide-${{ runner.os }}-v1
+
+      - name: Install RootHide Theos
+        if: steps.theos-cache.outputs.cache-hit != 'true'
+        run: |
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/roothide/theos/master/bin/install-theos)"
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Build deb
+        # 兼容两种仓库布局：
+        #   A) 仓库根是工作区（里面有 BarCraft/ 子目录）
+        #   B) 仓库根就是 BarCraft 目录本身
+        run: |
+          export THEOS=$HOME/theos
+          export PATH="$THEOS/bin:$PATH"
+          if [ -d ./BarCraft ]; then cd ./BarCraft; fi
+          make clean
+          make THEOS_PACKAGE_SCHEME=roothide package
+
+      - name: Upload deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarCraft-roothide
+          path: |
+            BarCraft/packages/*.deb
+            packages/*.deb
+          if-no-files-found: error
+
+  build-rootless:
+    name: Build (rootless)
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache Theos
+        id: theos-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/theos
+            ~/.cache/theos-sdks
+          key: theos-rootless-${{ runner.os }}-v1
+
+      - name: Install Theos
+        if: steps.theos-cache.outputs.cache-hit != 'true'
+        run: |
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Build deb
+        run: |
+          export THEOS=$HOME/theos
+          export PATH="$THEOS/bin:$PATH"
+          if [ -d ./BarCraft ]; then cd ./BarCraft; fi
+          make clean
+          make THEOS_PACKAGE_SCHEME=rootless package
+
+      - name: Upload deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarCraft-rootless
+          path: |
+            BarCraft/packages/*.deb
+            packages/*.deb
+          if-no-files-found: error

@@ -1,0 +1,10 @@
+# WorkBuddy 项目数据（非源码，不应上传）
+.workbuddy/
+
+# 早期示例工程，不参与 BarCraft 编译
+GlobalTweak/
+
+# 本地构建产物与系统文件
+*.deb
+.DS_Store
+Thumbs.db

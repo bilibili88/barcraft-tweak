@@ -1,0 +1,20 @@
+# ============================================================
+# BarCraftPreference - Cephei / PSListController 设置面板子工程
+# ============================================================
+
+include $(THEOS)/makefiles/common.mk
+
+BUNDLE_NAME = BarCraftPreference
+BarCraftPreference_FILES = BCRootListController.m BCSubListControllers.m
+BarCraftPreference_EXTRA_FRAMEWORKS = CepheiPrefs Cephei
+BarCraftPreference_FRAMEWORKS = Foundation UIKit
+BarCraftPreference_PRIVATE_FRAMEWORKS = Preferences
+BarCraftPreference_CFLAGS = -fobjc-arc -Wno-unused-parameter
+
+include $(THEOS_MAKE_PATH)/bundle.mk
+
+# 把设置入口与图标安装到 PreferenceLoader 可发现的位置
+internal-stage::
+	$(ECHO_NOTHING)mkdir -p $(THEOS_STAGING_DIR)/Library/PreferenceLoader/Preferences$(ECHO_END)
+	$(ECHO_NOTHING)cp entry.plist $(THEOS_STAGING_DIR)/Library/PreferenceLoader/Preferences/BarCraft.plist$(ECHO_END)
+	$(ECHO_NOTHING)cp Resources/bc_entry.png $(THEOS_STAGING_DIR)/Library/PreferenceLoader/Preferences/bc_entry.png$(ECHO_END)

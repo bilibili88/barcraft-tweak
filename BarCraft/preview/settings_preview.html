@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BarCraft 设置面板预览</title>
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; min-height:100vh; display:flex; align-items:flex-start; justify-content:center;
+    background:#d8d8dc; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; color:#000; padding:20px; gap:20px; flex-wrap:wrap; }
+  .phone { width:390px; height:800px; background:#f2f2f7; border-radius:44px; border:8px solid #1c1c1e;
+    overflow:hidden; position:relative; box-shadow:0 24px 60px rgba(0,0,0,.35); display:flex; flex-direction:column; }
+  .statusbar { height:44px; flex:0 0 44px; display:flex; align-items:center; justify-content:space-between; padding:0 26px; font-size:14px; font-weight:600; background:#f2f2f7; }
+  .status-right { display:flex; align-items:center; gap:6px; font-size:12px; }
+  .bars { display:flex; align-items:flex-end; gap:2px; height:12px; }
+  .bars i { width:3px; background:#000; border-radius:1px; display:block; }
+  .battery { border:1.5px solid #000; border-radius:3px; width:24px; height:12px; padding:1.5px; position:relative; }
+  .battery span { display:block; height:100%; background:#34C759; border-radius:1px; }
+  .battery::after { content:""; position:absolute; right:-3px; top:3px; width:2px; height:5px; background:#000; border-radius:0 2px 2px 0; }
+  .navbar { height:50px; flex:0 0 50px; display:flex; align-items:center; justify-content:space-between; padding:0 18px; background:#f9f9fb; border-bottom:1px solid #d1d1d6; font-size:15px; }
+  .navbar .blue { color:#007AFF; cursor:pointer; }
+  .navbar .title { font-weight:600; font-size:17px; }
+  .content { flex:1; overflow-y:auto; padding:10px 14px 40px; }
+  .content::-webkit-scrollbar { width:3px; }
+  .content::-webkit-scrollbar-thumb { background:#b0b0b5; border-radius:2px; }
+  .bigtitle { text-align:center; color:#8e8e93; font-size:30px; font-weight:600; margin:6px 0 2px; }
+  .version { text-align:center; color:#8e8e93; font-size:12px; margin:0 0 14px; }
+  .card { background:#fff; border-radius:12px; margin-bottom:16px; overflow:hidden; }
+  .row { display:flex; align-items:center; padding:11px 13px; min-height:58px; border-bottom:1px solid #e5e5ea; cursor:pointer; }
+  .row:last-child { border-bottom:none; }
+  .row.noclick { cursor:default; }
+  .icon { width:30px; height:30px; border-radius:8px; margin-right:12px; flex:0 0 30px; }
+  .label { flex:1; min-width:0; }
+  .label .t { font-size:15px; font-weight:500; }
+  .label .s { font-size:11px; color:#8e8e93; margin-top:4px; line-height:1.3; }
+  .chev { color:#c7c7cc; font-size:20px; margin-left:8px; }
+  .switch { width:50px; height:30px; border-radius:15px; background:#e5e5ea; position:relative; flex:0 0 50px; transition:background .2s; }
+  .switch::after { content:""; position:absolute; top:2px; left:2px; width:26px; height:26px; border-radius:50%; background:#fff; box-shadow:0 2px 4px rgba(0,0,0,.25); transition:left .2s; }
+  .switch.on { background:#34C759; }
+  .switch.on::after { left:22px; }
+  .simple { min-height:50px; }
+  .simple .label .t { font-size:14px; }
+  .group-title { color:#8e8e93; font-size:12px; margin:16px 4px 8px; }
+  .slider-row { padding:9px 14px 11px; border-bottom:1px solid #e5e5ea; }
+  .slider-head { display:flex; justify-content:space-between; font-size:13px; margin-bottom:9px; }
+  .slider-head b { font-weight:400; color:#8e8e93; }
+  .track { height:3px; background:#e5e5ea; border-radius:2px; position:relative; }
+  .fill { position:absolute; left:0; top:0; height:100%; background:#007AFF; border-radius:2px; }
+  .thumb { position:absolute; top:-9px; width:21px; height:21px; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.3); }
+  .field { display:flex; justify-content:space-between; align-items:center; padding:11px 14px; border-bottom:1px solid #e5e5ea; font-size:14px; }
+  .field .v { color:#8e8e93; }
+  .chip { background:#e5e5ea; border-radius:6px; padding:3px 7px; font-size:11px; color:#007AFF; }
+  .codebox { background:#fff; border-radius:12px; padding:16px; margin-top:16px; font-family:"SFMono-Regular",Consolas,monospace; font-size:12px; color:#3a3a3c; line-height:1.7; }
+  .codebox .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; font-family:-apple-system,sans-serif; }
+  .codebox .btns span { background:#e5e5ea; border-radius:7px; padding:7px 10px; font-size:11px; color:#3a3a3c; }
+  .action { text-align:center; color:#007AFF; font-size:15px; padding:14px; cursor:pointer; }
+  .hint { color:#8e8e93; font-size:11px; line-height:1.5; margin:8px 4px 0; }
+  .seg { display:flex; background:#e5e5ea; border-radius:8px; margin:8px 14px 12px; padding:2px; }
+  .seg span { flex:1; text-align:center; font-size:12px; padding:6px; border-radius:6px; color:#3a3a3c; }
+  .seg span.sel { background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.15); }
+  .note-card { background:#fff8e1; border-radius:12px; padding:14px; margin-bottom:16px; border:1px solid #ffe082; }
+  .note-card .nt { font-size:13px; font-weight:600; color:#8a6d00; margin-bottom:6px; }
+  .note-card .nd { font-size:11.5px; color:#8a6d00; line-height:1.55; }
+  .page { display:none; }
+  .page.active { display:block; }
+  .tabs { position:absolute; bottom:6px; left:0; right:0; display:flex; justify-content:center; gap:6px; z-index:5; flex-wrap:wrap; padding:0 8px; }
+  .tabs button { background:rgba(255,255,255,.95); border:1px solid #c7c7cc; color:#3a3a3c; border-radius:11px; padding:4px 7px; font-size:10px; cursor:pointer; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+  .tabs button.active { background:#007AFF; border-color:#007AFF; color:#fff; }
+</style>
+</head>
+<body>
+
+<!-- ============ 手机：设置面板 ============ -->
+<div class="phone">
+  <div class="statusbar"><span>17:24</span><div class="status-right">
+    <div class="bars"><i style="height:4px"></i><i style="height:7px"></i><i style="height:10px"></i><i style="height:12px"></i></div>
+    <span>◕</span><div class="battery"><span style="width:77%"></span></div>
+  </div></div>
+  <div class="navbar"><span class="blue" id="backBtn">‹ 设置</span><span class="title" id="title">BarCraft</span><span class="blue">菜单</span></div>
+
+  <!-- 根页面 -->
+  <div class="content page active" id="page-root">
+    <div class="bigtitle">BarCraft</div>
+    <div class="version">1.0.0</div>
+    <div class="card">
+      <div class="row" data-go="time"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAABwUlEQVR4nO1aW27EIBAbrByzPcnms5ykvedW+agUpeHt4RlL+7FaxtgZFoaAyIO5YXKCXh/vt3QA+2OS9ZvRTJaaxwxmUzQaBslI2cZsZkPakRowClweIIsBM2bX5wWhBqPjdfH0DOnZYWoN56/vcJv9U39t3kQZMUavbTWNbz0YrWl868loDeNbTbM+4b7Y4zeWacOatFyCc4Qyua6TFmUdThF4tD1/YuN8/aQApQR3Ig7BpUPQxVFqGkIGe2Zl86GXGblWv2AK0SoYmLxgPWXN6uiOPzfLkMWAkf67DB1gdKw9nJn9QBYDZDGgtQBfiTmF4d1TMtYwDukM2qYhjeDbYGhmGwySEnEpxpttD3eFdTeHMycG0hHust3N9nAnFfMu7hB/7oOAEMGeaP5MMXkxQg3N7BdCBjvLbD6UEmhVTS6O0lGFsnC/iFzTGu+lVU4PtU4eQrEpL+IN+7hUoyRkZNZqHZcyl5IhTg8ZxjWXO3P+onkLoOUNAHu6mad+A6B1kdL15qG6YZtx/7h32IunfxmeybS98bL2kJ4pyy4PSA0YAT7tJoZglEunMUkCi6g1YjWaHPJeMj5CIh5IZfwCA6K9nKntbpQAAAAASUVORK5CYII="><div class="label"><div class="t">时间显示设置</div><div class="s">颜色,大小,内容,字体等自定义设置</div></div>
+      <div class="row" data-go="float"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAABv0lEQVR4nO2aTVLEIBBGm684x7hxp0fQuZJn8UrqEXTnZriIVqoSKxVDQkNDgM7bzU+afnYHGAzRSd+YmIsuD08/VAHu64Odv2lNMlUePchycjQSQVqqNnqT3csd3AtawecAUgZ6rO6WC/a+0DqXhdPZ0r2Dntt5ze1s6d4BKQOkDJsa4Pb5TqW5e3wuL3w7QHQ5doy4TRlw4PryTaV5e73/y4MrbWNlS4tOkvOxh/e40oaz8fDJzpPhEvKHW4s/lx7Yk3bjoUDSLD0MliIbEsP3Wey4qL2V95jyCZ1EETtQamVzx2t243H1dFRsp4EaYCmXclvZlCQk23BPQmruQOgXp2m/1L0WSuiyJLKXXq6FKTFKYbgnHjUtT5zqunHjwRauaS/NaWWXInz0r6UJzh7ajcI2dTA1v4clBj8CkDJAygApA6QMmyuwxOydY0KEeETBpSrHkmdrOkJdixVzMrkFSBkgZZgc/x+WvPek2tlJHNPmTjLHLG3mL3p9CsDNnsxTdw+DNAu7iOePa8ctnP5VuCdpt+Kiu6V7qrLPAdwLWmArdxMSoJX1OaRIkAp0NKE5mpjgtVS8hUKcUGF+ATpvz+kIuYceAAAAAElFTkSuQmCC"><div class="label"><div class="t">悬浮时间窗设置</div><div class="s">可拖动悬浮时间胶囊,布局与动态效果</div></div><span class="chev">›</span></div>
+<span class="chev">›</span></div>
+    </div>
+    <div class="card">
+      <div class="row" data-go="weather"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAABrklEQVR4nO2aW07EMAxFnat+tcuATcECYVOwjJnfQUgUodK6ie083fM1o8SOrxznUYXoYmyCxOj29vSgBlheP5PjD72J1IrHCGJTYgwWTnrKNkYTexZ7SDVIYX75+P19f3+mFjINcgZGmsoxWnDWoXduG03Q1qYVOXzuAWlglgHm8HlESJnOewFpV98cPrkVGylGe4Fos5LDJ8ckCTBmf03JXKxPCyAxWgM6ys5Rhrg2zme1GuaQTMOSp6/lp4aTp7Rm+m77ff8vfeScrB1yAta2UnvuHuqztGSx+duvtHiQM6Ax1mwltbI8cY1nW0gOco8JcgbIGRPXWHKP5OrYMg5ojDULT0p/7kg69JSeDYRDG4Qky9qgNfYTGbMGs73y5RhHUtuwGLz0JV4zBqwGqvGhvepHvLniDSib4PlAZE2xqWOjh1qtOqXvndRqsY94rQOpYY9iuztaWgByBsgZIGeAnAFyBsgZIGeE0R+1bN9rucswyLPgRfD+uHWWjaZ/GR5J9HK9taT9Gh4hy0cakGrQA1zsIcZBL/tzTJJg5ag2sTEGifNWMt5DIi6oMF/wBsurFirc6AAAAABJRU5ErkJggg=="><div class="label"><div class="t">天气显示设置</div><div class="s">丰富实用的天气信息显示</div></div><span class="chev">›</span></div>
+    </div>
+    <div class="card">
+      <div class="row" data-go="battery"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAABOUlEQVR4nO2aS3LCMBBEW13ao/OEq8DpwlXIeeAEpLKjFDCWR/7MtN/aM5pWd/lXAnZik6YU3b6/HtgA5fzTPH/yJtIqnhHEtsyYejTx5Dajif00O1sLvPBOAyEGI7o7pIWfLvDOrdK0Rzo6jBznV9r2SEeHEIMQgxCDECNbig+nK+bmfjmuL/iwgNB6rV7CCTG4ZXfnWDdbG/xFzTLMUFTn2FxaG1iHWjoxGQ553qTWmxnhjDoRrQkhxCDEIMQgxCDEIMQgnFE/d1ufwxkOsXw5cc3Fe9S3ktXepbl1R3qvS4iRLbst809r7XhbIMQgxCDEIMQgVAWXCQc1vVCetOk6LCm4BIx1qTT9cziS6PJCi3akI7n8TgNbCzwwNHsa08DLKb0xJrFXo7UZO2Oa0nwrjnswYgcL8wuljXF8VDA9RQAAAABJRU5ErkJggg=="><div class="label"><div class="t">电池显示设置</div><div class="s">电池百分比,电池图标等个性化设置</div></div><span class="chev">›</span></div>
+    </div>
+    <div class="card">
+      <div class="row" data-go="speed"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAABbUlEQVR4nO2a0W3DMBBDKSLbuIu0C7Qjtgu0i1TztF8BDCOKLVm8RKbfd3S6B54dSDBwcmxSy6Lp+/MPT0B++6juP40muVeeR5Ct6TH1KDJS2jya7FrvrF0wCiUHwgweMd17Llz7gYrf1/eQfaaF00NG+iobJT3H9xmegsZ5mWpEytPMLTThklzkaBNmMGqjtRSjUmbEJltlIqSp3qBWQi1NmEFl8da0lClTVXhv0yppwgwqivZKR5HypXtFAC8/X9UCpTW9IcwgzCDMIMwgzCDMIMwgzCDMIMwgzCDMuCiKtpxySmt6HyoIAb2aVJygCDOoKrw3HdX5mBDS2rTyMoAwg+oNatNSX/UQAWyViLjXIoJYkzkv8dQJ54YPNWsppahON8/cwt/SS7moUb7i/beUA8Z6nmpEunnhdFPwKF/j5RsBeo909GgrKTmwdsEI3Os9bSkwyjO9JST2KvRotvaYWoo/S+IjBHGCYP4BPayF88jeXVQAAAAASUVORK5CYII="><div class="label"><div class="t">网速显示设置</div><div class="s">实时网速显示</div></div><span class="chev">›</span></div>
+    </div>
+    <div class="card">
+      <div class="row" data-go="system"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAABH0lEQVR4nO3aSxKCMBAE0E4XR8Jb6IV0rRfSW8CddEvxTQAhM523M0VS6Zo4sAhQ+BbWTKrf9y8y0N5eyfsP1kJuDU8PYVP2GPZYxFK16S3s0t6ZOsGKqQyEGHqs7lwWLj1gXd3LVI60d/R8nMeylSPtXQVDmutzMHb5PJLWIAyHnRs3H3gvhBhCDCGmgpPua6bCzU7d10zgoxFiCDGEmMpL9z29ws3B3TcWIYYQQ4ghxFReuu/fKtxk2n1jEWIIMYQYQgwhhhBDiCHEEGIIMUydMPXN3B8/67klofvD6y2AtnMzrxxp77j1/nHu2l6mwZH2FLodyVL+w16qPJWBqRMsmNt7iFnAyvs5pkjca6Gzxe4xrFk8l4pbKESBg/0AtQJpM1HjycAAAAAASUVORK5CYII="><div class="label"><div class="t">系统图标.运营商.蜂窝.WIFI显示设置</div><div class="s">系统图标,运营商,蜂窝,Wifi等自定义设置</div></div><span class="chev">›</span></div>
+    </div>
+    <div class="card">
+      <div class="row" data-go="appicons"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAABOElEQVR4nO2a0Q3CMAxE7RNb4PlgAhgCJoD5YA74oSgq0DaJVRzH7ytVk5NPTpsThSjwDZcsuu1ODzKAXI/Z9XNrJmvNw4PZnBpZQ6SlbsOb2bnakbugFX55AHUGPHZ3ygvmJrTObeQptrR34Hk7f/MWW9o7G02x7eXwHt/359Xm5cAaz3Ba2Ji0UO15Jfka1BmoFZjqRnpfe14poM4AdQZqBeZeIsN97XmlgDqDNaOl5XNYXseSqmHLyMtwJK0SImkZBrUCkbSMA+oM1ApE0jIOD4NIWs6QSFq7+E3LJagViKRlHFBnoFYgkpZxeBhE0nKGdP9tSQr+qNkKkniLY8k7SC88bmsZefrY0p5Myxcv8Qx76fIvD8hd0AJTtfMSgVa+LC5pErSE/s3SGrlE3ErHW2hEQCvzBE1R72kR8kDlAAAAAElFTkSuQmCC"><div class="label"><div class="t">图标显示设置</div><div class="s">在状态栏显示指定APP的图标</div></div><span class="chev">›</span></div>
+    </div>
+    <div class="card">
+      <div class="row" data-go="escape"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAAB1ElEQVR4nO2aW26DMBBFx1deR1lI+58uuf1vFwIbSRUpqhAyfs3DNs79ihI8zOHOGGJM9NK15WoGvX393KkDbZ8fxfm70SC58LgCbEmOTiLISG7jarCp3FE6YBSdMYAmk2vh7np7//+8fP+a9rOzhN2DHqUJvu2gPRkoBno8Rttx3xIyNU4D3kmXc07ZhqC0y317lrWIwxLJ7o87xpN03XMGa7kSc53b674HyEfM0FgN131VhpHEtCa3nF5XB16UbyEa4KDJBJpMoMkE6kCWcwHIWNxZdijgtTFsNyV9SeC1A3e7+T+c+l1yUgN1LukZHNRxKWvcrkAT9K0YcAyICxtzlxMbkolIqeQcpfmAJuhb0dtSaLUilTTngnBbBT25UBq3Jg+QgEqu+tmxOclLzPqoHSjpck2s2vODGst6XQyjPGRIxYelO1JJc6rCk6A03gBKVw64AUJwUkmG4jR9txRbHOe4rQGqMkvH3M69AJqwKiseHLePsEP9H14KevvxvQWsyaaWmglMGnaz3NRS8rbP4qkLZKQUjNUjppttYxpSB4ysLcBishDfw86BaA9fweUzBpQOGEGx3F1OgFH2T+eYBKlArZWbo6sJ3ovjIxjxEhnrDxer/YsK0gyIAAAAAElFTkSuQmCC"><div class="label"><div class="t">临退模式设置</div><div class="s">开启临退模式后插件不注入指定App</div></div><span class="chev">›</span></div>
+    </div>
+    <div class="card">
+      <div class="row" data-go="gesture"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAABuklEQVR4nO2aAW7DIAxFzZdv09xju8h2qO0i2z2a82yK1E4RCxDAuID7pKptIOCPweA2RE/mxpXcdPn6+KEOWF/fs+13o4msFY8ZxObY6CQaGcnbmE1synbk3jAKIQ0gY2BG78a0IFVhdC6eJnNTmqkDri9vf5+X78+mfblHTue9UB9p4ettb+bZPJiCtT14dG0/CPfy7b3F4ICMwdrTOLZuzURpzRjA1DGxGFAqHGQM0ABs3ry/amMByBggY4CMATIGSzUUCyKpAKN5GOHaBjSMrd17xaa09jFRoj+W6twf/ZyztOZZm3Mqh4xpneNu7UsNBM5U2jqrCUoSSA0qk4JXQtO4pryZh6+R1KynPLeL9HC5DUho0ErKa2FSILX+csprxYOMATIGyBggYyBVIRYwevpH4SwgY/CZSrH9cBTPFnnY/+VQG4klBEkjWqKaLfnEct8WpHJvlaPl4uWoWp6uXVKoeVBTez2X9rfutFUnDy0ymlAfXWVLyyDbE/ZfSqZ176yepn9ReibR64EWc0dLHF2cwcshDci9YQRitrszDYzy0OkZJ0GqoUdz1kZX0ngvHh/BEU9ImV9yI9gVUggf5QAAAABJRU5ErkJggg=="><div class="label"><div class="t">常用手势设置</div><div class="s">一些实用的快捷操作手势</div></div><span class="chev">›</span></div>
+    </div>
+    <div class="card">
+      <div class="row" data-go="utility"><img class="icon" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAAB2klEQVR4nO1aS3KDMAw1b3zJ9ArtFg4B2/YK7THbySIzhGLZsiXhT94usST7jT4WAude6BtTjtL6+f3rKsDy8cY+/9QayVLy6IEs54yThJGWvI3eyMbODq5CKwhxgBsM6NG7FBfEBFrHeuDkrQ8wv9+efm9fP6b740qyof9MCK/K4UwR0ya97rgNV6V9zXmpYRe15qWWXVjlJeWd45pmvsMZ4oz0kNfSbHg1eYtNUgg9ZLQ9jhLllLzkeu8uz8l385DeAnlZEqohPQnv+2ILimGoYdeLW4yE8RmJkHwsvKuo0jMRjqHDU2vSFdxbtHxUY7Ffe+S+1L4iHqZavpg3zgpZSnELyeR4HxzhnJaP6wWuPJc0nBFSvGgBuMEANxjAES5p+UrXpfQgsQG1aU4vLbGv6D28EQ1ESpcVuodjetX00jEcW0SrrsqkaFFkqJ5Z8wnJZGpJkcu13fXU8gxVTy21nmern1puyr10lVV6S5hvWY1r4SqA5WwaJcpabxOanFrWatePNrWEGwwo+VCTA828jGHZcRvu7aE33e0Cgkc8eVg7rK/AcuD0L6R7Ir2ccBm3Svfm5RAHcBVaAHX2KcVAKx+dpjgJUoauRuoZpxzjtXi8BUe84IzxBy0OG1qkf44zAAAAAElFTkSuQmCC"><div class="label"><div class="t">实用功能设置</div><div class="s">一些实用的小功能</div></div><span class="chev">›</span></div>
+    </div>
+    <div class="note-card">
+      <div class="nt">关于激活</div>
+      <div class="nd">本工程为原创实现，无授权/校验逻辑。所有面板控件均可修改并保存到 plist；截图中原插件的授权购买区域不在本工程范围内。</div>
+    </div>
+    <div class="hint">官方源 / 教程帮助 / 联系我们：本原创工程不提供</div>
+  </div>
+
+  <!-- 时间页 -->
+  <div class="content page" id="page-time">
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">自定时间样式</div><div class="s">支持显示星期,日期,农历等信息</div></div><div class="switch on"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">每秒刷新一次</div><div class="s">时间代码里加入 HH:mm:ss 可以显示秒钟</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">锁屏显示时间</div><div class="s">在锁屏界面将运营商名字替换为时间</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">活动视图时间</div><div class="s">在导航/热点/通话时左上角显示自定义时间</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">水平自动适应</div><div class="s">模块水平位置和宽度由系统控制</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">显示系统图标</div><div class="s">在时间后面显示定位,勿扰模式等图标</div></div><div class="switch"></div></div>
+    </div>
+        <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">时间英文文言</div><div class="s">以英文风格显示时间文案</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">日历英文文言</div><div class="s">公历 09/16 与农历 08/06 Sep.16</div></div><div class="switch"></div></div>
+      <div class="field"><span>时间格式预设</span><span class="v">格式十六 ›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">自定格式开关</div><div class="s">开启后使用时间代码</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">时间独立模块</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">模块跟随灵动岛</div></div><div class="switch"></div></div>
+      <div class="field"><span>前缀标识</span><span class="v">[Time] ›</span></div>
+      <div class="field"><span>网速符号</span><span class="v">12 ›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">仅在桌面显示</div><div class="s">进入 App 后自动隐藏</div></div><div class="switch"></div></div>
+      <div class="field"><span>横屏显示模式</span><span class="v">随设备旋转 ›</span></div>
+      <div class="field"><span>旋转角度</span><span class="v">自动 ›</span></div>
+    </div>
+    <div class="group-title">设置模块的位置 / 宽度 / 高度 / 字体等信息</div>
+    <div class="card">
+      <div class="slider-row"><div class="slider-head"><span>距左</span><b>10.0</b></div><div class="track"><div class="fill" style="width:20%"></div><div class="thumb" style="left:20%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>距上</span><b>2.0</b></div><div class="track"><div class="fill" style="width:10%"></div><div class="thumb" style="left:10%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>宽度</span><b>80.0</b></div><div class="track"><div class="fill" style="width:40%"></div><div class="thumb" style="left:40%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>高度</span><b>40.0</b></div><div class="track"><div class="fill" style="width:45%"></div><div class="thumb" style="left:45%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>模块圆角半径</span><b>0.0</b></div><div class="track"><div class="fill" style="width:2%"></div><div class="thumb" style="left:2%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>模块背景透明度</span><b>0.0</b></div><div class="track"><div class="fill" style="width:2%"></div><div class="thumb" style="left:2%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>文字行间距</span><b>6.0</b></div><div class="track"><div class="fill" style="width:25%"></div><div class="thumb" style="left:25%"></div></div></div>
+      <div class="field"><span>文字对齐方式</span><span class="v">居中对齐 ›</span></div>
+      <div class="field"><span>模块背景色</span><span class="v">#CDCDCD <span class="chip">常用</span></span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">自定语言地区</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">自定星期显示</div></div><div class="switch"></div></div>
+      <div class="field"><span>农历显示类型</span><span class="v">默认 ›</span></div>
+      <div class="field"><span>字体显示样式</span><span class="v">系统默认 ›</span></div>
+    </div>
+    <div class="codebox">({text=HH:mm,size=19,weight=7}/n(text=MM/dd E CCD,size=8,weight=8,offset=0/-6)
+      <div class="btns"><span>≡ 命令及属性</span><span>≡ 常用颜色</span><span>⚙ 填充颜色</span><span>视频教程</span><span>通用图标</span></div>
+    </div>
+    <div class="card" style="margin-top:16px"><div class="row simple"><div class="label"><div class="t">时间样式管理</div><div class="s">导入/导出/分享</div></div><span class="chev">›</span></div></div>
+    <div class="hint">开启水平自适应后如时间两端显示不完整,可在代码末尾添加空格让时间完整显示</div>
+    <div class="card" style="margin-top:16px"><div class="action">重置本页设置</div></div>
+  </div>
+
+  <!-- 天气页 -->
+  <div class="content page" id="page-weather">
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">天气信息显示</div></div><div class="switch on"></div></div>
+      <div class="field"><span>天气刷新频率</span><span class="v">15 ›</span></div>
+    </div>
+    <div class="card">
+      <div class="row simple"><div class="label"><div class="t">隐藏这个模块</div></div><span class="chev">›</span></div>
+      <div class="row simple"><div class="label"><div class="t">天气图标文件</div><div class="s">支持在线下载或分享主题文件</div></div><span class="chev">›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">颜色自动适应</div><div class="s">图标颜色自动跟随系统改变</div></div><div class="switch on"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">显示区县信息</div><div class="s">显示到区县一级的地名</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">天气图标大小</div></div><div class="switch"></div></div>
+    </div>
+    <div class="group-title">自定模块设置（位置/宽度/高度/字体）</div>
+    <div class="card">
+      <div class="slider-row"><div class="slider-head"><span>距左</span><b>0.0</b></div><div class="track"><div class="fill" style="width:2%"></div><div class="thumb" style="left:2%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>距上</span><b>31.0</b></div><div class="track"><div class="fill" style="width:35%"></div><div class="thumb" style="left:35%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>宽度</span><b>0.0</b></div><div class="track"><div class="fill" style="width:2%"></div><div class="thumb" style="left:2%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>高度</span><b>15.0</b></div><div class="track"><div class="fill" style="width:28%"></div><div class="thumb" style="left:28%"></div></div></div>
+      <div class="field"><span>文字对齐方式</span><span class="v">居中对齐 ›</span></div>
+      <div class="field"><span>模块背景色</span><span class="v">#CDCDCD <span class="chip">常用</span></span></div>
+    </div>
+    <div class="codebox">(text=tq_icon,color=0/#9CD964)
+(text=tq_city tq_condition tq_wd_now°降雨 tq_rain%,size=13,weight=7)
+      <div class="btns"><span>≡ 命令及属性</span><span>≡ 常用颜色</span><span>⚙ 填充颜色</span><span>默认代码</span><span>通用图标</span></div>
+    </div>
+    <div class="card" style="margin-top:16px"><div class="row simple"><div class="label"><div class="t">天气样式管理 <span class="chip">NEW</span></div><div class="s">导入/导出/分享</div></div><span class="chev">›</span></div></div>
+    <div class="card"><div class="action">查看帮助文档</div><div class="action">重置本页设置</div></div>
+  </div>
+
+  <!-- 电池页 -->
+  <div class="content page" id="page-battery">
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">自定电池显示</div></div><div class="switch on"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">控制中心原生</div><div class="s">在控制中心显示原生电池</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">禁用百分符号</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">显示百分符号</div></div><div class="switch"></div></div>
+      <div class="field"><span>电池整体大小</span><span class="v">›</span></div>
+      <div class="field"><span>电池图标位移</span><span class="v">›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">控制中心设置</div><div class="s">仅影响控制中心一只电池</div></div><div class="switch"></div></div>
+      <div class="field"><span>电池边框颜色</span><span class="v">#0,#0,#0,#0 <span class="chip">常用</span></span></div>
+      <div class="field"><span>电池填充颜色</span><span class="v">#0,#0,#0,#0 <span class="chip">常用</span></span></div>
+      <div class="field"><span>电池字体颜色</span><span class="v">#0,#0,#0,#0 <span class="chip">常用</span></span></div>
+      <div class="field"><span>文字前缀</span><span class="v">#0,#0,#0,#0 ›</span></div>
+      <div class="field"><span>文字后缀</span><span class="v">#0,#0,#0,#0 ›</span></div>
+      <div class="slider-row"><div class="slider-head"><span>电池百分比字体大小</span><b>8.0</b></div><div class="track"><div class="fill" style="width:30%"></div><div class="thumb" style="left:30%"></div></div></div>
+      <div class="field"><span>百分符号粗细</span><span class="v">Bold ›</span></div>
+      <div class="field"><span>充电符号显示</span><span class="v">原生图标 ›</span></div>
+      <div class="field"><span>自定电池模式</span><span class="v">电池 数字 % ›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">显示电池灯头</div><div class="s">iOS16电池样式，默认开启</div></div><div class="switch on"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏电池填充部分</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">电池圆角半径</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">使用胶果效果</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">电池详情显示</div></div><div class="switch"></div></div>
+    </div>
+    <div class="card"><div class="action">重置本页设置</div></div>
+  </div>
+
+  <!-- 网速页 -->
+  <div class="content page" id="page-speed">
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">开启网速显示</div></div><div class="switch on"></div></div>
+      <div class="row simple"><div class="label"><div class="t">隐藏这个模块</div><div class="s">开启/关闭网速显示</div></div><span class="chev">›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">显示上载速率</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">仅显示下载速率</div><div class="s">仅统计下载速率,不统计上传速率</div></div><div class="switch"></div></div>
+      <div class="field"><span>自定速率前缀</span><span class="v">#0,#0 ›</span></div>
+      <div class="hint" style="margin:2px 14px 8px">格式为 WiFi时,流量时</div>
+      <div class="seg"><span class="sel">显示在状态栏里</span><span>显示在全局最顶层</span></div>
+      <div class="field"><span>自定显示风格</span><span class="v">0K 1K 1.0M ›</span></div>
+      <div class="hint" style="margin:2px 14px 8px">你可以设置显示在状态栏还是全局最顶层</div>
+      <div class="row simple noclick"><div class="label"><div class="t">无速率时隐藏</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">网速字体加粗</div></div><div class="switch on"></div></div>
+    </div>
+    <div class="group-title">自定模块设置（位置/宽度/高度/字体）</div>
+    <div class="card">
+      <div class="slider-row"><div class="slider-head"><span>距左</span><b>83.0</b></div><div class="track"><div class="fill" style="width:40%"></div><div class="thumb" style="left:40%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>距上</span><b>0.0</b></div><div class="track"><div class="fill" style="width:2%"></div><div class="thumb" style="left:2%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>宽度</span><b>63.0</b></div><div class="track"><div class="fill" style="width:35%"></div><div class="thumb" style="left:35%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>高度</span><b>15.0</b></div><div class="track"><div class="fill" style="width:28%"></div><div class="thumb" style="left:28%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>字体大小</span><b>12.0</b></div><div class="track"><div class="fill" style="width:30%"></div><div class="thumb" style="left:30%"></div></div></div>
+      <div class="field"><span>文字对齐方式</span><span class="v">居中对齐 ›</span></div>
+      <div class="field"><span>模块背景色</span><span class="v">#CDCDCD <span class="chip">常用</span></span></div>
+      <div class="field"><span>自定文字颜色</span><span class="v">留空自适应颜色 ›</span></div>
+      <div class="field"><span>文字描边颜色</span><span class="v">留空不使用颜色描边 ›</span></div>
+      <div class="field"><span>文字描边宽度</span><span class="v">1.5 ›</span></div>
+    </div>
+    <div class="card"><div class="action">重置本页设置</div></div>
+  </div>
+
+  <!-- 系统状态页 -->
+  <div class="content page" id="page-system">
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">启用系统图标显示</div></div><div class="switch on"></div></div>
+      <div class="row simple"><div class="label"><div class="t">隐藏这个模块</div></div><span class="chev">›</span></div>
+      <div class="field"><span>自定运营商文字</span><span class="v">0 条 ›</span></div>
+    </div>
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏蜂窝信号</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏 WiFi 图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏运营商</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">显示 WiFi 名称</div></div><div class="switch"></div></div>
+      <div class="field"><span>信号样式</span><span class="v">系统默认 ›</span></div>
+      <div class="field"><span>信号附属文字</span><span class="v">空 ›</span></div>
+    </div>
+    <div class="group-title">独立系统图标开关</div>
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏定位图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏闹钟图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏蓝牙图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏 VPN 图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏专注模式图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏耳机图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏个人热点图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏飞行模式图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏屏幕旋转图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏 AirPlay 图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏 CarPlay 图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏 TTY 图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏电池百分比</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏数据网络标识</div></div><div class="switch"></div></div>
+    </div>
+    <div class="card"><div class="action">重置本页设置</div></div>
+  </div>
+
+  <!-- 图标显示页 -->
+  <div class="content page" id="page-appicons">
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">应用图标显示</div></div><div class="switch on"></div></div>
+      <div class="row simple"><div class="label"><div class="t">隐藏这个模块</div></div><span class="chev">›</span></div>
+      <div class="field"><span>自定显示应用</span><span class="v">0 条 ›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">自动隐藏图标</div><div class="s">如果没有新消息则隐藏图标</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">点击打开应用</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">纵向排列图标</div></div><div class="switch"></div></div>
+      <div class="slider-row"><div class="slider-head"><span>调整图标间距</span><b>5.0</b></div><div class="track"><div class="fill" style="width:20%"></div><div class="thumb" style="left:20%"></div></div></div>
+      <div class="field"><span>显示未读条数</span><span class="v">使用角标 ›</span></div>
+      <div class="field"><span>角标显示位置</span><span class="v">右上 ›</span></div>
+      <div class="slider-row"><div class="slider-head"><span>自定角标大小</span><b>35.0</b></div><div class="track"><div class="fill" style="width:35%"></div><div class="thumb" style="left:35%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>自定图标大小</span><b>16.0</b></div><div class="track"><div class="fill" style="width:28%"></div><div class="thumb" style="left:28%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>距左</span><b>0.0</b></div><div class="track"><div class="fill" style="width:2%"></div><div class="thumb" style="left:2%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>距上</span><b>30.0</b></div><div class="track"><div class="fill" style="width:32%"></div><div class="thumb" style="left:32%"></div></div></div>
+      <div class="slider-row"><div class="slider-head"><span>高度</span><b>24.0</b></div><div class="track"><div class="fill" style="width:30%"></div><div class="thumb" style="left:30%"></div></div></div>
+      <div class="field"><span>文字对齐方式</span><span class="v">居中对齐 ›</span></div>
+      <div class="field"><span>模块背景色</span><span class="v">#CDCDCD <span class="chip">常用</span></span></div>
+    </div>
+    <div class="card"><div class="action">重置本页设置</div></div>
+  </div>
+
+  <!-- 临退模式页 -->
+  <div class="content page" id="page-escape">
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">临退模式设置</div><div class="s">开启或关闭临退模式</div></div><div class="switch on"></div></div>
+      <div class="field"><span>选择应用列表</span><span class="v">0 条 ›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">临退状态提示</div><div class="s">提示用户当前App已处于临退状态</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">使用增强模式</div><div class="s">增强隐藏,避免注入失败</div></div><div class="switch"></div></div>
+    </div>
+    <div class="hint">开启临退模式后,插件不注入指定的App。本预览仅展示面板控件,底层注入隔离逻辑未实现。</div>
+  </div>
+
+  <!-- 常用手势页 -->
+  <div class="content page" id="page-gesture">
+    <div class="card">
+      <div class="field"><span>单击屏幕右上</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>双击屏幕右上</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>长按屏幕右上</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>状态栏向左滑</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>状态栏向右滑</span><span class="v">不使用 ›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">更改触摸区域</div></div><div class="switch"></div></div>
+    </div>
+    <div class="card">
+      <div class="field"><span>长按锁屏按键</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>双击锁屏按键</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>长按音量加键</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>长按音量减键</span><span class="v">不使用 ›</span></div>
+    </div>
+    <div class="card">
+      <div class="field"><span>在主屏幕长按</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>在主屏幕下滑</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>在主屏幕上滑</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>左下角向上滑</span><span class="v">不使用 ›</span></div>
+      <div class="field"><span>右下角向上滑</span><span class="v">不使用 ›</span></div>
+      <div class="slider-row"><div class="slider-head"><span>自定触摸宽度</span><b>15.0%</b></div><div class="track"><div class="fill" style="width:15%"></div><div class="thumb" style="left:15%"></div></div></div>
+      <div class="row simple"><div class="label"><div class="t">禁用这组手势</div><div class="s">在加锁状态下停用这组手势</div></div><span class="chev">›</span></div>
+    </div>
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">电池详情上滑</div><div class="s">在电池信息里上滑弹详情</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">显示天气信息</div><div class="s">在电池详情里显示天气信息</div></div><div class="switch on"></div></div>
+      <div class="field"><span>天气图标文件</span><span class="v">›</span></div>
+      <div class="field"><span>每行指令个数</span><span class="v">2 ›</span></div>
+      <div class="field"><span>最多显示行数</span><span class="v">6 ›</span></div>
+    </div>
+    <div class="card"><div class="action">重置本页设置</div></div>
+  </div>
+
+  <!-- 实用功能页 -->
+  <div class="content page" id="page-utility">
+    <div class="card">
+      <div class="row simple"><div class="label"><div class="t">锁定屏幕模式</div><div class="s">每一拍都收获</div></div><span class="chev">›</span></div>
+      <div class="row simple noclick"><div class="label"><div class="t">低电量提示</div><div class="s">电量低时提示</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">禁用相机快门声</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">启用手电筒</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">静音模式提示</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">勿扰模式提示</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">锁紧屏幕</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">双击电源键</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">相机水印</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏刘海</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">通话录音提示</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">禁用低电量提示</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">播放提示音</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">隐藏系统更新提醒</div></div><div class="switch"></div></div>
+    </div>
+    <div class="hint">本预览仅展示面板控件,以上系统行为开关的底层 Hook 未实现。</div>
+    <div class="card"><div class="action">重置本页设置</div></div>
+  </div>
+
+  <!-- 悬浮窗页 -->
+  <div class="content page" id="page-float">
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">悬浮窗显示</div><div class="s">可拖动的悬浮时间胶囊</div></div><div class="switch"></div></div>
+      <div class="field"><span>悬浮窗宽度</span><span class="v">63 ›</span></div>
+      <div class="field"><span>悬浮窗高度</span><span class="v">13 ›</span></div>
+      <div class="field"><span>悬浮窗圆角</span><span class="v">6 ›</span></div>
+      <div class="field"><span>悬浮字体大小</span><span class="v">10 ›</span></div>
+      <div class="field"><span>悬浮字体颜色</span><span class="v">留空自适应 ›</span></div>
+    </div>
+    <div class="group-title">布局位置</div>
+    <div class="card">
+      <div class="field"><span>整体高度 / 宽度</span><span class="v">0 / 0 ›</span></div>
+      <div class="field"><span>左右位置</span><span class="v">8 ›</span></div>
+      <div class="field"><span>布局圆角</span><span class="v">0 ›</span></div>
+      <div class="field"><span>水平直距 / 垂直边距</span><span class="v">12 / 60 ›</span></div>
+      <div class="action">恢复默认位置</div>
+    </div>
+    <div class="group-title">动态效果</div>
+    <div class="card">
+      <div class="field"><span>悬浮窗效果</span><span class="v">基础 ›</span></div>
+      <div class="slider-row"><div class="slider-head"><span>极光流速</span><b>50</b></div><div class="track"><div class="fill" style="width:50%"></div><div class="thumb" style="left:50%"></div></div></div>
+    </div>
+    <div class="card">
+      <div class="row simple noclick"><div class="label"><div class="t">双击关闭悬浮窗</div><div class="s">双击悬浮窗任意位置关闭或进主设置</div></div><div class="switch on"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">三击关闭悬浮窗</div></div><div class="switch"></div></div>
+      <div class="row simple noclick"><div class="label"><div class="t">四击关闭悬浮时间窗</div></div><div class="switch"></div></div>
+    </div>
+    <div class="hint">面板控件已对齐演示视频；悬浮窗渲染、拖动与手势的底层实现未包含。</div>
+  </div>
+
+  <div class="tabs">
+    <button class="active" data-page="root">根</button>
+    <button data-page="time">时间</button><button data-page="float">悬浮窗</button><button data-page="weather">天气</button>
+    <button data-page="battery">电池</button><button data-page="speed">网速</button>
+    <button data-page="system">系统</button><button data-page="appicons">图标</button>
+    <button data-page="escape">临退</button><button data-page="gesture">手势</button>
+    <button data-page="utility">实用</button>
+  </div>
+</div>
+
+<script>
+  const titles = {root:'BarCraft',time:'时间设置',float:'悬浮时间窗设置',weather:'天气显示设置',battery:'电池相关设置',
+    speed:'网速显示设置',system:'系统图标显示设置',appicons:'图标显示设置',escape:'临退模式设置',
+    gesture:'常用手势设置',utility:'实用功能设置'};
+  function showPage(p){
+    document.querySelectorAll('.page').forEach(el=>el.classList.remove('active'));
+    const el=document.getElementById('page-'+p);
+    if(el){el.classList.add('active');el.scrollTop=0;}
+    document.getElementById('title').textContent=titles[p]||'BarCraft';
+    document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.page===p));
+  }
+  document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
+  document.querySelectorAll('.row[data-go]').forEach(r=>r.addEventListener('click',()=>showPage(r.dataset.go)));
+  document.getElementById('backBtn').addEventListener('click',()=>showPage('root'));
+  document.querySelectorAll('.switch').forEach(sw=>sw.addEventListener('click',e=>{e.stopPropagation();sw.classList.toggle('on');}));
+  document.querySelectorAll('.seg span').forEach(s=>s.addEventListener('click',()=>{
+    s.parentNode.querySelectorAll('span').forEach(x=>x.classList.remove('sel'));s.classList.add('sel');
+  }));
+</script>
+</body>
+</html>

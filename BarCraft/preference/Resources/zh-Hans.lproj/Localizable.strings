@@ -1,0 +1,4 @@
+/* BarCraft 中文本地化（供后续扩展使用，当前 plist 已直接写中文标签） */
+"TITLE" = "BarCraft";
+"RESPRING" = "重启 SpringBoard 应用更改";
+"FOOTER" = "原创实现 · 仅用于安全研究与学习";

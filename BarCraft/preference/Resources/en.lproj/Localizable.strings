@@ -1,0 +1,4 @@
+/* BarCraft English localization (for future use; current plists use Chinese labels) */
+"TITLE" = "BarCraft";
+"RESPRING" = "Respring to Apply Changes";
+"FOOTER" = "Original implementation - for security research and learning only";

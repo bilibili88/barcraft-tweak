@@ -1,0 +1,10 @@
+Package: com.research.barcraft
+Name: BarCraft
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Original SpringBoard status bar customization for iOS 15-17. Time, cellular, Wi-Fi, battery, per-icon toggles, global layout, live network speed and separate light/dark styles. Built for RootHide with ElleKit injection.
+Maintainer: Independent Research <research@example.com>
+Author: Independent Research <research@example.com>
+Homepage: https://example.invalid/barcraft
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), ws.hbang.common (>= 1.16), preferenceloader
