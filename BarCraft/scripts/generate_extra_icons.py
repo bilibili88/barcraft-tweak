@@ -64,10 +64,11 @@ def draw_png(name, bg, shape, out_path):
         d.line((16, 34, 24, 34), fill="white", width=3)
         d.ellipse((32, 25, 46, 39), outline="white", width=3)
     out_dir = out_path.parent
-    for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
-        px = 30 * scale
-        resized = img.resize((px, px), Image.LANCZOS)
-        resized.save(out_dir / f"{name}{suffix}.png", "PNG")
+    # 基础名也输出 90px+216DPI（scale=3），保证 imageWithContentsOfFile 直接读时也清晰
+    hi = img.resize((90, 90), Image.LANCZOS)
+    hi.save(out_dir / f"{name}.png", "PNG", dpi=(216, 216))
+    img.resize((60, 60), Image.LANCZOS).save(out_dir / f"{name}@2x.png", "PNG")
+    hi.save(out_dir / f"{name}@3x.png", "PNG")
 
 
 def main():
