@@ -5,17 +5,15 @@
 // ============================================================
 
 #import "BCSubListControllers.h"
+#import "BCSpecifierLoader.h"
 
 #define BC_DEFINE_PANE(CLASS_NAME, PLIST_NAME) \
 @implementation CLASS_NAME { \
     NSArray *_bcSpecifiers; \
 } \
-- (NSBundle *)bundle { \
-    return [NSBundle bundleForClass:[self class]]; \
-} \
 - (NSArray *)specifiers { \
     if (!_bcSpecifiers) { \
-        _bcSpecifiers = [self loadSpecifiersFromPlistName:PLIST_NAME target:self]; \
+        _bcSpecifiers = BC_buildSpecifiers(self, PLIST_NAME); \
     } \
     return _bcSpecifiers; \
 } \
