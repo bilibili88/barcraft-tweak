@@ -1,8 +1,13 @@
 // ============================================================
 // BarCraft 偏好面板公共头
 //
-// 依赖：系统 UIKit + Preferences 私有框架的 PSListController
-// 不链接 Cephei / 任何第三方 framework，运行时全部由设置进程提供
+// 依赖：系统 UIKit + Preferences 私有框架（PSListController 等）
+// 不链接 Cephei / 任何第三方 framework。
+//
+// 注意：Preferences 是系统自带私有框架，必须在 Makefile 里用
+// PRIVATE_FRAMEWORKS 显式链接（见 preference/Makefile 的说明）。
+// 只靠 -undefined dynamic_lookup 的话，iOS 会把这些符号解析成 NULL，
+// 导致继承自 PSListController 的类链断裂，点开面板直接闪退。
 // ============================================================
 
 #import <UIKit/UIKit.h>
@@ -14,7 +19,7 @@
 /// 面板版本号：构建时由 preference/Makefile 从 ../control 的 Version 字段注入，
 /// 保证面板里显示的版本号与 deb 包版本永远一致。
 #ifndef BC_VERSION_STRING
-#define BC_VERSION_STRING @"1.0.2"
+#define BC_VERSION_STRING @"1.0.3"
 #endif
 
 /// 卡片行左侧图标边长

@@ -11,6 +11,7 @@
 #import "BCPaneModel.h"
 #import "BCCardCell.h"
 #import <spawn.h>
+#import <objc/runtime.h>
 
 /// 附件控件 tag 基准值，用来把回调事件还原回具体的 row
 static NSInteger const BCTagBase = 700000;
@@ -25,6 +26,35 @@ static NSInteger const BCTagBase = 700000;
 @end
 
 @implementation BCBaseListController
+
+#pragma mark - 加载自检
+
+/// bundle 一被 dlopen 进来就会执行，这里把关键状态落到 /tmp，
+/// 面板打开时也会把同样的信息显示在根页面底部，闪退时截图即可定位。
++ (void)load {
+    [self bc_writeLog:[NSString stringWithFormat:
+        @"[BarCraft] panel bundle loaded path=%@ PSListController=%@ PSViewController=%@",
+        [[NSBundle bundleForClass:self] bundlePath],
+        NSClassFromString(@"PSListController") ?: @"(nil)",
+        NSClassFromString(@"PSViewController") ?: @"(nil)"]];
+}
+
++ (void)bc_writeLog:(NSString *)line {
+    NSString *path = @"/tmp/barcraft_panel.log";
+    NSString *stamp = [NSString stringWithFormat:@"%@\n",
+        [NSDate date].description];
+    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (handle == nil) {
+        [[NSFileManager defaultManager] createFileAtPath:path
+                                                contents:[stamp dataUsingEncoding:NSUTF8StringEncoding]
+                                              attributes:nil];
+        handle = [NSFileHandle fileHandleForWritingAtPath:path];
+    }
+    if (handle == nil) return;
+    [handle seekToEndOfFile];
+    [handle writeData:[(stamp + line + @"\n") dataUsingEncoding:NSUTF8StringEncoding]];
+    [handle closeFile];
+}
 
 #pragma mark - 子类接口
 
@@ -57,8 +87,16 @@ static NSInteger const BCTagBase = 700000;
 
     [self installHeaderView];
     [self installNavigationItem];
+    [self appendDiagnosticsToFooter];
 
     [table reloadData];
+
+    [BCBaseListController bc_writeLog:[NSString stringWithFormat:
+        @"[BarCraft] page loaded name=%@ sections=%lu rows=%lu superclass=%@",
+        self.paneName,
+        (unsigned long)self.paneSections.count,
+        (unsigned long)[self totalRowCount],
+        class_getSuperclass([self class]) ? NSStringFromClass(class_getSuperclass([self class])) : @"(NULL)"]];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -82,7 +120,6 @@ static NSInteger const BCTagBase = 700000;
     // 子页面返回时刷新开关 / 输入框的显示值
     [table reloadData];
 }
-
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
 
@@ -118,16 +155,22 @@ static NSInteger const BCTagBase = 700000;
 }
 
 /// 找到承载内容的 UITableView。
-/// 系统偏好页的结构是 PSListController 的 view 本身就是一张分组表格，
-/// 这里按「view 本身 → 私有 table 属性 → 子视图 → 自建」的顺序兜底。
+///
+/// PSListController 的 view 本身就是一张 UITableView（iOS 13+ 是 insetGrouped，
+/// 正好就是卡片圆角 + 分组间距的样式），这里直接复用系统那张表。
+///
+/// v8 之前会在系统表不是 grouped 时把系统表移出层级、再用 self.view = grouped
+/// 替换整个视图。替换 self.view 属于 UIKit 未定义行为：系统后续仍会往它自己
+/// 那张已被摘掉的旧表格上写内容，表现是「进得去但整页空白」，重则直接崩。
+/// v9 起不再替换 self.view，也不再隐藏系统表格。
 - (UITableView *)resolveTableView {
-    UITableView *systemTable = nil;
+    UITableView *table = nil;
 
     if ([self.view isKindOfClass:[UITableView class]]) {
-        systemTable = (UITableView *)self.view;
+        table = (UITableView *)self.view;
     }
 
-    if (systemTable == nil) {
+    if (table == nil) {
         for (NSString *key in @[@"table", @"tableView"]) {
             id candidate = nil;
             @try {
@@ -136,49 +179,28 @@ static NSInteger const BCTagBase = 700000;
                 candidate = nil;
             }
             if ([candidate isKindOfClass:[UITableView class]]) {
-                systemTable = (UITableView *)candidate;
+                table = (UITableView *)candidate;
                 break;
             }
         }
     }
 
-    if (systemTable == nil) {
+    if (table == nil) {
         for (UIView *view in self.view.subviews) {
             if ([view isKindOfClass:[UITableView class]]) {
-                systemTable = (UITableView *)view;
+                table = (UITableView *)view;
                 break;
             }
         }
     }
 
-    if (systemTable != nil && systemTable.style == UITableViewStyleGrouped) {
-        return systemTable;
-    }
+    if (table != nil) return table;
 
-    // 没有分组表格就自己补一张，保证白色圆角卡片和分组间距
+    // 极端情况：系统没给出表格，自建一张插到视图里（仍然不替换 self.view）
     UITableView *grouped = [[UITableView alloc] initWithFrame:self.view.bounds
                                                         style:UITableViewStyleGrouped];
     grouped.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-
-    if (systemTable == nil) {
-        [self.view addSubview:grouped];
-        return grouped;
-    }
-
-    systemTable.hidden = YES;
-    systemTable.userInteractionEnabled = NO;
-
-    if (systemTable == self.view) {
-        UIView *parent = systemTable.superview;
-        if (parent != nil) {
-            [parent insertSubview:grouped aboveSubview:systemTable];
-            [systemTable removeFromSuperview];
-        }
-        self.view = grouped;
-    } else {
-        [self.view addSubview:grouped];
-    }
-
+    [self.view addSubview:grouped];
     return grouped;
 }
 
@@ -272,6 +294,51 @@ static NSInteger const BCTagBase = 700000;
     }
 
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+#pragma mark - 运行时诊断
+
+/// 页面总行数
+- (NSUInteger)totalRowCount {
+    NSUInteger total = 0;
+    for (BCPaneSection *section in self.paneSections) {
+        total += section.rows.count;
+    }
+    return total;
+}
+
+/// 生成自检文本。
+/// 这几行会显示在根页面底部：面板只要还能打开，把这一段截图发回来
+/// 就能直接判断是 bundle 没加载、PS 类没链接，还是继承链断了。
+- (NSString *)diagnosticText {
+    Class psList = NSClassFromString(@"PSListController");
+    Class psView = NSClassFromString(@"PSViewController");
+    Class superClass = class_getSuperclass([self class]);
+
+    NSMutableString *out = [NSMutableString string];
+    [out appendFormat:@"诊断 · 面板版本 %@ · 页面 %@\n", BC_VERSION_STRING, self.paneName];
+    [out appendFormat:@"诊断 · bundle: %@\n", self.paneBundle.bundlePath ?: @"(未加载)"];
+    [out appendFormat:@"诊断 · PSListController %@ · PSViewController %@\n",
+        psList ? @"已链接" : @"缺失",
+        psView ? @"已链接" : @"缺失"];
+    [out appendFormat:@"诊断 · 本类父类: %@\n",
+        superClass ? NSStringFromClass(superClass) : @"(NULL，继承链断裂)"];
+    [out appendFormat:@"诊断 · 页面配置 %lu 组 / %lu 项",
+        (unsigned long)self.paneSections.count,
+        (unsigned long)[self totalRowCount]];
+    return out;
+}
+
+/// 把诊断文本追加到根页面最后一个分组的说明文字里
+- (void)appendDiagnosticsToFooter {
+    if (!self.rootPane) return;
+    BCPaneSection *last = self.paneSections.lastObject;
+    if (last == nil) return;
+
+    NSString *diag = [self diagnosticText];
+    last.footer = last.footer.length > 0
+        ? [NSString stringWithFormat:@"%@\n\n%@", last.footer, diag]
+        : diag;
 }
 
 #pragma mark - 数据模型
@@ -702,7 +769,10 @@ static NSInteger const BCTagBase = 700000;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
-                                   "1.0.2  修复点击设置闪退：入口用 detail 键指定控制器，补齐 NSPrincipalClass\n"
+                                   "1.0.3  修复点击面板闪退：显式链接 Preferences 私有框架，\n"
+                                   "        PSListController 不再被解析成 NULL，继承链恢复完整；\n"
+                                   "        面板不再替换 self.view；根页面新增运行时诊断行\n"
+                                   "1.0.2  入口用 detail 键指定控制器，补齐 NSPrincipalClass\n"
                                    "1.0.1  设置面板按 NiceBarX 卡片样式 1:1 重绘\n"
                                    "1.0.0  首个可运行版本",
                                    BC_VERSION_STRING];
