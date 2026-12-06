@@ -6,13 +6,7 @@
 // 文字颜色用 secondaryLabel，跟 iOS 设置 App 的说明文字一致。
 // ============================================================
 
-#import <UIKit/UIKit.h>
-
-@interface BCFooterView : UIView
-
-- (instancetype)initWithText:(NSString *)text;
-
-@end
+#import "BCFooterView.h"
 
 @implementation BCFooterView {
     UILabel *_label;
