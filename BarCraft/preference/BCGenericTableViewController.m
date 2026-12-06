@@ -16,7 +16,8 @@ static NSInteger const BCViewTagBase = 900000;
 @implementation BCGenericTableViewController
 
 - (instancetype)initWithPlistName:(NSString *)plistName title:(NSString *)title {
-    self = [super init];
+    // 直接走父类 initWithNibName:bundle:，避免 UIViewController 的 -init 再回调本类覆盖造成递归。
+    self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _plistName = [plistName copy];
         self.title = [title copy];
