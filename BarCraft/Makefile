@@ -29,7 +29,7 @@ BarCraft_FILES = Tweak.x \
 # Cephei 提供 HBPreferences（配置读写与自动刷新）
 BarCraft_EXTRA_FRAMEWORKS = Cephei
 BarCraft_FRAMEWORKS = Foundation UIKit CoreFoundation CoreTelephony SystemConfiguration CoreLocation
-BarCraft_CFLAGS = -fobjc-arc -Wno-unused-parameter
+BarCraft_CFLAGS = -fobjc-arc -Wno-unused-parameter -Wno-error
 
 # 注入目标进程：SpringBoard（全局状态栏）
 INSTALL_TARGET_PROCESSES = SpringBoard
