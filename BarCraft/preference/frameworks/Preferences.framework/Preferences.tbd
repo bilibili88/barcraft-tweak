@@ -1,0 +1,22 @@
+--- !tapi-tbd
+# Preferences 私有框架的链接 stub
+#
+# 为什么需要它：Preferences.framework 位于 /System/Library/PrivateFrameworks/，
+# Xcode / theos 的 SDK 里只有它的 Headers（所以 #import <Preferences/PSListController.h>
+# 能编译通过），但不一定带可用于链接的 .tbd，导致
+#   ld: framework 'Preferences' not found
+#
+# 作用：这个 .tbd 告诉链接器「这些 ObjC 类来自
+# /System/Library/PrivateFrameworks/Preferences.framework/Preferences」，
+# 从而生成 two-level 强绑定。运行时由设备上的系统框架提供实现。
+#
+# 关键点：必须强绑定。若只靠 -undefined dynamic_lookup，iOS 已禁用 dylib 的
+# flat namespace 查找，PSListController 会被解析成 NULL，导致继承它的类链断裂，
+# 点开设置面板必闪退。
+tbd-version: 4
+targets: [ arm64-ios, arm64e-ios ]
+install-name: '/System/Library/PrivateFrameworks/Preferences.framework/Preferences'
+exports:
+  - targets: [ arm64-ios, arm64e-ios ]
+    objc-classes: [ PSListController, PSViewController, PSSpecifier ]
+...

@@ -24,10 +24,15 @@ BarCraftPreference_FRAMEWORKS = Foundation UIKit
 #   [result init] / [result setRootController:] 全部找不到实现，
 #   走 ObjC forwarding -> unrecognized selector -> abort()。
 #
-# 链接之后 ld64 会把这些符号做成 two-level 强绑定，superclass 指针指向
-# 真正的 PSListController，继承链恢复完整。
-BarCraftPreference_PRIVATE_FRAMEWORKS = Preferences PreferencesUI
+# 为什么不用 -framework Preferences：Preferences 属于 PrivateFrameworks，
+# theos / Xcode 的 SDK 里只有它的 Headers、没有可用于链接的 .tbd，
+# 直接 -framework 会报 "framework 'Preferences' not found"。
+# 所以仓库里自带一个链接 stub（frameworks/Preferences.framework/Preferences.tbd），
+# 由它生成对系统框架的 two-level 强绑定。
+BarCraftPreference_LDFLAGS += $(CURDIR)/frameworks/Preferences.framework/Preferences.tbd
 BarCraftPreference_CFLAGS = -fobjc-arc -Wno-unused-parameter -Wno-error
+# 保留动态查找作为兜底：其它零星符号不会导致链接失败；
+# 已由 .tbd 定义的 PSListController 走的是强绑定，不受此选项影响。
 BarCraftPreference_LDFLAGS += -undefined dynamic_lookup
 
 # 面板里显示的版本号直接取 ../control 的 Version，保证与 deb 包版本一致
