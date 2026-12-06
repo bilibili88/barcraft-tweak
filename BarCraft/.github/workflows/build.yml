@@ -48,7 +48,7 @@ jobs:
           export THEOS=$HOME/theos
           export PATH="$THEOS/bin:$PATH"
           if [ -d ./BarCraft ]; then cd ./BarCraft; fi
-          make clean
+          make THEOS_PACKAGE_SCHEME=roothide clean
           make THEOS_PACKAGE_SCHEME=roothide package
 
       - name: Upload deb
@@ -97,7 +97,7 @@ jobs:
           export THEOS=$HOME/theos
           export PATH="$THEOS/bin:$PATH"
           if [ -d ./BarCraft ]; then cd ./BarCraft; fi
-          make clean
+          make THEOS_PACKAGE_SCHEME=rootless clean
           make THEOS_PACKAGE_SCHEME=rootless package
 
       - name: Upload deb

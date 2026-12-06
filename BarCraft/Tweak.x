@@ -155,11 +155,12 @@ static NSString *BCCurrentSSID(void) {
 /// 画一个自定义信号图（圆点或条形），用于「自定义信号样式」
 static UIImage *BCSignalImage(NSInteger style, NSInteger bars, UIColor *color) {
     UIColor *tint = color ?: [UIColor whiteColor];
+    // block 捕获的是常量副本，clamp 必须在 block 外完成
+    if (bars < 0) bars = 0;
+    if (bars > 4) bars = 4;
     CGSize size = CGSizeMake(24, 16);
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
     return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        if (bars < 0) bars = 0;
-        if (bars > 4) bars = 4;
         if (style == 1) {
             // 圆点样式
             for (NSInteger i = 0; i < 4; i++) {
@@ -185,6 +186,9 @@ static UIImage *BCSignalImage(NSInteger style, NSInteger bars, UIColor *color) {
 /// 画一个自定义电池外框，用于「替换电池图标」
 static UIImage *BCBatteryImage(NSInteger level, UIColor *color) {
     UIColor *tint = color ?: [UIColor whiteColor];
+    // block 捕获的是常量副本，clamp 必须在 block 外完成
+    if (level < 0) level = 0;
+    if (level > 100) level = 100;
     CGSize size = CGSizeMake(28, 14);
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
     return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
