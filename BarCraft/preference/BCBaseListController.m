@@ -52,7 +52,9 @@ static NSInteger const BCTagBase = 700000;
     }
     if (handle == nil) return;
     [handle seekToEndOfFile];
-    [handle writeData:[(stamp + line + @"\n") dataUsingEncoding:NSUTF8StringEncoding]];
+    // NSString 没有 + 运算符，字符串拼接必须用 stringWithFormat:
+    NSString *text = [NSString stringWithFormat:@"%@%@\n", stamp, line];
+    [handle writeData:[text dataUsingEncoding:NSUTF8StringEncoding]];
     [handle closeFile];
 }
 
