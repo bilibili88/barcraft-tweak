@@ -199,8 +199,6 @@ static UIImage *BCBatteryImage(NSInteger level, UIColor *color) {
         CGRect cap = CGRectMake(24.5, 4.5, 2, 5);
         [tint setFill];
         CGContextFillRect(context.CGContext, cap);
-        if (level < 0) level = 0;
-        if (level > 100) level = 100;
         CGFloat innerW = 20.0 * (level / 100.0);
         CGRect fill = CGRectMake(2, 3, innerW, 8);
         [tint setFill];

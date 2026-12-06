@@ -79,8 +79,17 @@ jobs:
       - name: Install Theos
         if: steps.theos-cache.outputs.cache-hit != 'true'
         run: |
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+          # 安装脚本可能因 GitHub API 限流在 SDK 阶段退出；Theos 本体已 clone 成功，容忍失败
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" || true
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Install SDKs manually
+        if: steps.theos-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p $HOME/theos/sdks
+          curl -fsSL --retry 5 -o /tmp/theos-sdks.tar.gz https://github.com/theos/sdks/archive/refs/heads/master.tar.gz
+          tar -xzf /tmp/theos-sdks.tar.gz -C $HOME/theos/sdks --strip-components=1
+          ls $HOME/theos/sdks | head
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
