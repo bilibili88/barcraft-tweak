@@ -1,5 +1,5 @@
 # ============================================================
-# BarCraftPreference - Cephei / PSListController 设置面板子工程
+# BarCraftPreference - 纯系统 PSListController 设置面板子工程（零依赖）
 # ============================================================
 
 include $(THEOS)/makefiles/common.mk
@@ -8,11 +8,11 @@ BUNDLE_NAME = BarCraftPreference
 # 偏好 bundle 必须安装在 PreferenceBundles；entry plist 单独放在 Preferences 目录
 BarCraftPreference_INSTALL_PATH = /Library/PreferenceBundles
 BarCraftPreference_FILES = BCRootListController.m BCSubListControllers.m
-BarCraftPreference_EXTRA_FRAMEWORKS = CepheiPrefs Cephei
+# 零依赖：不链接 CepheiPrefs / Cephei
 BarCraftPreference_FRAMEWORKS = Foundation UIKit
-# Preferences 框架由 CepheiPrefs/运行时提供，下载的 Theos SDK 中可能不含该私有框架
-# 不显式链接：ObjC 消息在运行时解析，避免 ld 报 framework not found
-BarCraftPreference_CFLAGS = -fobjc-arc -Wno-unused-parameter
+# Preferences 私有框架不显式链接：下载的 Theos SDK 中可能不含它，
+# PSListController / PSSpecifier 在运行时由设置进程提供，ObjC 消息动态解析。
+BarCraftPreference_CFLAGS = -fobjc-arc -Wno-unused-parameter -Wno-error
 
 include $(THEOS_MAKE_PATH)/bundle.mk
 
