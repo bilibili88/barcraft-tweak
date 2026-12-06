@@ -31,9 +31,17 @@ BarCraftPreference_FRAMEWORKS = Foundation UIKit
 # 由它生成对系统框架的 two-level 强绑定。
 BarCraftPreference_LDFLAGS += $(CURDIR)/frameworks/Preferences.framework/Preferences.tbd
 BarCraftPreference_CFLAGS = -fobjc-arc -Wno-unused-parameter -Wno-error
-# 保留动态查找作为兜底：其它零星符号不会导致链接失败；
-# 已由 .tbd 定义的 PSListController 走的是强绑定，不受此选项影响。
-BarCraftPreference_LDFLAGS += -undefined dynamic_lookup
+
+# 注意：这里绝对不能加 -undefined dynamic_lookup。
+#
+# 加了它，所有未定义符号都会被标成 weak-import，ObjC 类引用会落在
+# __DATA,__objc_classrefs 里由 dyld 在加载时「尽力修复」；一旦修复不到，
+# 指针被置为 NULL，superclass 就成了 NULL，继承链断裂。
+#
+# 正确的做法是把符号都解析干净：PS 三个类由上面的 .tbd 提供 strong binding
+# （落到 __DATA_CONST,__objc_classrefs，地址固定，运行时必然解析成功），
+# 其余系统类由 Foundation / UIKit / libobjc / libSystem 正常提供。
+# 若还有缺失符号，链接器会直接报错列出符号名，不会静默降级成 NULL。
 
 # 面板里显示的版本号直接取 ../control 的 Version，保证与 deb 包版本一致
 BC_VERSION := $(shell sed -n 's/^Version: *//p' $(CURDIR)/../control | tr -d '\r\n')
