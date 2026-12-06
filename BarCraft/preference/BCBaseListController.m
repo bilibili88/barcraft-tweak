@@ -168,7 +168,7 @@ static NSInteger const BCTagBase = 700000;
     table.dataSource = self;
     table.delegate = self;
     table.separatorStyle = UITableViewCellSeparatorStyleNone;
-    table.backgroundColor = [UIColor systemGroupedBackground];
+    // 分组背景色沿用系统表格自己的设置（不同 iOS 版本的动态色名字不一样，不硬写）
     table.rowHeight = 46.0;
     table.estimatedRowHeight = 0.0;
     table.sectionHeaderHeight = UITableViewAutomaticDimension;
@@ -596,7 +596,7 @@ static NSInteger const BCTagBase = 700000;
     BCBaseListController *next = [[childClass alloc] init];
     if (next == nil) return;
 
-    UIViewController *host = [self navigationHost];
+    UINavigationController *host = [self navigationHost];
     if (host != nil) {
         [host pushViewController:next animated:YES];
         return;
@@ -607,7 +607,7 @@ static NSInteger const BCTagBase = 700000;
     [self presentViewController:nav animated:YES completion:nil];
 }
 
-- (UIViewController *)navigationHost {
+- (UINavigationController *)navigationHost {
     if (self.navigationController != nil) return self.navigationController;
 
     UIViewController *parent = self.parentViewController;
