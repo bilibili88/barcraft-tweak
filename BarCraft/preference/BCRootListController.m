@@ -1,26 +1,14 @@
 // ============================================================
 // BCRootListController.m
-// Cephei HBRootListController（继承 PSListController）根设置页
+// 纯系统 PSListController 根设置页（零依赖，不使用 Cephei）
 // ============================================================
 
 #import "BCRootListController.h"
-#import <Cephei/HBRespringController.h>
-#import <CepheiPrefs/CepheiPrefs.h>
+#import <Preferences/PSSpecifier.h>
+#import <UIKit/UIKit.h>
 
 @implementation BCRootListController {
     NSArray *_bcSpecifiers;
-}
-
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        // 原创视觉风格：蓝色主题 + 跟随系统外观
-        HBAppearanceSettings *appearance = [[HBAppearanceSettings alloc] init];
-        appearance.tintColor = [UIColor colorWithRed:0.11 green:0.51 blue:0.93 alpha:1.0];
-        appearance.tableViewCellTextColor = nil; // 跟随系统，保证深浅色可读
-        self.hb_appearanceSettings = appearance;
-    }
-    return self;
 }
 
 - (NSArray *)specifiers {
@@ -31,8 +19,8 @@
 }
 
 - (void)respring {
-    // Cephei 提供的安全 respring，兼容 rootless / RootHide
-    [HBRespringController respring];
+    // 零依赖 respring：结束 SpringBoard，由系统自动拉起
+    system("killall -9 SpringBoard");
 }
 
 @end
