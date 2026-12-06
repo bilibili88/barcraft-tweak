@@ -12,7 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PNG_DIR = ROOT / "preference" / "Resources"
 SVG_DIR = ROOT / "Resources" / "icons"
-SIZE = 60
+SIZE = 60          # 绘制画布尺寸（SVG 源文件保持 60）
+PNG_SIZE = 30      # 实际导出 PNG 尺寸（设置列表标准约 29~30pt，避免图标过大）
 
 # (文件名, 背景色, 图形名)
 ICONS = [
@@ -79,6 +80,7 @@ def draw_png(name, bg, shape, out_path):
     elif shape == "halfcircle":
         d.ellipse((13, 13, 47, 47), outline="white", width=4)
         d.pieslice((13, 13, 47, 47), start=270, end=90, fill="white")
+    img = img.resize((PNG_SIZE, PNG_SIZE), Image.LANCZOS)
     img.save(out_path, "PNG")
 
 
