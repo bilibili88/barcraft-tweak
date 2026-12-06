@@ -19,16 +19,11 @@ export DISABLE_ROOTLESS_COMPAT_WARNING = 1
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = BarCraft
-BarCraft_FILES = Tweak.x \
-                 Sources/BCPreferences.m \
-                 Sources/BCNetworkSpeedMonitor.m \
-                 Sources/BCStatusBarExtraView.m \
-                 Sources/BCWeatherManager.m \
-                 Sources/BCSpringBoardOverlay.m
+# 纯面板验证版：只编译 Tweak.x，不引入任何依赖 Cephei 的源码
+BarCraft_FILES = Tweak.x
 
-# Cephei 提供 HBPreferences（配置读写与自动刷新）
-BarCraft_EXTRA_FRAMEWORKS = Cephei
-BarCraft_FRAMEWORKS = Foundation UIKit CoreFoundation CoreTelephony SystemConfiguration CoreLocation
+# 零依赖：不链接 Cephei，不链接任何第三方 framework
+BarCraft_FRAMEWORKS = Foundation UIKit CoreFoundation
 BarCraft_CFLAGS = -fobjc-arc -Wno-unused-parameter -Wno-error
 
 # 注入目标进程：SpringBoard（全局状态栏）
