@@ -61,55 +61,78 @@ static void BCProbeLog(const char *stage) {
     }
 }
 
-#define BC_PROBE_ONCE(name) do { \
-    static dispatch_once_t onceToken; \
-    dispatch_once(&onceToken, ^{ BCProbeLog(name); }); \
-} while (0)
-
 #pragma mark - 只调用 %orig 的诊断 Hook
 
 %hook _UIStatusBarTimeItem
 - (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
-    BC_PROBE_ONCE("hook:time-applyUpdate");
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("hook:time-applyUpdate");
+    }
     %orig;
 }
 %end
 
 %hook _UIStatusBarSignalStrengthItem
 - (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
-    BC_PROBE_ONCE("hook:signal-applyUpdate");
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("hook:signal-applyUpdate");
+    }
     %orig;
 }
 %end
 
 %hook _UIStatusBarServiceItem
 - (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
-    BC_PROBE_ONCE("hook:service-applyUpdate");
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("hook:service-applyUpdate");
+    }
     %orig;
 }
 %end
 
 %hook _UIStatusBarWifiItem
 - (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
-    BC_PROBE_ONCE("hook:wifi-applyUpdate");
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("hook:wifi-applyUpdate");
+    }
     %orig;
 }
 %end
 
 %hook _UIStatusBarBatteryItem
 - (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
-    BC_PROBE_ONCE("hook:battery-applyUpdate");
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("hook:battery-applyUpdate");
+    }
     %orig;
 }
 %end
 
 %hook _UIStatusBarForegroundView
 - (void)didMoveToWindow {
-    BC_PROBE_ONCE("hook:foreground-didMoveToWindow");
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("hook:foreground-didMoveToWindow");
+    }
     %orig;
 }
 - (void)layoutSubviews {
-    BC_PROBE_ONCE("hook:foreground-layoutSubviews");
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("hook:foreground-layoutSubviews");
+    }
     %orig;
 }
 %end
