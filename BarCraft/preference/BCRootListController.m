@@ -7,7 +7,9 @@
 #import <Cephei/HBRespringController.h>
 #import <CepheiPrefs/CepheiPrefs.h>
 
-@implementation BCRootListController
+@implementation BCRootListController {
+    NSArray *_bcSpecifiers;
+}
 
 - (instancetype)init {
     self = [super init];
@@ -22,10 +24,10 @@
 }
 
 - (NSArray *)specifiers {
-    if (!_specifiers) {
-        _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+    if (!_bcSpecifiers) {
+        _bcSpecifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
     }
-    return _specifiers;
+    return _bcSpecifiers;
 }
 
 - (void)respring {
