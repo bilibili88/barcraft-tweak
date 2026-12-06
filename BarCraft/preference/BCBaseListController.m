@@ -10,6 +10,7 @@
 #import "BCPreferencesKit.h"
 #import "BCPaneModel.h"
 #import "BCCardCell.h"
+#import "BCFooterView.h"
 #import <spawn.h>
 #import <objc/runtime.h>
 
@@ -162,13 +163,14 @@ static NSInteger const BCTagBase = 700000;
 
 /// 找到承载内容的 UITableView。
 ///
-/// PSListController 的 view 本身就是一张 UITableView（iOS 13+ 是 insetGrouped，
-/// 正好就是卡片圆角 + 分组间距的样式），这里直接复用系统那张表。
+/// PSListController 的 view 本身就是一张 UITableView，直接复用系统那张表。
 ///
-/// v8 之前会在系统表不是 grouped 时把系统表移出层级、再用 self.view = grouped
-/// 替换整个视图。替换 self.view 属于 UIKit 未定义行为：系统后续仍会往它自己
-/// 那张已被摘掉的旧表格上写内容，表现是「进得去但整页空白」，重则直接崩。
-/// v9 起不再替换 self.view，也不再隐藏系统表格。
+/// v8 之前试过把 self.view 换成自建的 grouped 表，替换 self.view 属于 UIKit
+/// 未定义行为：系统后续仍会往它自己那张已被摘掉的旧表格上写内容，
+/// 表现是「进得去但整页空白」，重则直接崩。v9 起不再替换 self.view。
+///
+/// style 是 UITableView 的只读属性，改不了，所以卡片外观不靠系统样式，
+/// 而是在 cell 里自己画（见 BCCardCell）。
 - (UITableView *)resolveTableView {
     UITableView *table = nil;
 
@@ -214,8 +216,16 @@ static NSInteger const BCTagBase = 700000;
     table.dataSource = self;
     table.delegate = self;
     table.separatorStyle = UITableViewCellSeparatorStyleNone;
-    // 分组背景色沿用系统表格自己的设置（不同 iOS 版本的动态色名字不一样，不硬写）
-    table.rowHeight = 46.0;
+
+    // 页面底色涂成浅灰：卡片自己画成白色圆角 + 描边，
+    // 卡片与卡片之间露出灰底，就是 iOS 13+ 系统设置那种卡片列表的观感。
+    //
+    // 注意：UITableView.style 是只读属性，运行时改不了，
+    // 所以不能靠 table.style = UITableViewStyleInsetGrouped 来拿卡片样式，
+    // 必须在 cell 里自己画（见 BCCardCell）。
+    table.backgroundColor = [UIColor systemGroupedBackgroundColor];
+
+    table.rowHeight = 44.0;
     table.estimatedRowHeight = 0.0;
     table.sectionHeaderHeight = UITableViewAutomaticDimension;
     table.sectionFooterHeight = UITableViewAutomaticDimension;
@@ -577,6 +587,22 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     return target.footer.length > 0 ? target.footer : nil;
 }
 
+/// footer 说明文字自己画。
+///
+/// 系统 grouped 样式给 footer 的左边距是按「通栏行」的文本缩进算的，
+/// 和我们卡片内部的文字起点对不上，视觉上说明文字会跑到卡片外面。
+/// 这里用一个自绘 view，在 layoutSubviews 里按自己的 bounds 定位 label，
+/// 这样不论 UITableView 怎么重置 frame，左边距始终跟卡片一致。
+- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section {
+    BCPaneSection *target = [self sectionAtIndex:section];
+    if (target == nil) return nil;
+
+    NSString *text = target.footer;
+    if (text.length == 0) return nil;
+
+    return [[BCFooterView alloc] initWithText:text];
+}
+
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
     BCPaneSection *target = [self sectionAtIndex:section];
     if (target == nil) return 0.01;
@@ -595,21 +621,32 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (target == nil) return 0.01;
     if (target.footer.length == 0) return 0.01;
 
-    // 手动算高度，保证多行说明文字（底部信息）不被裁掉
-    CGFloat width = CGRectGetWidth(tableView.bounds) - 44.0;
+    // insetGrouped 的 footer 落在卡片外面。这里自己控制高度，
+    // 上下各留 8pt，文字不会贴着卡片底边。
+    CGFloat width = CGRectGetWidth(tableView.bounds) - 32.0;
     if (width < 80.0) width = 80.0;
 
     CGRect bounds = [target.footer boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX)
                                                 options:NSStringDrawingUsesLineFragmentOrigin
                                              attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13.0]}
                                                 context:nil];
-    return ceil(bounds.size.height) + 6.0;
+    return ceil(bounds.size.height) + 16.0;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     BCCardCell *cell = [tableView dequeueReusableCellWithIdentifier:@"BCCardCell"
                                                        forIndexPath:indexPath];
     BCPaneRow *row = [self rowAtIndexPath:indexPath];
+    BCPaneSection *section = [self sectionAtIndex:indexPath.section];
+
+    // 卡片圆角衔接：同一 section 内第一行只圆上两角、最后一行只圆下两角，
+    // 中间行直角，多行看起来才是一整张连续的卡片。
+    BOOL isFirstRow = (indexPath.row == 0);
+    BOOL isLastRow = (section == nil) || (indexPath.row >= (NSInteger)section.rows.count - 1);
+    [cell setCardRoundsTop:isFirstRow bottom:isLastRow];
+
+    // 除最后一行外都画一条细分隔线
+    [cell setShowsSeparator:!isLastRow];
 
     if (row == nil) {
         [cell applyIcon:nil emoji:nil title:@"未读取到选项配置" subtitle:@"" chevron:NO accessoryView:nil];
@@ -857,6 +894,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.0.5  UI 重做：卡片改为自绘（白底 + 圆角 + 描边 + 投影），\n"
+                                   "        页面底色改浅灰、左右留 16pt，多行卡片首尾圆角衔接；\n"
+                                   "        全套图标重做（渐变 + 高光 + 内阴影 + 符号投影）\n"
                                    "1.0.4  修复点击面板闪退（第二处）：接管系统表格协议方法，\n"
                                    "        避免 PSListController 读空 _specifiers 时越界\n"
                                    "1.0.3  显式链接 Preferences 私有框架，PSListController 有提供方；\n"

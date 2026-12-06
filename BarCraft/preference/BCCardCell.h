@@ -4,6 +4,13 @@
 // 根页面：白色分组卡片里的「彩色图标 + 标题 + 右侧箭头」
 // 子页面：同样的卡片，右侧可挂开关 / 输入框 / 分段控件
 // 底部信息卡：整行纯文字（左对齐黑字 / 居中蓝字）
+//
+// 卡片外观完全自绘：
+//   - 系统给的是 UITableViewStyleGrouped，整块白底，没有圆角没有边
+//   - UITableViewStyleInsetGrouped 才有圆角卡片，但 UITableView.style 是
+//     只读属性，运行时改不了
+//   - 所以表格用 Plain，卡片自己画：白底 + 圆角 + 0.5pt 描边，
+//     页面底色涂成浅灰，左右留 16pt，和系统「设置」App 完全一致。
 // ============================================================
 
 #import <UIKit/UIKit.h>
@@ -20,5 +27,12 @@
 
 /// 纯文字行：底部信息卡 / 按钮行
 - (void)applyText:(NSString *)text centered:(BOOL)centered accent:(BOOL)accent;
+
+/// 是否显示卡片内的细分隔线（同一张卡片里除最后一行外都显示）
+- (void)setShowsSeparator:(BOOL)showsSeparator;
+
+/// 卡片上下圆角：同一 section 内第一行只圆上边，最后一行只圆下边，
+/// 中间行四个角都是直角，看起来才是一整张连续的卡片。
+- (void)setCardRoundsTop:(BOOL)roundsTop bottom:(BOOL)roundsBottom;
 
 @end

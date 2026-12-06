@@ -1,5 +1,15 @@
 // ============================================================
 // BCCardCell - 设置面板的卡片行（全部自绘，不用系统 textLabel）
+//
+// 卡片外观完全自己画，不依赖 UITableView 的 section 样式：
+//   - 系统给的是 UITableViewStyleGrouped，整块白底通栏，没有圆角没有边框
+//   - UITableViewStyleInsetGrouped 才有圆角卡片，但 UITableView.style
+//     是只读属性，运行时改不了
+//   - 所以这里在 cell 里画：白色圆角卡片 + 0.5pt 细边框 + 柔和投影，
+//     左右各留 16pt，页面底色涂成浅灰，和系统「设置」App 一模一样。
+//
+// 卡片连续性：同一 section 内多行时，第一行只圆上两角、最后一行只圆下两角，
+// 中间行四个角都是直角，视觉上连成一整张卡片。
 // ============================================================
 
 #import "BCCardCell.h"
@@ -7,6 +17,7 @@
 
 @interface BCCardCell ()
 
+@property (nonatomic, strong) UIView *cardView;
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *emojiLabel;
 @property (nonatomic, strong) UILabel *titleLabel;
@@ -17,6 +28,11 @@
 @property (nonatomic, strong) UIView *accessoryContainer;
 /// 纯文字行模式：整行只有 plainLabel
 @property (nonatomic, assign) BOOL plainRowMode;
+/// 卡片内多行时的细分隔线
+@property (nonatomic, strong) UIView *separatorLine;
+/// 卡片上下两角是否圆角（中间行直角）
+@property (nonatomic, assign) BOOL roundsTop;
+@property (nonatomic, assign) BOOL roundsBottom;
 
 @end
 
@@ -26,14 +42,40 @@
     self = [super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:reuseIdentifier];
     if (self == nil) return nil;
 
-    // 分组样式下 cell 背景交给 UITableView 画成白色圆角卡片，这里保持透明。
+    // cell 背景全透明，露出下面表格的浅灰底色。
+    // grouped 样式下系统会给每个 cell 挂一个白色 backgroundView（通栏白底），
+    // 这里换成一个透明 view，把那层白底去掉，卡片才能浮在灰底上。
+    UIView *clearBackground = [[UIView alloc] initWithFrame:CGRectZero];
+    clearBackground.backgroundColor = [UIColor clearColor];
+    self.backgroundView = clearBackground;
     self.backgroundColor = [UIColor clearColor];
     self.contentView.backgroundColor = [UIColor clearColor];
+
+    // 不裁剪，卡片投影才能完整显示出来
+    self.clipsToBounds = NO;
+    self.contentView.clipsToBounds = NO;
+
+    // 选中反馈自己做：系统的 selectedBackgroundView 是通栏灰条，
+    // 跟卡片形状对不上。改成无高亮 + 卡片自身变色。
     self.selectionStyle = UITableViewCellSelectionStyleNone;
 
     // 系统自带的文字标签不用，全部自绘
     self.textLabel.hidden = YES;
     self.detailTextLabel.hidden = YES;
+
+    // 卡片容器：白色圆角 + 描边 + 投影
+    _cardView = [[UIView alloc] initWithFrame:CGRectZero];
+    _cardView.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+    if (@available(iOS 13.0, *)) {
+        _cardView.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    _cardView.layer.borderWidth = 0.5;
+    _cardView.layer.borderColor = [UIColor colorWithWhite:0.0 alpha:0.06].CGColor;
+    _cardView.layer.shadowColor = [UIColor blackColor].CGColor;
+    _cardView.layer.shadowOpacity = 0.05;
+    _cardView.layer.shadowRadius = 4.0;
+    _cardView.layer.shadowOffset = CGSizeMake(0.0, 1.0);
+    [self.contentView addSubview:_cardView];
 
     _iconView = [[UIImageView alloc] initWithFrame:CGRectZero];
     _iconView.contentMode = UIViewContentModeScaleAspectFit;
@@ -47,12 +89,12 @@
     [self.contentView addSubview:_emojiLabel];
 
     _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _titleLabel.font = [UIFont systemFontOfSize:17.0];
+    _titleLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular];
     _titleLabel.textColor = [UIColor labelColor];
     _titleLabel.numberOfLines = 1;
     // 长标题（例如「系统图标,运营商,蜂窝,WIFI显示设置」）自动缩小，避免被截断
     _titleLabel.adjustsFontSizeToFitWidth = YES;
-    _titleLabel.minimumScaleFactor = 0.78;
+    _titleLabel.minimumScaleFactor = 0.8;
     [self.contentView addSubview:_titleLabel];
 
     _subtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -78,7 +120,38 @@
     _plainLabel.hidden = YES;
     [self.contentView addSubview:_plainLabel];
 
+    // 卡片内多行时的细分隔线（对齐 iOS 分组卡片的表现）
+    _separatorLine = [[UIView alloc] initWithFrame:CGRectZero];
+    _separatorLine.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.08];
+    _separatorLine.hidden = YES;
+    [self.contentView addSubview:_separatorLine];
+
+    // 默认整行四个角都圆
+    _roundsTop = YES;
+    _roundsBottom = YES;
+
     return self;
+}
+
+/// 设置是否显示底部细分隔线
+- (void)setShowsSeparator:(BOOL)showsSeparator {
+    _separatorLine.hidden = !showsSeparator;
+    [self setNeedsLayout];
+}
+
+/// 设置卡片上下两角是否圆角
+- (void)setCardRoundsTop:(BOOL)roundsTop bottom:(BOOL)roundsBottom {
+    _roundsTop = roundsTop;
+    _roundsBottom = roundsBottom;
+    [self setNeedsLayout];
+}
+
+/// 按下时卡片变浅灰，抬手恢复 —— 系统默认的高亮是通栏灰条，跟卡片对不上
+- (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated {
+    [super setHighlighted:highlighted animated:animated];
+    self.cardView.backgroundColor = highlighted
+        ? [UIColor colorWithWhite:0.92 alpha:1.0]
+        : [UIColor secondarySystemGroupedBackgroundColor];
 }
 
 - (void)prepareForReuse {
@@ -102,6 +175,12 @@
     self.subtitleLabel.hidden = YES;
 
     self.chevronView.hidden = YES;
+
+    // 分隔线由 cellForRowAtIndexPath 按行位置决定，回收时先清掉
+    self.separatorLine.hidden = YES;
+
+    self.roundsTop = YES;
+    self.roundsBottom = YES;
 
     [self setAccessoryContainer:nil];
 }
@@ -175,8 +254,41 @@
     CGFloat width = CGRectGetWidth(bounds);
     CGFloat height = CGRectGetHeight(bounds);
 
+    // 卡片本体：左右各留 16pt
+    CGFloat cardInset = 16.0;
+    CGRect cardFrame = CGRectMake(cardInset, 0.0, width - cardInset * 2.0, height);
+    self.cardView.frame = cardFrame;
+
+    // 圆角：只有上下两角或两角都圆，中间行保持直角让卡片连成一片
+    CGFloat radius = 12.0;
+    self.cardView.layer.cornerRadius = radius;
+    if (@available(iOS 11.0, *)) {
+        if (self.roundsTop && self.roundsBottom) {
+            self.cardView.layer.maskedCorners = kCALayerMinXMinYCorner |
+                                                kCALayerMaxXMinYCorner |
+                                                kCALayerMinXMaxYCorner |
+                                                kCALayerMaxXMaxYCorner;
+        } else if (self.roundsTop) {
+            self.cardView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        } else if (self.roundsBottom) {
+            self.cardView.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+        } else {
+            self.cardView.layer.maskedCorners = 0;
+        }
+    }
+
+    // 文字区起点：卡片左内边距
+    CGFloat textLeft = cardFrame.origin.x + BCCardInnerPadding;
+
     if (self.plainRowMode) {
-        self.plainLabel.frame = CGRectMake(16.0, 0.0, width - 32.0, height);
+        self.plainLabel.frame = CGRectMake(textLeft, 0.0,
+                                            CGRectGetWidth(cardFrame) - BCCardInnerPadding * 2.0,
+                                            height);
+        if (!self.separatorLine.hidden) {
+            self.separatorLine.frame = CGRectMake(textLeft, height - 0.5,
+                                                  CGRectGetWidth(cardFrame) - BCCardInnerPadding * 2.0,
+                                                  0.5);
+        }
         return;
     }
 
@@ -184,26 +296,29 @@
     BOOL hasEmoji = !self.emojiLabel.hidden;
 
     if (hasIcon) {
-        self.iconView.frame = CGRectMake(BCCardIconInset,
+        self.iconView.frame = CGRectMake(textLeft,
                                           (height - BCCardIconSize) / 2.0,
                                           BCCardIconSize, BCCardIconSize);
     }
     if (hasEmoji) {
         CGFloat emojiSize = 28.0;
-        self.emojiLabel.frame = CGRectMake(BCCardIconInset - 1.0,
+        self.emojiLabel.frame = CGRectMake(textLeft - 1.0,
                                            (height - emojiSize) / 2.0,
                                            emojiSize, emojiSize);
     }
 
-    CGFloat textLeft = (hasIcon || hasEmoji) ? BCCardTextInset : BCCardIconInset;
+    // 有图标时，文字从图标右侧开始
+    if (hasIcon || hasEmoji) {
+        textLeft = textLeft + BCCardIconSize + BCCardIconTextGap;
+    }
 
     // 右侧占用宽度：箭头 或 附件控件
     CGFloat rightUsed = 0.0;
     if (!self.chevronView.hidden) {
-        rightUsed = 10.0;
-        self.chevronView.frame = CGRectMake(width - BCCardChevronInset - rightUsed,
-                                            (height - 16.0) / 2.0,
-                                            rightUsed, 16.0);
+        rightUsed = 8.0;
+        self.chevronView.frame = CGRectMake(CGRectGetMaxX(cardFrame) - BCCardInnerPadding - rightUsed,
+                                            (height - 15.0) / 2.0,
+                                            rightUsed, 15.0);
     }
 
     if (self.accessoryContainer != nil) {
@@ -215,21 +330,31 @@
         if (accessoryWidth <= 0.0) accessoryWidth = 120.0;
         if (accessoryHeight <= 0.0) accessoryHeight = 30.0;
         if (accessoryWidth > 160.0) accessoryWidth = 160.0;
-        self.accessoryContainer.frame = CGRectMake(width - accessoryWidth - BCCardChevronInset,
+        self.accessoryContainer.frame = CGRectMake(CGRectGetMaxX(cardFrame) - accessoryWidth - BCCardInnerPadding,
                                                    (height - accessoryHeight) / 2.0,
                                                    accessoryWidth, accessoryHeight);
         rightUsed = accessoryWidth + 8.0;
     }
 
-    CGFloat textWidth = width - textLeft - BCCardChevronInset - rightUsed;
+    CGFloat textWidth = CGRectGetMaxX(cardFrame) - BCCardInnerPadding - textLeft - rightUsed;
     if (textWidth < 40.0) textWidth = 40.0;
 
     if (self.subtitleLabel.hidden) {
         self.titleLabel.frame = CGRectMake(textLeft, 0.0, textWidth, height);
         self.subtitleLabel.frame = CGRectZero;
     } else {
-        self.titleLabel.frame = CGRectMake(textLeft, height / 2.0 - 24.0, textWidth, 22.0);
-        self.subtitleLabel.frame = CGRectMake(textLeft, height / 2.0 - 2.0, textWidth, 18.0);
+        self.titleLabel.frame = CGRectMake(textLeft, height / 2.0 - 25.0, textWidth, 22.0);
+        self.subtitleLabel.frame = CGRectMake(textLeft, height / 2.0 - 1.0, textWidth, 18.0);
+    }
+
+    // 卡片内的细分隔线：从文字起点一直到箭头左侧，
+    // 这样视觉上分隔的是「文字内容区」，而不是整行。
+    if (!self.separatorLine.hidden) {
+        CGFloat lineLeft = textLeft;
+        CGFloat lineRight = CGRectGetMaxX(cardFrame) - BCCardInnerPadding - rightUsed;
+        if (lineRight - lineLeft < 40.0) lineRight = CGRectGetMaxX(cardFrame) - BCCardInnerPadding;
+        self.separatorLine.frame = CGRectMake(lineLeft, height - 0.5,
+                                              lineRight - lineLeft, 0.5);
     }
 }
 

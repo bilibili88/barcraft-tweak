@@ -15,8 +15,8 @@
 		<dict>
 			<key>bcChild</key>
 			<string>BCTimeListController</string>
-			<key>bcEmoji</key>
-			<string>⏰</string>
+			<key>icon</key>
+		<string>bc_time</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>label</key>
@@ -33,8 +33,8 @@
 		<dict>
 			<key>bcChild</key>
 			<string>BCWeatherListController</string>
-			<key>bcEmoji</key>
-			<string>☀️</string>
+			<key>icon</key>
+		<string>bc_weather</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>label</key>
@@ -51,8 +51,8 @@
 		<dict>
 			<key>bcChild</key>
 			<string>BCBatteryListController</string>
-			<key>bcEmoji</key>
-			<string>🔋</string>
+			<key>icon</key>
+		<string>bc_battery</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>label</key>
@@ -69,8 +69,8 @@
 		<dict>
 			<key>bcChild</key>
 			<string>BCExtrasListController</string>
-			<key>bcEmoji</key>
-			<string>🌐</string>
+			<key>icon</key>
+		<string>bc_speed</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>label</key>
@@ -87,8 +87,8 @@
 		<dict>
 			<key>bcChild</key>
 			<string>BCSystemStatusListController</string>
-			<key>bcEmoji</key>
-			<string>📶</string>
+			<key>icon</key>
+		<string>bc_signal</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>label</key>
@@ -105,8 +105,8 @@
 		<dict>
 			<key>bcChild</key>
 			<string>BCAppIconsListController</string>
-			<key>bcEmoji</key>
-			<string>🎨</string>
+			<key>icon</key>
+		<string>bc_icons</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>label</key>
@@ -123,8 +123,8 @@
 		<dict>
 			<key>bcChild</key>
 			<string>BCEscapeListController</string>
-			<key>bcEmoji</key>
-			<string>🛡️</string>
+			<key>icon</key>
+		<string>bc_escape</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>label</key>
@@ -141,8 +141,8 @@
 		<dict>
 			<key>bcChild</key>
 			<string>BCGestureListController</string>
-			<key>bcEmoji</key>
-			<string>👆</string>
+			<key>icon</key>
+		<string>bc_gesture</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>label</key>
@@ -159,8 +159,8 @@
 		<dict>
 			<key>bcChild</key>
 			<string>BCUtilityListController</string>
-			<key>bcEmoji</key>
-			<string>⚙️</string>
+			<key>icon</key>
+		<string>bc_utility</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>label</key>
