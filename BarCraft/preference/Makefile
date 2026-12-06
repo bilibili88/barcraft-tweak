@@ -5,8 +5,8 @@
 include $(THEOS)/makefiles/common.mk
 
 BUNDLE_NAME = BarCraftPreference
-# 显式指定安装路径，PreferenceLoader 会在此目录下发现 bundle 与 entry plist
-BarCraftPreference_INSTALL_PATH = /Library/PreferenceLoader/Preferences
+# 偏好 bundle 必须安装在 PreferenceBundles；entry plist 单独放在 Preferences 目录
+BarCraftPreference_INSTALL_PATH = /Library/PreferenceBundles
 BarCraftPreference_FILES = BCRootListController.m BCSubListControllers.m
 BarCraftPreference_EXTRA_FRAMEWORKS = CepheiPrefs Cephei
 BarCraftPreference_FRAMEWORKS = Foundation UIKit
