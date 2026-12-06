@@ -10,7 +10,7 @@ on:
 jobs:
   build-roothide:
     name: Build (RootHide)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -62,7 +62,7 @@ jobs:
 
   build-rootless:
     name: Build (rootless)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
