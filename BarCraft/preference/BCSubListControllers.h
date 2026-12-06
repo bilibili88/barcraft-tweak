@@ -1,52 +1,51 @@
 // ============================================================
 // 各子页面控制器声明
-// 全部继承 Cephei HBListController（PSListController 子类）
+// 全部继承系统 PSListController（零依赖，不使用 Cephei）
 // ============================================================
 
-#import <CepheiPrefs/HBListController.h>
+#import <Preferences/PSListController.h>
 
-@interface BCTimeListController : HBListController
+@interface BCTimeListController : PSListController
 @end
 
-@interface BCFloatingListController : HBListController
+@interface BCFloatingListController : PSListController
 @end
 
-@interface BCCellularListController : HBListController
+@interface BCCellularListController : PSListController
 @end
 
-@interface BCWiFiListController : HBListController
+@interface BCWiFiListController : PSListController
 @end
 
-@interface BCBatteryListController : HBListController
+@interface BCBatteryListController : PSListController
 @end
 
-@interface BCSystemStatusListController : HBListController
+@interface BCSystemStatusListController : PSListController
 @end
 
-@interface BCIconsListController : HBListController
+@interface BCIconsListController : PSListController
 @end
 
-@interface BCGlobalListController : HBListController
+@interface BCGlobalListController : PSListController
 @end
 
-@interface BCExtrasListController : HBListController
+@interface BCExtrasListController : PSListController
 @end
 
-@interface BCAppearanceListController : HBListController
+@interface BCAppearanceListController : PSListController
 @end
 
-// 以下页面为「面板结构」：对应底层 Hook 尚未实现，plist 中用 footerText 明确标注
-@interface BCWeatherListController : HBListController
+@interface BCWeatherListController : PSListController
 @end
 
-@interface BCAppIconsListController : HBListController
+@interface BCAppIconsListController : PSListController
 @end
 
-@interface BCEscapeListController : HBListController
+@interface BCEscapeListController : PSListController
 @end
 
-@interface BCGestureListController : HBListController
+@interface BCGestureListController : PSListController
 @end
 
-@interface BCUtilityListController : HBListController
+@interface BCUtilityListController : PSListController
 @end
