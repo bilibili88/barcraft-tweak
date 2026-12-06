@@ -5,40 +5,14 @@
 	<key>items</key>
 	<array>
 		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>总开关</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>icon</key>
-			<string>bc_entry.png</string>
-			<key>key</key>
-			<string>enabled</string>
-			<key>label</key>
-			<string>启用 BarCraft</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>按分类展示，图标为原创设计</string>
-			<key>label</key>
-			<string>状态栏模块</string>
-		</dict>
-		<dict>
 			<key>bundle</key>
 			<string>BarCraftPreference</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>controller</key>
 			<string>BCTimeListController</string>
+			<key>detail</key>
+			<string>颜色,大小,内容,字体等自定义设置</string>
 			<key>file</key>
 			<string>Time</string>
 			<key>icon</key>
@@ -52,21 +26,9 @@
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>controller</key>
-			<string>BCFloatingListController</string>
-			<key>file</key>
-			<string>Floating</string>
-			<key>icon</key>
-			<string>bc_float.png</string>
-			<key>label</key>
-			<string>悬浮时间窗设置</string>
-		</dict>
-		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
-			<key>cell</key>
-			<string>PSLinkCell</string>
-			<key>controller</key>
 			<string>BCWeatherListController</string>
+			<key>detail</key>
+			<string>丰富实用的天气信息显示</string>
 			<key>file</key>
 			<string>Weather</string>
 			<key>icon</key>
@@ -81,6 +43,8 @@
 			<string>PSLinkCell</string>
 			<key>controller</key>
 			<string>BCBatteryListController</string>
+			<key>detail</key>
+			<string>电池百分比,电池图标等个性化设置</string>
 			<key>file</key>
 			<string>Battery</string>
 			<key>icon</key>
@@ -95,6 +59,8 @@
 			<string>PSLinkCell</string>
 			<key>controller</key>
 			<string>BCExtrasListController</string>
+			<key>detail</key>
+			<string>实时网速显示</string>
 			<key>file</key>
 			<string>Extras</string>
 			<key>icon</key>
@@ -109,6 +75,8 @@
 			<string>PSLinkCell</string>
 			<key>controller</key>
 			<string>BCSystemStatusListController</string>
+			<key>detail</key>
+			<string>系统图标,运营商,蜂窝,WIFI等自定义设置</string>
 			<key>file</key>
 			<string>SystemStatus</string>
 			<key>icon</key>
@@ -123,6 +91,8 @@
 			<string>PSLinkCell</string>
 			<key>controller</key>
 			<string>BCAppIconsListController</string>
+			<key>detail</key>
+			<string>在状态栏显示指定APP的图标</string>
 			<key>file</key>
 			<string>AppIcons</string>
 			<key>icon</key>
@@ -137,6 +107,8 @@
 			<string>PSLinkCell</string>
 			<key>controller</key>
 			<string>BCEscapeListController</string>
+			<key>detail</key>
+			<string>开启临退模式下可隐藏指定APP</string>
 			<key>file</key>
 			<string>Escape</string>
 			<key>icon</key>
@@ -151,6 +123,8 @@
 			<string>PSLinkCell</string>
 			<key>controller</key>
 			<string>BCGestureListController</string>
+			<key>detail</key>
+			<string>一些实用的快捷操作手势,可显示电池详情</string>
 			<key>file</key>
 			<string>Gesture</string>
 			<key>icon</key>
@@ -165,60 +139,14 @@
 			<string>PSLinkCell</string>
 			<key>controller</key>
 			<string>BCUtilityListController</string>
+			<key>detail</key>
+			<string>一些实用的小功能</string>
 			<key>file</key>
 			<string>Utility</string>
 			<key>icon</key>
 			<string>bc_utility.png</string>
 			<key>label</key>
 			<string>实用功能设置</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>其它</string>
-		</dict>
-		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
-			<key>cell</key>
-			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCGlobalListController</string>
-			<key>file</key>
-			<string>Global</string>
-			<key>icon</key>
-			<string>bc_global.png</string>
-			<key>label</key>
-			<string>全局布局设置</string>
-		</dict>
-		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
-			<key>cell</key>
-			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCAppearanceListController</string>
-			<key>file</key>
-			<string>Appearance</string>
-			<key>icon</key>
-			<string>bc_appearance.png</string>
-			<key>label</key>
-			<string>深浅色独立样式</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>原创实现 · 仅用于安全研究与学习</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>respring</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>重启 SpringBoard 应用更改</string>
 		</dict>
 	</array>
 	<key>title</key>

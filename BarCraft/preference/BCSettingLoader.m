@@ -58,6 +58,7 @@
 
         BCSettingItem *item = [[BCSettingItem alloc] init];
         item.label = dict[@"label"] ?: @"";
+        item.detail = dict[@"detail"] ?: dict[@"footerText"] ?: @"";
         item.cellName = cellName;
         item.type = [self typeFromCellName:cellName];
         item.key = dict[@"key"];

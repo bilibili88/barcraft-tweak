@@ -1,5 +1,6 @@
 #import "BCGenericTableViewController.h"
 #import "BCSettingLoader.h"
+#import "BCCardCell.h"
 #import <spawn.h>
 
 static NSInteger const BCViewTagBase = 900000;
@@ -16,8 +17,8 @@ static NSInteger const BCViewTagBase = 900000;
 @implementation BCGenericTableViewController
 
 - (instancetype)initWithPlistName:(NSString *)plistName title:(NSString *)title {
-    // 直接走父类 initWithNibName:bundle:，避免 UIViewController 的 -init 再回调本类覆盖造成递归。
-    self = [super initWithNibName:nil bundle:nil];
+    // 必须走父类 initForContentSize:，让 PSViewController 完成内部状态初始化。
+    self = [super initForContentSize:CGSizeZero];
     if (self) {
         _plistName = [plistName copy];
         self.title = [title copy];
@@ -33,26 +34,24 @@ static NSInteger const BCViewTagBase = 900000;
     return [self initWithPlistName:@"Root" title:@"BarCraft"];
 }
 
+/// PreferenceLoader 创建入口控制器时会走这里，必须由父类完成初始化。
 - (instancetype)initForContentSize:(CGSize)size {
-    return [self initWithPlistName:@"Root" title:@"BarCraft"];
-}
-
-/// PreferenceLoader 会向入口控制器注入这些宿主对象；本面板不需要使用。
-- (void)setRootController:(id)rootController {
-}
-
-- (void)setParentController:(id)parentController {
-}
-
-- (void)setSpecifier:(id)specifier {
+    self = [super initForContentSize:size];
+    if (self) {
+        _plistName = @"Root";
+        self.title = @"BarCraft";
+    }
+    return self;
 }
 
 - (void)loadView {
     UITableView *table = [[UITableView alloc] initWithFrame:CGRectZero
-                                                       style:UITableViewStyleGrouped];
+                                                       style:UITableViewStylePlain];
     table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     table.dataSource = self;
     table.delegate = self;
+    table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    table.showsVerticalScrollIndicator = NO;
     self.view = table;
     self.tableView = table;
 }
@@ -63,27 +62,37 @@ static NSInteger const BCViewTagBase = 900000;
     self.navigationItem.title = self.title;
     self.resourceBundle = [NSBundle bundleForClass:[self class]];
 
-    NSArray<BCSettingSection *> *loaded =
-        [BCSettingLoader sectionsFromPlistName:self.plistName bundle:self.resourceBundle];
+    BOOL isRoot = [self.plistName isEqualToString:@"Root"];
+    self.tableView.backgroundColor = [UIColor colorWithRed:0.94 green:0.94 blue:0.97 alpha:1.0];
+    self.tableView.contentInset = UIEdgeInsetsMake(4, 0, 24, 0);
+    self.tableView.rowHeight = isRoot ? 78.0 : 68.0;
+    [self.tableView registerClass:[BCCardCell class]
+           forCellReuseIdentifier:@"BCCardCell"];
+
+    NSArray<BCSettingSection *> *loaded = nil;
+    @try {
+        loaded = [BCSettingLoader sectionsFromPlistName:self.plistName
+                                                  bundle:self.resourceBundle];
+    } @catch (__unused NSException *exception) {
+        loaded = nil;
+    }
 
     if (loaded.count == 0) {
         BCSettingItem *item = [[BCSettingItem alloc] init];
         item.label = @"未读取到选项配置";
+        item.detail = @"请确认 BarCraftPreference.bundle 内存在对应 plist";
         item.cellName = @"PSGroupCell";
         item.type = BCSettingCellTypeDefault;
 
         BCSettingSection *section = [[BCSettingSection alloc] init];
-        section.header = self.title ?: @"BarCraft";
-        section.footer = @"请确认 BarCraftPreference.bundle 内存在对应 plist";
+        section.header = @"";
+        section.footer = @"";
         section.items = @[item];
         loaded = @[section];
     }
     self.sections = loaded;
 
-    self.tableView.backgroundColor = [UIColor systemGroupedBackgroundColor];
-    self.tableView.rowHeight = 52.0;
-
-    if ([self.plistName isEqualToString:@"Root"]) {
+    if (isRoot) {
         [self installHeaderView];
     }
 }
@@ -102,22 +111,25 @@ static NSInteger const BCViewTagBase = 900000;
     CGFloat width = self.tableView.bounds.size.width;
     if (width < 100) width = 390;
 
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 96)];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 118)];
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    header.backgroundColor = [UIColor clearColor];
 
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(20, 18, width - 40, 30)];
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 24, width - 32, 44)];
     title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     title.text = @"BarCraft";
-    title.font = [UIFont boldSystemFontOfSize:26];
-    title.textColor = [UIColor labelColor];
+    title.font = [UIFont systemFontOfSize:34 weight:UIFontWeightRegular];
+    title.textColor = [UIColor colorWithWhite:0.48 alpha:1.0];
+    title.textAlignment = NSTextAlignmentCenter;
     [header addSubview:title];
 
-    UILabel *subtitle = [[UILabel alloc] initWithFrame:CGRectMake(20, 52, width - 40, 24)];
-    subtitle.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    subtitle.text = @"原创状态栏增强面板 · 验证版";
-    subtitle.font = [UIFont systemFontOfSize:14];
-    subtitle.textColor = [UIColor secondaryLabelColor];
-    [header addSubview:subtitle];
+    UILabel *version = [[UILabel alloc] initWithFrame:CGRectMake(16, 74, width - 32, 20)];
+    version.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    version.text = @"1.0.0";
+    version.font = [UIFont systemFontOfSize:13];
+    version.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
+    version.textAlignment = NSTextAlignmentCenter;
+    [header addSubview:version];
 
     self.tableView.tableHeaderView = header;
 }
@@ -195,9 +207,9 @@ static NSInteger const BCViewTagBase = 900000;
     if (image == nil) return nil;
 
     UIGraphicsImageRenderer *renderer =
-        [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(29, 29)];
+        [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(26, 26)];
     return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        [image drawInRect:CGRectMake(0, 0, 29, 29)];
+        [image drawInRect:CGRectMake(0, 0, 26, 26)];
     }];
 }
 
@@ -210,13 +222,19 @@ static NSInteger const BCViewTagBase = 900000;
     return self.sections[section].items.count;
 }
 
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return [self.plistName isEqualToString:@"Root"] ? 78.0 : 68.0;
+}
+
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if ([self.plistName isEqualToString:@"Root"]) return nil;
     if (section >= self.sections.count) return nil;
     NSString *header = self.sections[section].header;
     return header.length > 0 ? header : nil;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if ([self.plistName isEqualToString:@"Root"]) return nil;
     if (section >= self.sections.count) return nil;
     NSString *footer = self.sections[section].footer;
     return footer.length > 0 ? footer : nil;
@@ -224,34 +242,15 @@ static NSInteger const BCViewTagBase = 900000;
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     BCSettingItem *item = [self itemAtIndexPath:indexPath];
+    BCCardCell *cell = [tableView dequeueReusableCellWithIdentifier:@"BCCardCell"
+                                                      forIndexPath:indexPath];
     if (item == nil) {
-        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"BCEmptyCell"];
-        if (cell == nil) {
-            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
-                                          reuseIdentifier:@"BCEmptyCell"];
-        }
+        [cell setCardIcon:nil title:@"未读取到选项配置" detail:@"请确认 plist 文件存在"];
+        [cell setShowsChevron:NO];
         return cell;
     }
 
-    NSString *identifier = [NSString stringWithFormat:@"BCItem-%ld", (long)item.type];
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
-    if (cell == nil) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
-                                      reuseIdentifier:identifier];
-    }
-
-    for (UIView *view in [cell.contentView.subviews copy]) {
-        if (view.tag >= BCViewTagBase) [view removeFromSuperview];
-    }
-    cell.accessoryView = nil;
-    cell.accessoryType = UITableViewCellAccessoryNone;
-    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    cell.textLabel.textAlignment = NSTextAlignmentNatural;
-    cell.textLabel.textColor = [UIColor labelColor];
-    cell.detailTextLabel.text = nil;
-    cell.imageView.image = [self iconForName:item.iconName];
-    cell.textLabel.text = item.label;
-    cell.textLabel.font = [UIFont systemFontOfSize:16];
+    [cell setCardIcon:[self iconForName:item.iconName] title:item.label detail:item.detail];
 
     NSInteger tag = [self tagForSection:indexPath.section row:indexPath.row];
 
@@ -263,42 +262,36 @@ static NSInteger const BCViewTagBase = 900000;
             [control addTarget:self
                         action:@selector(switchChanged:)
               forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = control;
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            [cell setRightAccessoryView:control];
             break;
         }
         case BCSettingCellTypeLink: {
-            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            [cell setShowsChevron:YES];
             break;
         }
         case BCSettingCellTypeButton: {
-            cell.textLabel.textAlignment = NSTextAlignmentCenter;
-            cell.textLabel.textColor = [UIColor systemBlueColor];
+            [cell setCenteredButtonTitle:item.label];
             break;
         }
         case BCSettingCellTypeText: {
-            CGFloat width = cell.contentView.bounds.size.width;
-            if (width < 160) width = 220;
-            UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(width - 190, 8, 170, 32)];
+            UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 150, 30)];
             field.tag = tag;
-            field.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
             field.text = [self stringForItem:item];
             field.placeholder = [[self objectForItem:item] description] ?: @"";
             field.textAlignment = NSTextAlignmentRight;
             field.font = [UIFont systemFontOfSize:15];
-            field.textColor = [UIColor secondaryLabelColor];
+            field.textColor = [UIColor colorWithWhite:0.45 alpha:1.0];
             field.autocapitalizationType = UITextAutocapitalizationTypeNone;
             field.autocorrectionType = UITextAutocorrectionTypeNo;
             field.delegate = self;
             [field addTarget:self
                       action:@selector(textFieldChanged:)
             forControlEvents:UIControlEventEditingChanged];
-            [cell.contentView addSubview:field];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            [cell setRightAccessoryView:field];
             break;
         }
         case BCSettingCellTypeSlider: {
-            UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 180, 32)];
+            UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 140, 30)];
             slider.tag = tag;
             slider.minimumValue = 0.0f;
             slider.maximumValue = 100.0f;
@@ -306,24 +299,24 @@ static NSInteger const BCViewTagBase = 900000;
             [slider addTarget:self
                        action:@selector(sliderChanged:)
              forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = slider;
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            [cell setRightAccessoryView:slider];
             break;
         }
         case BCSettingCellTypeSegment: {
             UISegmentedControl *segment =
                 [[UISegmentedControl alloc] initWithItems:@[@"关", @"开"]];
             segment.tag = tag;
+            segment.frame = CGRectMake(0, 0, 116, 30);
             segment.selectedSegmentIndex = [self boolForItem:item] ? 1 : 0;
             [segment addTarget:self
                         action:@selector(segmentChanged:)
               forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = segment;
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            [cell setRightAccessoryView:segment];
             break;
         }
         case BCSettingCellTypeDefault:
         default:
+            [cell setShowsChevron:NO];
             break;
     }
 
