@@ -5,7 +5,6 @@
 // ============================================================
 
 #import "BCSubListControllers.h"
-#import <CepheiPrefs/CepheiPrefs.h>
 
 #define BC_DEFINE_PANE(CLASS_NAME, PLIST_NAME) \
 @implementation CLASS_NAME { \
@@ -46,7 +45,7 @@ BC_DEFINE_PANE(BCUtilityListController,     @"Utility")
 #import <Preferences/PSListController.h>
 #import <Preferences/PSSpecifier.h>
 
-@implementation HBListController (BCPageActions)
+@implementation PSListController (BCPageActions)
 
 /// 把本页所有绑定了 key 的控件重置回 plist 里的 default 值
 - (void)resetPage {
