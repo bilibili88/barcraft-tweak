@@ -9,13 +9,14 @@ static NSInteger const BCViewTagBase = 900000;
 @property (nonatomic, copy) NSString *plistName;
 @property (nonatomic, copy) NSArray<BCSettingSection *> *sections;
 @property (nonatomic, strong) NSBundle *resourceBundle;
+@property (nonatomic, strong, readwrite) UITableView *tableView;
 
 @end
 
 @implementation BCGenericTableViewController
 
 - (instancetype)initWithPlistName:(NSString *)plistName title:(NSString *)title {
-    self = [super initWithStyle:UITableViewStyleGrouped];
+    self = [super init];
     if (self) {
         _plistName = [plistName copy];
         self.title = [title copy];
@@ -27,10 +28,6 @@ static NSInteger const BCViewTagBase = 900000;
     return [self initWithPlistName:@"Root" title:@"BarCraft"];
 }
 
-- (instancetype)initWithStyle:(UITableViewStyle)style {
-    return [self initWithPlistName:@"Root" title:@"BarCraft"];
-}
-
 - (instancetype)initWithNibName:(NSString *)nibNameOrNil bundle:(NSBundle *)nibBundleOrNil {
     return [self initWithPlistName:@"Root" title:@"BarCraft"];
 }
@@ -39,10 +36,32 @@ static NSInteger const BCViewTagBase = 900000;
     return [self initWithPlistName:@"Root" title:@"BarCraft"];
 }
 
+/// PreferenceLoader 会向入口控制器注入这些宿主对象；本面板不需要使用。
+- (void)setRootController:(id)rootController {
+}
+
+- (void)setParentController:(id)parentController {
+}
+
+- (void)setSpecifier:(id)specifier {
+}
+
+- (void)loadView {
+    UITableView *table = [[UITableView alloc] initWithFrame:CGRectZero
+                                                       style:UITableViewStyleGrouped];
+    table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    table.dataSource = self;
+    table.delegate = self;
+    self.view = table;
+    self.tableView = table;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
 
+    self.navigationItem.title = self.title;
     self.resourceBundle = [NSBundle bundleForClass:[self class]];
+
     NSArray<BCSettingSection *> *loaded =
         [BCSettingLoader sectionsFromPlistName:self.plistName bundle:self.resourceBundle];
 
@@ -68,8 +87,20 @@ static NSInteger const BCViewTagBase = 900000;
     }
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UIView *header = self.tableView.tableHeaderView;
+    if (header != nil) {
+        CGRect frame = header.frame;
+        frame.size.width = self.tableView.bounds.size.width;
+        header.frame = frame;
+    }
+}
+
 - (void)installHeaderView {
     CGFloat width = self.tableView.bounds.size.width;
+    if (width < 100) width = 390;
+
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 96)];
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
 

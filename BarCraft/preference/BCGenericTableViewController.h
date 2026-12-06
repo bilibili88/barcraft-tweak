@@ -1,6 +1,8 @@
-#import <UIKit/UIKit.h>
+#import "BCPrivatePreferences.h"
 
-@interface BCGenericTableViewController : UITableViewController
+@interface BCGenericTableViewController : PSViewController <UITableViewDataSource, UITableViewDelegate>
+
+@property (nonatomic, strong, readonly) UITableView *tableView;
 
 /// 用偏好 bundle 内的 plistName.plist 生成原生 UITableView 页面。
 - (instancetype)initWithPlistName:(NSString *)plistName title:(NSString *)title;

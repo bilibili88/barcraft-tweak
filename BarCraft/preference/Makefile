@@ -10,8 +10,10 @@ BarCraftPreference_INSTALL_PATH = /Library/PreferenceBundles
 BarCraftPreference_FILES = BCSettingItem.m BCSettingLoader.m BCGenericTableViewController.m BCRootViewController.m
 # 零依赖：不链接 CepheiPrefs / Cephei
 BarCraftPreference_FRAMEWORKS = Foundation UIKit
-# 只用 Foundation / UIKit 公有 API，不依赖 Preferences 私有框架。
+# 只声明 PSViewController 最小接口供 PreferenceLoader 校验入口类；
+# 实际类由设置进程在运行时提供，不显式链接 Preferences.framework。
 BarCraftPreference_CFLAGS = -fobjc-arc -Wno-unused-parameter -Wno-error
+BarCraftPreference_LDFLAGS += -undefined dynamic_lookup
 
 include $(THEOS_MAKE_PATH)/bundle.mk
 
