@@ -1,18 +1,17 @@
 // ============================================================================
-// BarCraft 诊断版 5：只保留 _UIStatusBarTimeItem 一个 Hook
-// 目的：确认时间 item Hook 是否导致安全模式
+// BarCraft 纯面板验证版
+// 目的：只验证设置面板的图标 / 名称 / 页面能否显示
+//
+// 本版本：
+//   - 不 hook 任何系统类
+//   - 不初始化偏好、不注册通知、不启动任何后台任务
+//   - 只在构造器写一条加载日志，用于确认 dylib 被注入
+//   - 偏好面板 bundle 与 entry 独立安装，不依赖本 dylib
 // ============================================================================
 
 #import <Foundation/Foundation.h>
-#import <CoreFoundation/CoreFoundation.h>
 #import <time.h>
 #import <unistd.h>
-#import "Sources/BCPreferences.h"
-
-@interface _UIStatusBarItem : NSObject
-@end
-@interface _UIStatusBarTimeItem : _UIStatusBarItem
-@end
 
 static void BCProbeLog(const char *stage) {
     const char *paths[] = {
@@ -35,46 +34,6 @@ static void BCProbeLog(const char *stage) {
     }
 }
 
-%hook _UIStatusBarTimeItem
-- (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
-    static BOOL logged = NO;
-    if (!logged) {
-        logged = YES;
-        BCProbeLog("probe5-hook:time");
-    }
-    %orig;
-}
-%end
-
-static void BCProbeReloadCallback(CFNotificationCenterRef center,
-                                  void *observer,
-                                  CFStringRef name,
-                                  const void *object,
-                                  CFDictionaryRef userInfo) {
-    BCProbeLog("probe5-notification:ReloadPrefs");
-}
-
 %ctor {
-    BCProbeLog("probe5-ctor-enter");
-
-    @try {
-        (void)[BCPreferences sharedInstance];
-        BCProbeLog("probe5-prefs-ok");
-    } @catch (NSException *exception) {
-        BCProbeLog("probe5-prefs-EXCEPTION");
-    }
-
-    @try {
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
-                                        NULL,
-                                        BCProbeReloadCallback,
-                                        CFSTR("com.research.barcraft.prefs/ReloadPrefs"),
-                                        NULL,
-                                        CFNotificationSuspensionBehaviorCoalesce);
-        BCProbeLog("probe5-observer-ok");
-    } @catch (NSException *exception) {
-        BCProbeLog("probe5-observer-EXCEPTION");
-    }
-
-    BCProbeLog("probe5-ctor-exit");
+    BCProbeLog("panel-only:dylib-loaded (no hooks)");
 }
