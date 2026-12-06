@@ -14,7 +14,7 @@ static inline PSCellType BC_cellTypeFromString(NSString *s) {
     if ([s isEqualToString:@"PSButtonCell"])    return PSButtonCell;
     if ([s isEqualToString:@"PSEditTextCell"])  return PSEditTextCell;
     if ([s isEqualToString:@"PSSliderCell"])    return PSSliderCell;
-    if ([s isEqualToString:@"PSSelectCell"])    return PSSelectCell;
+    if ([s isEqualToString:@"PSSelectCell"])    return PSSegmentCell;
     return PSGroupCell;
 }
 
@@ -57,7 +57,7 @@ static inline NSArray *BC_buildSpecifiers(id target, NSString *plistName) {
                     if (image) [spec setProperty:image forKey:@"iconImage"];
                 }
             } else if ([key isEqualToString:@"action"]) {
-                spec.action = NSSelectorFromString(value);
+                spec->action = NSSelectorFromString(value);
             } else if ([key isEqualToString:@"controller"] || [key isEqualToString:@"bundle"] ||
                        [key isEqualToString:@"defaults"] || [key isEqualToString:@"key"] ||
                        [key isEqualToString:@"default"] || [key isEqualToString:@"file"] ||
