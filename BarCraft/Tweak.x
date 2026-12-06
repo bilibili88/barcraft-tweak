@@ -1,10 +1,11 @@
 // ============================================================================
-// BarCraft 诊断版 3：只保留 _UIStatusBarForegroundView 的两个 Hook
-// 目的：判断安全模式是否由该私有类的 Hook 导致
+// BarCraft 诊断版 4：只保留状态栏 item Hook，移除前景视图 Hook
+// 目的：确认安全模式是否由时间/信号/运营商/WiFi/电池的 item Hook 导致
 //
 // 保留：dylib 注入、构造器、Cephei 初始化、通知、日志
-// Hook ：仅 _UIStatusBarForegroundView 的 didMoveToWindow / layoutSubviews
-//        两个方法都只调用原始实现，不做任何修改
+// Hook ：_UIStatusBarTimeItem / SignalStrengthItem / ServiceItem /
+//        WifiItem / BatteryItem 的 applyUpdate:toDisplayItem:
+//        全部只调用原始实现，不做任何修改
 // ============================================================================
 
 #import <Foundation/Foundation.h>
@@ -13,7 +14,17 @@
 #import <unistd.h>
 #import "Sources/BCPreferences.h"
 
-@interface _UIStatusBarForegroundView : UIView
+@interface _UIStatusBarItem : NSObject
+@end
+@interface _UIStatusBarTimeItem : _UIStatusBarItem
+@end
+@interface _UIStatusBarSignalStrengthItem : _UIStatusBarItem
+@end
+@interface _UIStatusBarServiceItem : _UIStatusBarItem
+@end
+@interface _UIStatusBarWifiItem : _UIStatusBarItem
+@end
+@interface _UIStatusBarBatteryItem : _UIStatusBarItem
 @end
 
 static void BCProbeLog(const char *stage) {
@@ -37,20 +48,56 @@ static void BCProbeLog(const char *stage) {
     }
 }
 
-%hook _UIStatusBarForegroundView
-- (void)didMoveToWindow {
+%hook _UIStatusBarTimeItem
+- (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
     static BOOL logged = NO;
     if (!logged) {
         logged = YES;
-        BCProbeLog("probe3-hook:foreground-didMoveToWindow");
+        BCProbeLog("probe4-hook:time");
     }
     %orig;
 }
-- (void)layoutSubviews {
+%end
+
+%hook _UIStatusBarSignalStrengthItem
+- (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
     static BOOL logged = NO;
     if (!logged) {
         logged = YES;
-        BCProbeLog("probe3-hook:foreground-layoutSubviews");
+        BCProbeLog("probe4-hook:signal");
+    }
+    %orig;
+}
+%end
+
+%hook _UIStatusBarServiceItem
+- (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("probe4-hook:service");
+    }
+    %orig;
+}
+%end
+
+%hook _UIStatusBarWifiItem
+- (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("probe4-hook:wifi");
+    }
+    %orig;
+}
+%end
+
+%hook _UIStatusBarBatteryItem
+- (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        BCProbeLog("probe4-hook:battery");
     }
     %orig;
 }
@@ -61,17 +108,17 @@ static void BCProbeReloadCallback(CFNotificationCenterRef center,
                                   CFStringRef name,
                                   const void *object,
                                   CFDictionaryRef userInfo) {
-    BCProbeLog("probe3-notification:ReloadPrefs");
+    BCProbeLog("probe4-notification:ReloadPrefs");
 }
 
 %ctor {
-    BCProbeLog("probe3-ctor-enter");
+    BCProbeLog("probe4-ctor-enter");
 
     @try {
         (void)[BCPreferences sharedInstance];
-        BCProbeLog("probe3-prefs-ok");
+        BCProbeLog("probe4-prefs-ok");
     } @catch (NSException *exception) {
-        BCProbeLog("probe3-prefs-EXCEPTION");
+        BCProbeLog("probe4-prefs-EXCEPTION");
     }
 
     @try {
@@ -81,10 +128,10 @@ static void BCProbeReloadCallback(CFNotificationCenterRef center,
                                         CFSTR("com.research.barcraft.prefs/ReloadPrefs"),
                                         NULL,
                                         CFNotificationSuspensionBehaviorCoalesce);
-        BCProbeLog("probe3-observer-ok");
+        BCProbeLog("probe4-observer-ok");
     } @catch (NSException *exception) {
-        BCProbeLog("probe3-observer-EXCEPTION");
+        BCProbeLog("probe4-observer-EXCEPTION");
     }
 
-    BCProbeLog("probe3-ctor-exit");
+    BCProbeLog("probe4-ctor-exit");
 }
