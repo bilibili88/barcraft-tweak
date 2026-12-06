@@ -14,6 +14,7 @@ EXTRA = [
     ("bc_escape",  "#1EB8C4", "shield"),
     ("bc_gesture", "#2BB89A", "hand"),
     ("bc_utility", "#8A94A6", "gear"),
+    ("bc_float",   "#6C5CE7", "float"),
 ]
 
 SVG_SHAPES = {
@@ -21,6 +22,7 @@ SVG_SHAPES = {
     "shield": '<path d="M30 9 L48 16 V30 C48 40 40 47 30 51 C20 47 12 40 12 30 V16 Z" fill="none" stroke="white" stroke-width="3.5"/><path d="M32 17 L22 32 H29 L27 44 L39 27 H31 Z" fill="white"/>',
     "hand": '<path d="M22 34 V16 a4 4 0 0 1 8 0 V30 M30 30 V13 a4 4 0 0 1 8 0 V30 M38 28 V18 a4 4 0 0 1 8 0 V34 C46 46 40 50 30 50 C22 50 17 45 14 38 L10 30 a4 4 0 0 1 7-4 Z" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round"/>',
     "gear": '<path d="M30 10 l4 6 h-8 z M30 50 l-4-6 h8 z M10 30 l6-4 v8 z M50 30 l-6 4 v-8 z M16 16 l7 2 -3 6 z M44 44 l-7-2 3-6 z M44 16 l-2 7 -6-3 z M16 44 l2-7 6 3 z" fill="white"/><circle cx="30" cy="30" r="11" fill="none" stroke="white" stroke-width="5"/><circle cx="30" cy="30" r="5" fill="white"/>',
+    "float": '<rect x="10" y="16" width="40" height="28" rx="6" fill="none" stroke="white" stroke-width="3.5"/><path d="M16 26 H30 M16 34 H24" stroke="white" stroke-width="3" stroke-linecap="round"/><circle cx="39" cy="32" r="7" fill="none" stroke="white" stroke-width="3"/>',
 }
 
 
@@ -54,6 +56,11 @@ def draw_png(name, bg, shape, out_path):
             cx = 30 + 15 * math.cos(a)
             cy = 30 + 15 * math.sin(a)
             d.ellipse((cx-3.5, cy-3.5, cx+3.5, cy+3.5), fill="white")
+    elif shape == "float":
+        d.rounded_rectangle((10, 16, 50, 44), radius=6, outline="white", width=3)
+        d.line((16, 26, 30, 26), fill="white", width=3)
+        d.line((16, 34, 24, 34), fill="white", width=3)
+        d.ellipse((32, 25, 46, 39), outline="white", width=3)
     img.save(out_path, "PNG")
 
 
