@@ -114,7 +114,9 @@ static NSString *BCFormatSpeed(double bytesPerSecond) {
 - (void)setInterval:(NSTimeInterval)interval {
     if (interval < 0.5) interval = 0.5;
     if (interval > 5.0) interval = 5.0;
-    if (self.timer != nil && fabs(interval - self.interval) < 0.01) return;
+    // 先与旧值比较，再写入合成 ivar（消除 -Wunused-property-ivar）
+    if (self.timer != nil && fabs(interval - _interval) < 0.01) return;
+    _interval = interval;
 
     [self stop];
     [self startWithInterval:interval];
