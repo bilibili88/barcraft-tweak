@@ -61,7 +61,7 @@ static void BCProbeLog(const char *stage) {
     }
 }
 
-#pragma mark - 只调用 %orig 的诊断 Hook
+#pragma mark - 仅调用原始实现的诊断 Hook
 
 %hook _UIStatusBarTimeItem
 - (void)applyUpdate:(id)update toDisplayItem:(id)displayItem {
