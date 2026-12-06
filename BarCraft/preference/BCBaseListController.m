@@ -1,0 +1,712 @@
+// ============================================================
+// BCBaseListController - 所有设置页的基类
+//
+// 表格内容完全自绘：
+//   - 根页面：大标题 + 版本号 + 9 张分类卡片 + 卡片下方灰色说明 + 底部信息卡
+//   - 子页面：分组标题 + 卡片行（开关 / 输入框 / 分段控件）
+// ============================================================
+
+#import "BCBaseListController.h"
+#import "BCPreferencesKit.h"
+#import "BCPaneModel.h"
+#import "BCCardCell.h"
+#import <spawn.h>
+
+/// 附件控件 tag 基准值，用来把回调事件还原回具体的 row
+static NSInteger const BCTagBase = 700000;
+
+@interface BCBaseListController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+
+@property (nonatomic, copy) NSArray<BCPaneSection *> *paneSections;
+@property (nonatomic, strong) UITableView *paneTable;
+@property (nonatomic, strong) NSBundle *paneBundle;
+@property (nonatomic, assign) BOOL rootPane;
+
+@end
+
+@implementation BCBaseListController
+
+#pragma mark - 子类接口
+
+- (NSString *)paneName {
+    return @"Root";
+}
+
+- (NSString *)paneTitle {
+    return @"BarCraft";
+}
+
+#pragma mark - 生命周期
+
+- (void)loadSpecifiers {
+    // 屏蔽系统自带的 specifier 解析：面板内容全部由 BCPaneModel + 自绘表格提供，
+    // 系统那套 PSSpecifier 渲染只需要知道「没有 specifier」即可。
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+
+    self.paneBundle = [NSBundle bundleForClass:[self class]];
+    self.paneSections = [BCPaneModel sectionsFromPlistName:self.paneName bundle:self.paneBundle];
+    self.rootPane = [self.paneName isEqualToString:@"Root"];
+    self.title = self.paneTitle;
+
+    UITableView *table = [self resolveTableView];
+    [self configureTable:table];
+    self.paneTable = table;
+
+    [self installHeaderView];
+    [self installNavigationItem];
+
+    [table reloadData];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+
+    // 系统可能在 viewWillAppear 里重新接管表格，这里确认我们的表格还挂在视图上，
+    // 并且数据源 / 代理仍然是自己（否则会出现 v4 那种「进得去但是空白」）。
+    UITableView *table = self.paneTable;
+    BOOL attached = (table != nil) &&
+                    ((table == self.view) || [table isDescendantOfView:self.view]);
+    if (!attached) {
+        table = [self resolveTableView];
+        [self configureTable:table];
+        self.paneTable = table;
+        [self installHeaderView];
+    } else {
+        table.dataSource = self;
+        table.delegate = self;
+    }
+
+    // 子页面返回时刷新开关 / 输入框的显示值
+    [table reloadData];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+
+    // tableHeaderView 的宽度不会自动跟随 table，需要手动同步一次
+    UIView *header = self.paneTable.tableHeaderView;
+    if (header == nil) return;
+
+    CGFloat width = CGRectGetWidth(self.paneTable.bounds);
+    if (width < 1.0) return;
+
+    CGRect frame = header.frame;
+    if (fabs(frame.size.width - width) < 0.5) return;
+
+    frame.size.width = width;
+    frame.origin.x = 0.0;
+    header.frame = frame;
+    self.paneTable.tableHeaderView = header;
+}
+
+#pragma mark - 表格
+
+/// 找到承载内容的 UITableView。
+/// 系统偏好页的结构是 PSListController 的 view 本身就是一张分组表格，
+/// 这里按「view 本身 → 私有 table 属性 → 子视图 → 自建」的顺序兜底。
+- (UITableView *)resolveTableView {
+    UITableView *systemTable = nil;
+
+    if ([self.view isKindOfClass:[UITableView class]]) {
+        systemTable = (UITableView *)self.view;
+    }
+
+    if (systemTable == nil) {
+        for (NSString *key in @[@"table", @"tableView"]) {
+            id candidate = nil;
+            @try {
+                candidate = [self valueForKey:key];
+            } @catch (__unused NSException *exception) {
+                candidate = nil;
+            }
+            if ([candidate isKindOfClass:[UITableView class]]) {
+                systemTable = (UITableView *)candidate;
+                break;
+            }
+        }
+    }
+
+    if (systemTable == nil) {
+        for (UIView *view in self.view.subviews) {
+            if ([view isKindOfClass:[UITableView class]]) {
+                systemTable = (UITableView *)view;
+                break;
+            }
+        }
+    }
+
+    if (systemTable != nil && systemTable.style == UITableViewStyleGrouped) {
+        return systemTable;
+    }
+
+    // 没有分组表格就自己补一张，保证白色圆角卡片和分组间距
+    UITableView *grouped = [[UITableView alloc] initWithFrame:self.view.bounds
+                                                        style:UITableViewStyleGrouped];
+    grouped.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+
+    if (systemTable == nil) {
+        [self.view addSubview:grouped];
+        return grouped;
+    }
+
+    systemTable.hidden = YES;
+    systemTable.userInteractionEnabled = NO;
+
+    if (systemTable == self.view) {
+        UIView *parent = systemTable.superview;
+        if (parent != nil) {
+            [parent insertSubview:grouped aboveSubview:systemTable];
+            [systemTable removeFromSuperview];
+        }
+        self.view = grouped;
+    } else {
+        [self.view addSubview:grouped];
+    }
+
+    return grouped;
+}
+
+- (void)configureTable:(UITableView *)table {
+    table.dataSource = self;
+    table.delegate = self;
+    table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    table.backgroundColor = [UIColor systemGroupedBackground];
+    table.rowHeight = 46.0;
+    table.estimatedRowHeight = 0.0;
+    table.sectionHeaderHeight = UITableViewAutomaticDimension;
+    table.sectionFooterHeight = UITableViewAutomaticDimension;
+    table.contentInset = UIEdgeInsetsMake(0.0, 0.0, 28.0, 0.0);
+    table.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
+    [table registerClass:[BCCardCell class] forCellReuseIdentifier:@"BCCardCell"];
+}
+
+#pragma mark - 大标题与版本号
+
+- (void)installHeaderView {
+    if (!self.rootPane) return;
+    if (self.paneTable == nil) return;
+
+    CGFloat width = CGRectGetWidth(self.paneTable.bounds);
+    if (width < 1.0) width = [UIScreen mainScreen].bounds.size.width;
+
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, width, 112.0)];
+    header.backgroundColor = [UIColor clearColor];
+    header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16.0, 24.0, width - 32.0, 42.0)];
+    title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    title.text = self.paneTitle;
+    title.font = [UIFont systemFontOfSize:34.0 weight:UIFontWeightRegular];
+    title.textColor = [UIColor colorWithWhite:0.48 alpha:1.0];
+    title.textAlignment = NSTextAlignmentCenter;
+    [header addSubview:title];
+
+    UILabel *version = [[UILabel alloc] initWithFrame:CGRectMake(16.0, 68.0, width - 32.0, 18.0)];
+    version.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    version.text = BC_VERSION_STRING;
+    version.font = [UIFont systemFontOfSize:13.0];
+    version.textColor = [UIColor colorWithWhite:0.56 alpha:1.0];
+    version.textAlignment = NSTextAlignmentCenter;
+    [header addSubview:version];
+
+    self.paneTable.tableHeaderView = header;
+}
+
+#pragma mark - 导航栏
+
+- (void)installNavigationItem {
+    if (!self.rootPane) return;
+
+    UIBarButtonItem *menu =
+        [[UIBarButtonItem alloc] initWithTitle:@"菜单"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(showPaneMenu)];
+    self.navigationItem.rightBarButtonItem = menu;
+}
+
+- (void)showPaneMenu {
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:@"BarCraft"
+                                            message:BC_VERSION_STRING
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+
+    __weak __typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"重启 SpringBoard 生效"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [weakSelf respring];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"关于 BarCraft"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [weakSelf showAbout];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+
+    UIPopoverPresentationController *popover = self.popoverPresentationController;
+    if (popover != nil) {
+        popover.sourceView = self.view;
+        popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+                                         CGRectGetMaxY(self.view.bounds) - 40.0,
+                                         1.0, 1.0);
+        popover.permittedArrowDirections = 0;
+    }
+
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+#pragma mark - 数据模型
+
+- (BCPaneSection *)sectionAtIndex:(NSInteger)section {
+    if (section < 0 || section >= (NSInteger)self.paneSections.count) return nil;
+    return self.paneSections[section];
+}
+
+- (BCPaneRow *)rowAtIndexPath:(NSIndexPath *)indexPath {
+    BCPaneSection *section = [self sectionAtIndex:indexPath.section];
+    if (section == nil) return nil;
+    if (indexPath.row < 0 || indexPath.row >= (NSInteger)section.rows.count) return nil;
+    return section.rows[indexPath.row];
+}
+
+- (NSInteger)tagForIndexPath:(NSIndexPath *)indexPath {
+    return BCTagBase + indexPath.section * 1000 + indexPath.row;
+}
+
+- (BCPaneRow *)rowForTag:(NSInteger)tag {
+    NSInteger offset = tag - BCTagBase;
+    if (offset < 0) return nil;
+    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(offset % 1000)
+                                                inSection:(offset / 1000)];
+    return [self rowAtIndexPath:indexPath];
+}
+
+/// plist 里用 @VERSION@ 占位，运行时替换成真实版本号
+- (NSString *)resolveVersionPlaceholder:(NSString *)text {
+    if (text.length == 0) return text;
+    if ([text rangeOfString:@"@VERSION@"].location == NSNotFound) return text;
+    return [text stringByReplacingOccurrencesOfString:@"@VERSION@" withString:BC_VERSION_STRING];
+}
+
+#pragma mark - 偏好读写
+
+- (NSUserDefaults *)defaultsForRow:(BCPaneRow *)row {
+    if (row.suite.length > 0) {
+        return [[NSUserDefaults alloc] initWithSuiteName:row.suite];
+    }
+    return [NSUserDefaults standardUserDefaults];
+}
+
+- (id)storedValueForRow:(BCPaneRow *)row {
+    if (row.key.length == 0) return row.defaultValue;
+    id value = [[self defaultsForRow:row] objectForKey:row.key];
+    return value ?: row.defaultValue;
+}
+
+- (BOOL)boolForRow:(BCPaneRow *)row {
+    id value = [self storedValueForRow:row];
+    if ([value isKindOfClass:[NSNumber class]]) return [(NSNumber *)value boolValue];
+    if ([value isKindOfClass:[NSString class]]) return [(NSString *)value boolValue];
+    return NO;
+}
+
+- (NSInteger)indexForRow:(BCPaneRow *)row {
+    id value = [self storedValueForRow:row];
+    if ([value isKindOfClass:[NSNumber class]]) return [(NSNumber *)value integerValue];
+    return 0;
+}
+
+- (NSString *)titleForRow:(BCPaneRow *)row {
+    NSInteger index = [self indexForRow:row];
+    if (row.titles != nil && index >= 0 && index < (NSInteger)row.titles.count) {
+        id title = row.titles[index];
+        if ([title isKindOfClass:[NSString class]]) return (NSString *)title;
+        return [title description];
+    }
+    return @"";
+}
+
+- (NSString *)stringForRow:(BCPaneRow *)row {
+    id value = [self storedValueForRow:row];
+    if ([value isKindOfClass:[NSString class]]) return (NSString *)value;
+    if ([value isKindOfClass:[NSNumber class]]) {
+        const char *type = [(NSNumber *)value objCType];
+        if (strcmp(type, @encode(char)) == 0 || strcmp(type, @encode(BOOL)) == 0) {
+            return [(NSNumber *)value boolValue] ? @"开" : @"关";
+        }
+        return [(NSNumber *)value stringValue];
+    }
+    if (value == nil) return @"";
+    return [value description];
+}
+
+#pragma mark - 图标
+
+- (UIImage *)iconForRow:(BCPaneRow *)row {
+    if (row.iconName.length == 0) return nil;
+
+    NSString *name = [row.iconName stringByDeletingPathExtension];
+    NSString *path = [self.paneBundle pathForResource:name ofType:@"png"];
+    if (path.length == 0) path = [self.paneBundle pathForResource:name ofType:nil];
+    if (path.length == 0) return nil;
+
+    UIImage *image = [UIImage imageWithContentsOfFile:path];
+    if (image == nil) return nil;
+
+    // 统一按 26pt 重绘，避免原图尺寸不一致导致的模糊
+    UIGraphicsImageRenderer *renderer =
+        [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(BCCardIconSize, BCCardIconSize)];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [image drawInRect:CGRectMake(0.0, 0.0, BCCardIconSize, BCCardIconSize)];
+    }];
+}
+
+#pragma mark - UITableViewDataSource
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return (NSInteger)self.paneSections.count;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    BCPaneSection *target = [self sectionAtIndex:section];
+    if (target == nil) return 0;
+    return (NSInteger)target.rows.count;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    BCPaneRow *row = [self rowAtIndexPath:indexPath];
+    if (row == nil) return 46.0;
+
+    switch (row.rowStyle) {
+        case BCPaneRowStyleInfoCenter:
+        case BCPaneRowStyleInfoLeft:
+        case BCPaneRowStyleButton:
+            return 44.0;
+        case BCPaneRowStyleCard:
+        default:
+            break;
+    }
+
+    if (row.detail.length > 0) return 58.0;
+    return 46.0;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    BCPaneSection *target = [self sectionAtIndex:section];
+    if (target == nil) return nil;
+    return target.header.length > 0 ? target.header : nil;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    BCPaneSection *target = [self sectionAtIndex:section];
+    if (target == nil) return nil;
+    return target.footer.length > 0 ? target.footer : nil;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    BCPaneSection *target = [self sectionAtIndex:section];
+    if (target == nil) return 0.01;
+
+    if (target.header.length > 0) return 30.0;
+
+    // 根页面：卡片之间的留白；子页面：分组之间的留白
+    if (self.rootPane) {
+        return (section == 0) ? 10.0 : 20.0;
+    }
+    return 12.0;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    BCPaneSection *target = [self sectionAtIndex:section];
+    if (target == nil) return 0.01;
+    if (target.footer.length == 0) return 0.01;
+
+    // 手动算高度，保证多行说明文字（底部信息）不被裁掉
+    CGFloat width = CGRectGetWidth(tableView.bounds) - 44.0;
+    if (width < 80.0) width = 80.0;
+
+    CGRect bounds = [target.footer boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX)
+                                                options:NSStringDrawingUsesLineFragmentOrigin
+                                             attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13.0]}
+                                                context:nil];
+    return ceil(bounds.size.height) + 6.0;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    BCCardCell *cell = [tableView dequeueReusableCellWithIdentifier:@"BCCardCell"
+                                                       forIndexPath:indexPath];
+    BCPaneRow *row = [self rowAtIndexPath:indexPath];
+
+    if (row == nil) {
+        [cell applyIcon:nil emoji:nil title:@"未读取到选项配置" subtitle:@"" chevron:NO accessoryView:nil];
+        return cell;
+    }
+
+    if (row.rowStyle == BCPaneRowStyleInfoCenter ||
+        row.rowStyle == BCPaneRowStyleInfoLeft) {
+        NSString *text = [self resolveVersionPlaceholder:row.label];
+        [cell applyText:text centered:(row.rowStyle == BCPaneRowStyleInfoCenter) accent:NO];
+        return cell;
+    }
+
+    if (row.rowStyle == BCPaneRowStyleButton) {
+        NSString *text = [self resolveVersionPlaceholder:row.label];
+        [cell applyText:text centered:YES accent:YES];
+        return cell;
+    }
+
+    NSString *detail = row.detail;
+    if (detail.length == 0 && [row.cellName isEqualToString:@"PSEditTextCell"]) {
+        detail = [self stringForRow:row];
+    }
+
+    [cell applyIcon:[self iconForRow:row]
+              emoji:row.emoji
+              title:[self resolveVersionPlaceholder:row.label]
+           subtitle:detail
+            chevron:(row.childController.length > 0)
+      accessoryView:[self accessoryViewForRow:row indexPath:indexPath]];
+
+    return cell;
+}
+
+#pragma mark - 附件控件
+
+- (UIView *)accessoryViewForRow:(BCPaneRow *)row indexPath:(NSIndexPath *)indexPath {
+    NSString *cellName = row.cellName;
+
+    if ([cellName isEqualToString:@"PSSwitchCell"]) {
+        UISwitch *control = [[UISwitch alloc] init];
+        control.tag = [self tagForIndexPath:indexPath];
+        control.on = [self boolForRow:row];
+        [control addTarget:self
+                    action:@selector(switchChanged:)
+          forControlEvents:UIControlEventValueChanged];
+        return control;
+    }
+
+    if ([cellName isEqualToString:@"PSEditTextCell"]) {
+        UITextField *field = [[UITextField alloc] initWithFrame:CGRectZero];
+        field.tag = [self tagForIndexPath:indexPath];
+        field.text = [self stringForRow:row];
+        field.placeholder = row.defaultValue != nil ? [row.defaultValue description] : @"";
+        field.textAlignment = NSTextAlignmentRight;
+        field.font = [UIFont systemFontOfSize:15.0];
+        field.textColor = [UIColor secondaryLabelColor];
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+        field.delegate = self;
+        [field addTarget:self
+                  action:@selector(textFieldChanged:)
+        forControlEvents:UIControlEventEditingChanged];
+        return field;
+    }
+
+    if ([cellName isEqualToString:@"PSMultiValueSpecifier"] ||
+        [cellName isEqualToString:@"PSSegmentCell"]) {
+        if (row.titles.count == 2) {
+            UISegmentedControl *segment = [[UISegmentedControl alloc] initWithItems:row.titles];
+            segment.tag = [self tagForIndexPath:indexPath];
+            NSInteger index = [self indexForRow:row];
+            segment.selectedSegmentIndex = (index >= 0 && index < 2) ? index : 0;
+            [segment addTarget:self
+                        action:@selector(segmentChanged:)
+              forControlEvents:UIControlEventValueChanged];
+            return segment;
+        }
+
+        UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+        label.text = [self titleForRow:row];
+        label.font = [UIFont systemFontOfSize:15.0];
+        label.textColor = [UIColor secondaryLabelColor];
+        label.textAlignment = NSTextAlignmentRight;
+        return label;
+    }
+
+    return nil;
+}
+
+#pragma mark - 附件控件回调
+
+- (void)switchChanged:(UISwitch *)sender {
+    BCPaneRow *row = [self rowForTag:sender.tag];
+    if (row == nil || row.key.length == 0) return;
+    [[self defaultsForRow:row] setBool:sender.isOn forKey:row.key];
+}
+
+- (void)textFieldChanged:(UITextField *)sender {
+    BCPaneRow *row = [self rowForTag:sender.tag];
+    if (row == nil || row.key.length == 0) return;
+    [[self defaultsForRow:row] setObject:(sender.text ?: @"") forKey:row.key];
+}
+
+- (void)segmentChanged:(UISegmentedControl *)sender {
+    BCPaneRow *row = [self rowForTag:sender.tag];
+    if (row == nil || row.key.length == 0) return;
+    [[self defaultsForRow:row] setObject:@(sender.selectedSegmentIndex) forKey:row.key];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [textField resignFirstResponder];
+    return YES;
+}
+
+#pragma mark - UITableViewDelegate
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+
+    BCPaneRow *row = [self rowAtIndexPath:indexPath];
+    if (row == nil) return;
+
+    if (row.childController.length > 0) {
+        [self pushChildControllerNamed:row.childController];
+        return;
+    }
+
+    if (row.rowStyle == BCPaneRowStyleInfoCenter ||
+        row.rowStyle == BCPaneRowStyleInfoLeft) {
+        if ([row.label containsString:@"更新日志"]) {
+            [self showChangelog];
+            return;
+        }
+        if ([row.label containsString:@"关于"]) {
+            [self showAbout];
+            return;
+        }
+        return;
+    }
+
+    if (row.action.length == 0) return;
+    if (![self respondsToSelector:NSSelectorFromString(row.action)]) return;
+
+    SEL action = NSSelectorFromString(row.action);
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [self performSelector:action];
+    #pragma clang diagnostic pop
+}
+
+#pragma mark - 子页面跳转
+
+- (void)pushChildControllerNamed:(NSString *)name {
+    Class childClass = NSClassFromString(name);
+    if (childClass == Nil) return;
+    if (![childClass isSubclassOfClass:[BCBaseListController class]]) return;
+
+    BCBaseListController *next = [[childClass alloc] init];
+    if (next == nil) return;
+
+    UIViewController *host = [self navigationHost];
+    if (host != nil) {
+        [host pushViewController:next animated:YES];
+        return;
+    }
+
+    // 没有导航栈就自己包一个模态出来
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:next];
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (UIViewController *)navigationHost {
+    if (self.navigationController != nil) return self.navigationController;
+
+    UIViewController *parent = self.parentViewController;
+    while (parent != nil) {
+        if (parent.navigationController != nil) return parent.navigationController;
+        parent = parent.parentViewController;
+    }
+    return nil;
+}
+
+#pragma mark - 页面动作
+
+- (void)resetPage {
+    for (BCPaneSection *section in self.paneSections) {
+        for (BCPaneRow *row in section.rows) {
+            if (row.key.length == 0) continue;
+            if (row.defaultValue != nil) {
+                [[self defaultsForRow:row] setObject:row.defaultValue forKey:row.key];
+            } else {
+                [[self defaultsForRow:row] removeObjectForKey:row.key];
+            }
+        }
+    }
+    [self.paneTable reloadData];
+}
+
+- (void)resetGesture        { [self resetPage]; }
+- (void)resetWeather        { [self resetPage]; }
+- (void)resetUtility        { [self resetPage]; }
+- (void)resetAppIcons       { [self resetPage]; }
+- (void)resetEscape         { [self resetPage]; }
+- (void)resetFloating       { [self resetPage]; }
+- (void)resetTime           { [self resetPage]; }
+- (void)resetBattery        { [self resetPage]; }
+- (void)resetExtras         { [self resetPage]; }
+- (void)resetSpeed          { [self resetPage]; }
+- (void)resetIcons          { [self resetPage]; }
+- (void)resetFloatPosition  { [self resetPage]; }
+- (void)resetSystemStatus   { [self resetPage]; }
+
+- (void)manageTimeStyles {
+    [self showMessageWithTitle:@"时间样式"
+                        message:@"时间文本、格式与 AM/PM 文案在本页直接编辑，保存后自动生效。"];
+}
+
+- (void)manageWeatherStyles {
+    [self showMessageWithTitle:@"天气样式"
+                        message:@"位置来源在「位置（纬度,经度）」里填写，例如 31.23,121.47；留空则尝试自动定位。"];
+}
+
+- (void)weatherHelp {
+    [self showMessageWithTitle:@"天气帮助"
+                        message:@"数据来自 Open-Meteo 免费接口，无需 API Key，刷新频率按分钟计。"];
+}
+
+- (void)respring {
+    const char *argv[] = { "killall", "-9", "SpringBoard", NULL };
+    pid_t pid = 0;
+    posix_spawn(&pid, "/usr/bin/killall", NULL, NULL,
+                (char *const *)argv, NULL);
+}
+
+#pragma mark - 弹窗
+
+- (void)showAbout {
+    NSString *message =
+        [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "原创 iOS 状态栏定制 Tweak，零第三方依赖。\n"
+                                   "当前为纯面板版本：设置项全部可读写，状态栏 Hook 尚未启用。",
+                                   BC_VERSION_STRING];
+    [self showMessageWithTitle:@"关于 BarCraft" message:message];
+}
+
+- (void)showChangelog {
+    NSString *message =
+        [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.0.1  设置面板按 NiceBarX 卡片样式 1:1 重绘，修复点击闪退\n"
+                                   "1.0.0  首个可运行版本",
+                                   BC_VERSION_STRING];
+    [self showMessageWithTitle:@"更新日志" message:message];
+}
+
+- (void)showMessageWithTitle:(NSString *)title message:(NSString *)message {
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:title
+                                            message:message
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了"
+                                               style:UIAlertActionStyleDefault
+                                             handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+@end

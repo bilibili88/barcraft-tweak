@@ -1,51 +1,51 @@
 // ============================================================
 // 各子页面控制器声明
-// 全部继承系统 PSListController（零依赖，不使用 Cephei）
+// 统一继承 BCBaseListController（内部是系统 PSListController）
 // ============================================================
 
-#import <Preferences/PSListController.h>
+#import "BCBaseListController.h"
 
-@interface BCTimeListController : PSListController
+@interface BCTimeListController : BCBaseListController
 @end
 
-@interface BCFloatingListController : PSListController
+@interface BCWeatherListController : BCBaseListController
 @end
 
-@interface BCCellularListController : PSListController
+@interface BCBatteryListController : BCBaseListController
 @end
 
-@interface BCWiFiListController : PSListController
+@interface BCExtrasListController : BCBaseListController
 @end
 
-@interface BCBatteryListController : PSListController
+@interface BCSystemStatusListController : BCBaseListController
 @end
 
-@interface BCSystemStatusListController : PSListController
+@interface BCAppIconsListController : BCBaseListController
 @end
 
-@interface BCIconsListController : PSListController
+@interface BCEscapeListController : BCBaseListController
 @end
 
-@interface BCGlobalListController : PSListController
+@interface BCGestureListController : BCBaseListController
 @end
 
-@interface BCExtrasListController : PSListController
+@interface BCUtilityListController : BCBaseListController
 @end
 
-@interface BCAppearanceListController : PSListController
+@interface BCFloatingListController : BCBaseListController
 @end
 
-@interface BCWeatherListController : PSListController
+@interface BCCellularListController : BCBaseListController
 @end
 
-@interface BCAppIconsListController : PSListController
+@interface BCWiFiListController : BCBaseListController
 @end
 
-@interface BCEscapeListController : PSListController
+@interface BCIconsListController : BCBaseListController
 @end
 
-@interface BCGestureListController : PSListController
+@interface BCGlobalListController : BCBaseListController
 @end
 
-@interface BCUtilityListController : PSListController
+@interface BCAppearanceListController : BCBaseListController
 @end

@@ -2,151 +2,205 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>items</key>
+	<key>PreferenceSpecifiers</key>
 	<array>
 		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>颜色,大小,内容,字体等自定义设置</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
+			<key>bcChild</key>
+			<string>BCTimeListController</string>
+			<key>bcEmoji</key>
+			<string>⏰</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCTimeListController</string>
-			<key>detail</key>
-			<string>颜色,大小,内容,字体等自定义设置</string>
-			<key>file</key>
-			<string>Time</string>
-			<key>icon</key>
-			<string>bc_time.png</string>
 			<key>label</key>
 			<string>时间显示设置</string>
 		</dict>
 		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>丰富实用的天气信息显示</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
+			<key>bcChild</key>
+			<string>BCWeatherListController</string>
+			<key>bcEmoji</key>
+			<string>☀️</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCWeatherListController</string>
-			<key>detail</key>
-			<string>丰富实用的天气信息显示</string>
-			<key>file</key>
-			<string>Weather</string>
-			<key>icon</key>
-			<string>bc_weather.png</string>
 			<key>label</key>
 			<string>天气显示设置</string>
 		</dict>
 		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>电池百分比,电池图标等个性化设置</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
+			<key>bcChild</key>
+			<string>BCBatteryListController</string>
+			<key>bcEmoji</key>
+			<string>🔋</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCBatteryListController</string>
-			<key>detail</key>
-			<string>电池百分比,电池图标等个性化设置</string>
-			<key>file</key>
-			<string>Battery</string>
-			<key>icon</key>
-			<string>bc_battery.png</string>
 			<key>label</key>
 			<string>电池显示设置</string>
 		</dict>
 		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>实时网速显示</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
+			<key>bcChild</key>
+			<string>BCExtrasListController</string>
+			<key>bcEmoji</key>
+			<string>🌐</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCExtrasListController</string>
-			<key>detail</key>
-			<string>实时网速显示</string>
-			<key>file</key>
-			<string>Extras</string>
-			<key>icon</key>
-			<string>bc_speed.png</string>
 			<key>label</key>
 			<string>网速显示设置</string>
 		</dict>
 		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
 			<key>cell</key>
-			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCSystemStatusListController</string>
-			<key>detail</key>
-			<string>系统图标,运营商,蜂窝,WIFI等自定义设置</string>
-			<key>file</key>
-			<string>SystemStatus</string>
-			<key>icon</key>
-			<string>bc_signal.png</string>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>系统图标,运营商,蜂窝 Wifi 等自定义设置</string>
 			<key>label</key>
-			<string>系统图标.运营商.蜂窝.WIFI显示设置</string>
+			<string></string>
 		</dict>
 		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
+			<key>bcChild</key>
+			<string>BCSystemStatusListController</string>
+			<key>bcEmoji</key>
+			<string>📶</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCAppIconsListController</string>
-			<key>detail</key>
+			<key>label</key>
+			<string>系统图标,运营商,蜂窝,WIFI显示设置</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>在状态栏显示指定APP的图标</string>
-			<key>file</key>
-			<string>AppIcons</string>
-			<key>icon</key>
-			<string>bc_icons.png</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
+			<key>bcChild</key>
+			<string>BCAppIconsListController</string>
+			<key>bcEmoji</key>
+			<string>🎨</string>
+			<key>cell</key>
+			<string>PSLinkCell</string>
 			<key>label</key>
 			<string>图标显示设置</string>
 		</dict>
 		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>开启临退模式下可隐藏指定APP</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
+			<key>bcChild</key>
+			<string>BCEscapeListController</string>
+			<key>bcEmoji</key>
+			<string>🛡️</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCEscapeListController</string>
-			<key>detail</key>
-			<string>开启临退模式下可隐藏指定APP</string>
-			<key>file</key>
-			<string>Escape</string>
-			<key>icon</key>
-			<string>bc_escape.png</string>
 			<key>label</key>
 			<string>临退模式设置</string>
 		</dict>
 		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>一些实用的快捷操作手势,可显示电池详情</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
+			<key>bcChild</key>
+			<string>BCGestureListController</string>
+			<key>bcEmoji</key>
+			<string>👆</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCGestureListController</string>
-			<key>detail</key>
-			<string>一些实用的快捷操作手势,可显示电池详情</string>
-			<key>file</key>
-			<string>Gesture</string>
-			<key>icon</key>
-			<string>bc_gesture.png</string>
 			<key>label</key>
 			<string>常用手势设置</string>
 		</dict>
 		<dict>
-			<key>bundle</key>
-			<string>BarCraftPreference</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>一些实用的小功能</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
+			<key>bcChild</key>
+			<string>BCUtilityListController</string>
+			<key>bcEmoji</key>
+			<string>⚙️</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>controller</key>
-			<string>BCUtilityListController</string>
-			<key>detail</key>
-			<string>一些实用的小功能</string>
-			<key>file</key>
-			<string>Utility</string>
-			<key>icon</key>
-			<string>bc_utility.png</string>
 			<key>label</key>
 			<string>实用功能设置</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>项目主页: https://github.com/bilibili88/barcraft-tweak
+官方源址: https://github.com/bilibili88/barcraft-tweak
+教程帮助: 面板内各分类页
+联系我们: QQ 交流群 1121243020
+BarCraft © 2026 独立研究 · 零依赖实现</string>
+			<key>label</key>
+			<string></string>
+		</dict>
+		<dict>
+			<key>bcStyle</key>
+			<string>info-left</string>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>label</key>
+			<string>BarCraft @VERSION@ · 原创实现 · 零依赖</string>
+		</dict>
+		<dict>
+			<key>bcStyle</key>
+			<string>info-center</string>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>label</key>
+			<string>查看更新日志</string>
+		</dict>
+		<dict>
+			<key>bcStyle</key>
+			<string>info-center</string>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>label</key>
+			<string>关于 BarCraft</string>
 		</dict>
 	</array>
 	<key>title</key>

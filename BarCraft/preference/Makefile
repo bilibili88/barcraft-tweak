@@ -7,13 +7,17 @@ include $(THEOS)/makefiles/common.mk
 BUNDLE_NAME = BarCraftPreference
 # 偏好 bundle 必须安装在 PreferenceBundles；entry plist 单独放在 Preferences 目录
 BarCraftPreference_INSTALL_PATH = /Library/PreferenceBundles
-BarCraftPreference_FILES = BCSettingItem.m BCSettingLoader.m BCCardCell.m BCGenericTableViewController.m BCRootViewController.m
+BarCraftPreference_FILES = BCPaneModel.m BCCardCell.m BCBaseListController.m BCRootListController.m BCSubListControllers.m
 # 零依赖：不链接 CepheiPrefs / Cephei
 BarCraftPreference_FRAMEWORKS = Foundation UIKit
-# 只声明 PSViewController 最小接口供 PreferenceLoader 校验入口类；
-# 实际类由设置进程在运行时提供，不显式链接 Preferences.framework。
+# Preferences 私有框架不显式链接：PSListController 在运行时由设置进程提供，
+# 链接期用动态查找（v4 已验证该 import 在 Theos SDK 中可用）。
 BarCraftPreference_CFLAGS = -fobjc-arc -Wno-unused-parameter -Wno-error
 BarCraftPreference_LDFLAGS += -undefined dynamic_lookup
+
+# 面板里显示的版本号直接取 ../control 的 Version，保证与 deb 包版本一致
+BC_VERSION := $(shell sed -n 's/^Version: *//p' $(CURDIR)/../control | tr -d '\r\n')
+BarCraftPreference_CFLAGS += -DBC_VERSION_STRING=@\"$(BC_VERSION)\"
 
 include $(THEOS_MAKE_PATH)/bundle.mk
 

@@ -8,3 +8,6 @@ GlobalTweak/
 *.deb
 .DS_Store
 Thumbs.db
+
+# 本地解包 / 校验产物
+output/

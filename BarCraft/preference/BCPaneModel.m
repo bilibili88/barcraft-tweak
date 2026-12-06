@@ -1,0 +1,102 @@
+// ============================================================
+// BCPaneModel - 把偏好 bundle 内的 plist 解析成 section / row 模型
+// ============================================================
+
+#import "BCPaneModel.h"
+
+@implementation BCPaneRow
+@end
+
+@implementation BCPaneSection
+@end
+
+@implementation BCPaneModel
+
++ (BCPaneRowStyle)rowStyleFromDictionary:(NSDictionary *)dict {
+    NSString *style = dict[@"bcStyle"];
+    if ([style isEqualToString:@"info-center"]) return BCPaneRowStyleInfoCenter;
+    if ([style isEqualToString:@"info-left"]) return BCPaneRowStyleInfoLeft;
+    if ([style isEqualToString:@"button"]) return BCPaneRowStyleButton;
+    return BCPaneRowStyleCard;
+}
+
++ (BCPaneRow *)rowFromDictionary:(NSDictionary *)dict {
+    BCPaneRow *row = [[BCPaneRow alloc] init];
+    row.label = dict[@"label"] ?: @"";
+    row.detail = dict[@"detail"] ?: dict[@"sub"] ?: @"";
+    row.cellName = dict[@"cell"] ?: @"PSLinkCell";
+    row.key = dict[@"key"];
+    row.suite = dict[@"defaults"];
+    row.defaultValue = dict[@"default"];
+    row.action = dict[@"action"];
+    row.childController = dict[@"bcChild"] ?: dict[@"controller"];
+    row.iconName = dict[@"icon"];
+    row.emoji = dict[@"bcEmoji"];
+    row.titles = dict[@"titles"];
+    row.values = dict[@"values"];
+    row.rowStyle = [self rowStyleFromDictionary:dict];
+
+    NSMutableDictionary *extras = [NSMutableDictionary dictionary];
+    for (NSString *key in dict) {
+        if ([key isEqualToString:@"label"] || [key isEqualToString:@"detail"] ||
+            [key isEqualToString:@"sub"] || [key isEqualToString:@"cell"] ||
+            [key isEqualToString:@"key"] || [key isEqualToString:@"defaults"] ||
+            [key isEqualToString:@"default"] || [key isEqualToString:@"action"] ||
+            [key isEqualToString:@"bcChild"] || [key isEqualToString:@"controller"] ||
+            [key isEqualToString:@"icon"] || [key isEqualToString:@"titles"] ||
+            [key isEqualToString:@"values"] || [key isEqualToString:@"footerText"] ||
+            [key isEqualToString:@"bcEmoji"] || [key isEqualToString:@"bcStyle"]) {
+            continue;
+        }
+        extras[key] = dict[key];
+    }
+    row.extras = extras;
+    return row;
+}
+
++ (NSArray<BCPaneSection *> *)sectionsFromPlistName:(NSString *)plistName
+                                              bundle:(NSBundle *)bundle {
+    if (plistName.length == 0 || bundle == nil) return @[];
+
+    NSString *path = [bundle pathForResource:plistName ofType:@"plist"];
+    if (path.length == 0) return @[];
+
+    NSDictionary *root = [NSDictionary dictionaryWithContentsOfFile:path];
+    if (root == nil) return @[];
+
+    NSArray *items = root[@"PreferenceSpecifiers"];
+    if (![items isKindOfClass:[NSArray class]]) {
+        items = root[@"items"];
+    }
+    if (![items isKindOfClass:[NSArray class]]) return @[];
+
+    NSMutableArray<BCPaneSection *> *sections = [NSMutableArray array];
+    BCPaneSection *current = [[BCPaneSection alloc] init];
+    current.header = @"";
+    current.footer = @"";
+    current.rows = @[];
+
+    for (id raw in items) {
+        if (![raw isKindOfClass:[NSDictionary class]]) continue;
+        NSDictionary *dict = (NSDictionary *)raw;
+        NSString *cellName = dict[@"cell"] ?: @"";
+
+        if ([cellName isEqualToString:@"PSGroupCell"]) {
+            current = [[BCPaneSection alloc] init];
+            current.header = dict[@"label"] ?: @"";
+            current.footer = dict[@"footerText"] ?: @"";
+            current.rows = @[];
+            [sections addObject:current];
+            continue;
+        }
+
+        BCPaneRow *row = [self rowFromDictionary:dict];
+        NSMutableArray *rows = [current.rows mutableCopy];
+        [rows addObject:row];
+        current.rows = rows;
+    }
+
+    return sections;
+}
+
+@end
