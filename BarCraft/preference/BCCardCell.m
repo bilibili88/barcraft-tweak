@@ -12,10 +12,11 @@
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *subtitleLabel;
 @property (nonatomic, strong) UIImageView *chevronView;
-@property (nonatomic, strong) UILabel *textLabel;
+/// 纯文字行（底部信息卡 / 按钮行）用的整行标签
+@property (nonatomic, strong) UILabel *plainLabel;
 @property (nonatomic, strong) UIView *accessoryContainer;
-/// 纯文字行模式：整行只有 textLabel
-@property (nonatomic, assign) BOOL textRowMode;
+/// 纯文字行模式：整行只有 plainLabel
+@property (nonatomic, assign) BOOL plainRowMode;
 
 @end
 
@@ -71,11 +72,11 @@
     _chevronView.contentMode = UIViewContentModeScaleAspectFit;
     [self.contentView addSubview:_chevronView];
 
-    _textLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _textLabel.font = [UIFont systemFontOfSize:16.0];
-    _textLabel.textColor = [UIColor labelColor];
-    _textLabel.hidden = YES;
-    [self.contentView addSubview:_textLabel];
+    _plainLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _plainLabel.font = [UIFont systemFontOfSize:16.0];
+    _plainLabel.textColor = [UIColor labelColor];
+    _plainLabel.hidden = YES;
+    [self.contentView addSubview:_plainLabel];
 
     return self;
 }
@@ -83,9 +84,9 @@
 - (void)prepareForReuse {
     [super prepareForReuse];
 
-    self.textRowMode = NO;
-    self.textLabel.hidden = YES;
-    self.textLabel.text = nil;
+    self.plainRowMode = NO;
+    self.plainLabel.hidden = YES;
+    self.plainLabel.text = nil;
 
     self.iconView.image = nil;
     self.iconView.hidden = YES;
@@ -113,8 +114,8 @@
           subtitle:(NSString *)subtitle
            chevron:(BOOL)chevron
       accessoryView:(UIView *)accessory {
-    self.textRowMode = NO;
-    self.textLabel.hidden = YES;
+    self.plainRowMode = NO;
+    self.plainLabel.hidden = YES;
 
     self.iconView.image = icon;
     self.iconView.hidden = (icon == nil);
@@ -136,7 +137,7 @@
 }
 
 - (void)applyText:(NSString *)text centered:(BOOL)centered accent:(BOOL)accent {
-    self.textRowMode = YES;
+    self.plainRowMode = YES;
 
     self.iconView.image = nil;
     self.iconView.hidden = YES;
@@ -149,10 +150,10 @@
 
     [self setAccessoryContainer:nil];
 
-    self.textLabel.hidden = NO;
-    self.textLabel.text = text;
-    self.textLabel.textAlignment = centered ? NSTextAlignmentCenter : NSTextAlignmentLeft;
-    self.textLabel.textColor = accent ? [UIColor systemBlueColor] : [UIColor labelColor];
+    self.plainLabel.hidden = NO;
+    self.plainLabel.text = text;
+    self.plainLabel.textAlignment = centered ? NSTextAlignmentCenter : NSTextAlignmentLeft;
+    self.plainLabel.textColor = accent ? [UIColor systemBlueColor] : [UIColor labelColor];
     [self setNeedsLayout];
 }
 
@@ -174,8 +175,8 @@
     CGFloat width = CGRectGetWidth(bounds);
     CGFloat height = CGRectGetHeight(bounds);
 
-    if (self.textRowMode) {
-        self.textLabel.frame = CGRectMake(16.0, 0.0, width - 32.0, height);
+    if (self.plainRowMode) {
+        self.plainLabel.frame = CGRectMake(16.0, 0.0, width - 32.0, height);
         return;
     }
 

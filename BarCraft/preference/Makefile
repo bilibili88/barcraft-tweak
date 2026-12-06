@@ -17,6 +17,9 @@ BarCraftPreference_LDFLAGS += -undefined dynamic_lookup
 
 # 面板里显示的版本号直接取 ../control 的 Version，保证与 deb 包版本一致
 BC_VERSION := $(shell sed -n 's/^Version: *//p' $(CURDIR)/../control | tr -d '\r\n')
+ifeq ($(strip $(BC_VERSION)),)
+BC_VERSION := 1.0.1
+endif
 BarCraftPreference_CFLAGS += -DBC_VERSION_STRING=@\"$(BC_VERSION)\"
 
 include $(THEOS_MAKE_PATH)/bundle.mk

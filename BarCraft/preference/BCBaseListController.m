@@ -15,7 +15,7 @@
 /// 附件控件 tag 基准值，用来把回调事件还原回具体的 row
 static NSInteger const BCTagBase = 700000;
 
-@interface BCBaseListController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+@interface BCBaseListController () <UITextFieldDelegate>
 
 @property (nonatomic, copy) NSArray<BCPaneSection *> *paneSections;
 @property (nonatomic, strong) UITableView *paneTable;
@@ -37,11 +37,6 @@ static NSInteger const BCTagBase = 700000;
 }
 
 #pragma mark - 生命周期
-
-- (void)loadSpecifiers {
-    // 屏蔽系统自带的 specifier 解析：面板内容全部由 BCPaneModel + 自绘表格提供，
-    // 系统那套 PSSpecifier 渲染只需要知道「没有 specifier」即可。
-}
 
 - (void)viewDidLoad {
     [super viewDidLoad];

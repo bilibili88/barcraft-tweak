@@ -64,8 +64,19 @@ jobs:
           export THEOS=$HOME/theos
           export PATH="$THEOS/bin:$PATH"
           if [ -d ./BarCraft ]; then cd ./BarCraft; fi
+          set -o pipefail
           make THEOS_PACKAGE_SCHEME=roothide clean
-          make THEOS_PACKAGE_SCHEME=roothide package
+          make THEOS_PACKAGE_SCHEME=roothide package 2>&1 | tee build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-roothide
+          path: |
+            BarCraft/build.log
+            build.log
+          if-no-files-found: ignore
 
       - name: Upload deb
         uses: actions/upload-artifact@v4
@@ -129,8 +140,19 @@ jobs:
           export THEOS=$HOME/theos
           export PATH="$THEOS/bin:$PATH"
           if [ -d ./BarCraft ]; then cd ./BarCraft; fi
+          set -o pipefail
           make THEOS_PACKAGE_SCHEME=rootless clean
-          make THEOS_PACKAGE_SCHEME=rootless package
+          make THEOS_PACKAGE_SCHEME=rootless package 2>&1 | tee build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-rootless
+          path: |
+            BarCraft/build.log
+            build.log
+          if-no-files-found: ignore
 
       - name: Upload deb
         uses: actions/upload-artifact@v4
