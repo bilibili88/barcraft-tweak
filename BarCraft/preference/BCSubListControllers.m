@@ -8,12 +8,14 @@
 #import <CepheiPrefs/CepheiPrefs.h>
 
 #define BC_DEFINE_PANE(CLASS_NAME, PLIST_NAME) \
-@implementation CLASS_NAME \
+@implementation CLASS_NAME { \
+    NSArray *_bcSpecifiers; \
+} \
 - (NSArray *)specifiers { \
-    if (!_specifiers) { \
-        _specifiers = [self loadSpecifiersFromPlistName:PLIST_NAME target:self]; \
+    if (!_bcSpecifiers) { \
+        _bcSpecifiers = [self loadSpecifiersFromPlistName:PLIST_NAME target:self]; \
     } \
-    return _specifiers; \
+    return _bcSpecifiers; \
 } \
 @end
 
