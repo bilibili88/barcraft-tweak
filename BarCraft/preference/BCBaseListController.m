@@ -73,6 +73,12 @@ static NSInteger const BCTagBase = 700000;
 - (void)viewDidLoad {
     [super viewDidLoad];
 
+    // 系统有可能在 super viewDidLoad 里绕过 specifiers getter 直接改写 _specifiers，
+    // 这里再补一次占位，保证任何 _specifiers[section] 访问都落在合法范围内。
+    if (_specifiers.count < BCPlaceholderSpecifiers) {
+        [self specifiers];
+    }
+
     self.paneBundle = [NSBundle bundleForClass:[self class]];
     self.paneSections = [BCPaneModel sectionsFromPlistName:self.paneName bundle:self.paneBundle];
     self.rootPane = [self.paneName isEqualToString:@"Root"];
@@ -449,6 +455,76 @@ static NSInteger const BCTagBase = 700000;
     }];
 }
 
+#pragma mark - 系统表格协议兜底
+
+/// 占位 specifier 数量。
+/// 系统的表格协议实现会按 section 下标去读 _specifiers；我们的 section 数随页面变化，
+/// 这里给一个远大于任何页面 section 数的固定值，保证任何 _specifiers[section] 都不越界。
+static NSInteger const BCPlaceholderSpecifiers = 64;
+
+/// 返回一批占位 PSSpecifier。
+///
+/// 系统 PSListController 自己就是 UITableView 的 dataSource，它的一批
+/// UITableViewDataSource / UITableViewDelegate 可选方法实现里会按 section 下标
+/// 去读自己的 _specifiers。我们面板完全自绘、_specifiers 是空数组，
+/// 而表格有十几个 section，系统实现一取就：
+///   -[__NSArrayM objectAtIndex:] -> NSRangeException -> abort()
+/// 塞一批占位之后，任何 _specifiers[section] 访问都落在合法范围内。
+- (NSArray *)specifiers {
+    if (_specifiers != nil && _specifiers.count >= BCPlaceholderSpecifiers) {
+        return _specifiers;
+    }
+    NSMutableArray *placeholders = [NSMutableArray arrayWithCapacity:BCPlaceholderSpecifiers];
+    for (NSInteger i = 0; i < BCPlaceholderSpecifiers; i++) {
+        [placeholders addObject:[PSSpecifier emptyGroupSpecifier]];
+    }
+    _specifiers = placeholders;
+    return _specifiers;
+}
+
+/// v1.0.3 崩溃点（Preferences 进程，Preferences 框架内）：
+///   -[BCBaseListController viewDidLoad] -> -[UITableView reloadData]
+///     -> -[UISectionRowData refreshWithSection:tableView:tableViewRowData:]
+///     -> -[UITableView _titleAlignmentForHeaderInSection:]
+///     -> -[PSListController tableView:titleAlignmentForHeaderInSection:]
+///     -> -[__NSArrayM objectAtIndex:] -> -[__NSCFString characterAtIndex:]
+///     -> NSRangeException -> objc_exception_throw -> abort()
+///
+/// 系统的 PSListController 实现了这个可选方法且内部读 _specifiers，
+/// 这里换成安全实现，分组标题按左对齐渲染。
+- (NSTextAlignment)tableView:(UITableView *)tableView titleAlignmentForHeaderInSection:(NSInteger)section {
+    return NSTextAlignmentLeft;
+}
+
+/// 下面这几个同样是系统会覆写的可选方法，一并接管，避免它们再去读 _specifiers。
+- (NSString *)tableView:(UITableView *)tableView accessibilityLabelForHeaderInSection:(NSInteger)section {
+    return nil;
+}
+
+- (NSString *)tableView:(UITableView *)tableView accessibilityIdentifierForHeaderInSection:(NSInteger)section {
+    return nil;
+}
+
+- (UITableViewCellEditingStyle)tableView:(UITableView *)tableView editingStyleForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return UITableViewCellEditingStyleNone;
+}
+
+- (BOOL)tableView:(UITableView *)tableView shouldIndentWhileEditingRowAtIndexPath:(NSIndexPath *)indexPath {
+    return NO;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView estimatedHeightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return [self tableView:tableView heightForRowAtIndexPath:indexPath];
+}
+
+- (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
+    return NO;
+}
+
+- (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)indexPath {
+    return NO;
+}
+
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
@@ -771,8 +847,9 @@ static NSInteger const BCTagBase = 700000;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
-                                   "1.0.3  修复点击面板闪退：显式链接 Preferences 私有框架，\n"
-                                   "        PSListController 不再被解析成 NULL，继承链恢复完整；\n"
+                                   "1.0.4  修复点击面板闪退（第二处）：接管系统表格协议方法，\n"
+                                   "        避免 PSListController 读空 _specifiers 时越界\n"
+                                   "1.0.3  显式链接 Preferences 私有框架，PSListController 有提供方；\n"
                                    "        面板不再替换 self.view；根页面新增运行时诊断行\n"
                                    "1.0.2  入口用 detail 键指定控制器，补齐 NSPrincipalClass\n"
                                    "1.0.1  设置面板按 NiceBarX 卡片样式 1:1 重绘\n"
