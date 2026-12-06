@@ -4,7 +4,7 @@
 // ============================================================
 
 #import "BCRootListController.h"
-#import <Preferences/PSSpecifier.h>
+#import "BCSpecifierLoader.h"
 #import <UIKit/UIKit.h>
 #import <spawn.h>
 
@@ -12,15 +12,9 @@
     NSArray *_bcSpecifiers;
 }
 
-/// 重写 bundle：让 loadSpecifiersFromPlistName 从我们的偏好 bundle 找 plist，
-/// 而不是主 bundle（否则页面空白）。这是系统标准做法，不调用任何私有方法。
-- (NSBundle *)bundle {
-    return [NSBundle bundleForClass:[self class]];
-}
-
 - (NSArray *)specifiers {
     if (!_bcSpecifiers) {
-        _bcSpecifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+        _bcSpecifiers = BC_buildSpecifiers(self, @"Root");
     }
     return _bcSpecifiers;
 }
