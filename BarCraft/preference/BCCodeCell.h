@@ -20,4 +20,7 @@
 /// 所属行的 tag，供控制器反查 row
 @property (nonatomic, assign) NSInteger cellTag;
 
+/// 按给定宽度算代码行需要的高度
++ (CGFloat)heightForCode:(NSString *)code width:(CGFloat)width;
+
 @end
