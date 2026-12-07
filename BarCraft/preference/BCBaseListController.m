@@ -124,6 +124,9 @@ static NSInteger const BCTagBase = 700000;
     } else {
         table.dataSource = self;
         table.delegate = self;
+        // 系统在 viewWillAppear 里可能把 separatorStyle 复原，
+        // 再关一次，避免原生深灰线和自绘淡线错位成两段灰。
+        table.separatorStyle = UITableViewCellSeparatorStyleNone;
     }
 
     // 子页面返回时刷新开关 / 输入框的显示值
@@ -1059,6 +1062,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.1.1  分隔线统一为参考图细淡发丝线：1 物理像素、\n"
+                                   "       左右对称贯通，关闭系统原生分隔线避免双线灰段\n"
                                    "1.1.0  分隔线贯通整行并调淡；滑块行连成一张卡片\n"
                                    "        （首尾圆角衔接、行间细线）\n"
                                    "1.0.9  时间设置页 1:1 重排：滑块行 / 代码框 /\n"

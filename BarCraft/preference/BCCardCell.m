@@ -125,11 +125,7 @@
     // 卡片内多行时的细分隔线：贯通整行（从卡片左内边距到右边缘），
     // 颜色用很淡的灰（参考图几乎看不见），不再在附件控件前断开。
     _separatorLine = [[UIView alloc] initWithFrame:CGRectZero];
-    if (@available(iOS 13.0, *)) {
-        _separatorLine.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5];
-    } else {
-        _separatorLine.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.06];
-    }
+    _separatorLine.backgroundColor = [self bc_separatorColor];
     _separatorLine.hidden = YES;
     [self.contentView addSubview:_separatorLine];
 
@@ -151,6 +147,26 @@
     _roundsTop = roundsTop;
     _roundsBottom = roundsBottom;
     [self setNeedsLayout];
+}
+
+/// 分隔线颜色：对齐参考图那种细淡灰线。
+/// 系统 separatorColor 在浅色模式已有约 0.29 alpha，之前又叠了 0.5，
+/// 渲染出来是 #C1C1C3 的深灰带；这里直接用固定极淡灰，深浅模式都只比
+/// 卡片底色暗一档，不再出现前后两段明显的深灰。
+- (UIColor *)bc_separatorColor {
+    if (@available(iOS 13.0, *)) {
+        return self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithWhite:1.0 alpha:0.10]
+            : [UIColor colorWithWhite:0.0 alpha:0.08];
+    }
+    return [UIColor colorWithWhite:0.0 alpha:0.08];
+}
+
+/// 真正的 1 物理像素发丝线。写死 0.5pt 在 @2x 是 1px、@3x 是 1.5px，
+/// 参考图那种细线在任何屏上都应该是 1 个物理像素。
+- (CGFloat)bc_hairline {
+    CGFloat scale = [UIScreen mainScreen].scale;
+    return scale > 0.0 ? (1.0 / scale) : (1.0 / 3.0);
 }
 
 /// 当前主题下的卡片底色。
@@ -190,7 +206,7 @@
     [super traitCollectionDidChange:previousTraitCollection];
     if (@available(iOS 13.0, *)) {
         if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
-            self.separatorLine.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5];
+            self.separatorLine.backgroundColor = [self bc_separatorColor];
             self.cardView.backgroundColor = [self bc_cardColor];
         }
     }
@@ -330,9 +346,12 @@
                                             CGRectGetWidth(cardFrame) - BCCardInnerPadding * 2.0,
                                             height);
         if (!self.separatorLine.hidden) {
-            self.separatorLine.frame = CGRectMake(textLeft, height - 0.5,
-                                                  CGRectGetWidth(cardFrame) - BCCardInnerPadding - BCCardSideMargin,
-                                                  0.5);
+            // 左右都缩进到内边距，和图二一样与文字 / 附件两端对齐
+            CGFloat lineLeft = cardFrame.origin.x + BCCardInnerPadding;
+            CGFloat lineRight = CGRectGetMaxX(cardFrame) - BCCardRightPadding;
+            CGFloat lineH = [self bc_hairline];
+            self.separatorLine.frame = CGRectMake(lineLeft, height - lineH,
+                                                  lineRight - lineLeft, lineH);
         }
         return;
     }
@@ -393,13 +412,14 @@
         self.subtitleLabel.frame = CGRectMake(textLeft, height / 2.0 + 1.0, textWidth, 17.0);
     }
 
-    // 分隔线贯通整行：从卡片左内边距一直画到右边缘（含附件下方），
-    // 和 iOS 设置 App / 参考图一致。之前在附件前断开，看起来像「线没接过去」。
+    // 分隔线左右对称贯通：左端对齐文字起点，右端对齐附件右端，
+    // 两端缩进相同，不再有「前面一段、后面一段灰色」的错位感。
     if (!self.separatorLine.hidden) {
         CGFloat lineLeft = cardFrame.origin.x + BCCardInnerPadding;
-        CGFloat lineRight = CGRectGetMaxX(cardFrame) - BCCardSideMargin;
-        self.separatorLine.frame = CGRectMake(lineLeft, height - 0.5,
-                                              lineRight - lineLeft, 0.5);
+        CGFloat lineRight = CGRectGetMaxX(cardFrame) - BCCardRightPadding;
+        CGFloat lineH = [self bc_hairline];
+        self.separatorLine.frame = CGRectMake(lineLeft, height - lineH,
+                                              lineRight - lineLeft, lineH);
     }
 }
 
