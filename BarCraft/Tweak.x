@@ -328,14 +328,16 @@ static void BCRegisterStatusBar(id sb) {
 
 #pragma mark - 偏好变化通知
 
+static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observer,
+                                   CFStringRef name, const void *object,
+                                   CFDictionaryRef userInfo) {
+    BCLog("prefs changed");
+    [[BCTimeManager shared] refreshAll];
+}
+
 static void BCRegisterPrefsObserver(void) {
     CFNotificationCenterRef center = CFNotificationCenterGetDarwinNotifyCenter();
-    CFNotificationCenterAddObserver(center, NULL,
-        ^(CFNotificationCenterRef c, void *obs, CFStringRef name,
-          const void *obj, CFDictionaryRef info) {
-            BCLog("prefs changed");
-            [[BCTimeManager shared] refreshAll];
-        },
+    CFNotificationCenterAddObserver(center, NULL, BCPrefsChangedCallback,
         CFSTR("com.research.barcraft.prefs.changed"), NULL,
         CFNotificationSuspensionBehaviorDeliverImmediately);
 }
