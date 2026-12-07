@@ -695,6 +695,15 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
                         target:self
                         action:@selector(sliderCellChanged:)
                            tag:[self tagForIndexPath:indexPath]];
+
+        // 7 个滑块行连成一张卡片：首尾圆角衔接，行间细分隔线由 plist 的
+        // separator 字段决定（参考图里只有后半段有分隔线）。
+        BCPaneSection *sliderSection = [self sectionAtIndex:indexPath.section];
+        BOOL first = (indexPath.row == 0);
+        BOOL last = (sliderSection == nil) || (indexPath.row >= (NSInteger)sliderSection.rows.count - 1);
+        [sliderCell setCardRoundsTop:first bottom:last];
+        BOOL showsSep = [row.extras[@"separator"] boolValue];
+        [sliderCell setShowsSeparator:showsSep && !last];
         return sliderCell;
     }
 
@@ -1050,6 +1059,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.1.0  分隔线贯通整行并调淡；滑块行连成一张卡片\n"
+                                   "        （首尾圆角衔接、行间细线）\n"
                                    "1.0.9  时间设置页 1:1 重排：滑块行 / 代码框 /\n"
                                    "        工具按钮 / 存档生效按钮\n"
                                    "1.0.8  去掉卡片黑色描边改柔和阴影；图标放大并重做\n"

@@ -233,6 +233,8 @@
 			<real>0.0</real>
 			<key>rightSymbol</key>
 			<string>+</string>
+			<key>separator</key>
+			<true/>
 			<key>step</key>
 			<real>1.0</real>
 		</dict>
@@ -257,6 +259,8 @@
 			<real>0.0</real>
 			<key>rightSymbol</key>
 			<string>+</string>
+			<key>separator</key>
+			<true/>
 			<key>step</key>
 			<real>0.1</real>
 		</dict>
@@ -281,6 +285,8 @@
 			<real>0.0</real>
 			<key>rightSymbol</key>
 			<string>+</string>
+			<key>separator</key>
+			<true/>
 			<key>step</key>
 			<real>1.0</real>
 		</dict>

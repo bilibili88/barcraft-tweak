@@ -122,12 +122,13 @@
     _plainLabel.hidden = YES;
     [self.contentView addSubview:_plainLabel];
 
-    // 卡片内多行时的细分隔线（对齐 iOS 分组卡片的表现）
+    // 卡片内多行时的细分隔线：贯通整行（从卡片左内边距到右边缘），
+    // 颜色用很淡的灰（参考图几乎看不见），不再在附件控件前断开。
     _separatorLine = [[UIView alloc] initWithFrame:CGRectZero];
     if (@available(iOS 13.0, *)) {
-        _separatorLine.backgroundColor = [UIColor separatorColor];
+        _separatorLine.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5];
     } else {
-        _separatorLine.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.08];
+        _separatorLine.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.06];
     }
     _separatorLine.hidden = YES;
     [self.contentView addSubview:_separatorLine];
@@ -189,7 +190,7 @@
     [super traitCollectionDidChange:previousTraitCollection];
     if (@available(iOS 13.0, *)) {
         if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
-            self.separatorLine.backgroundColor = [UIColor separatorColor];
+            self.separatorLine.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5];
             self.cardView.backgroundColor = [self bc_cardColor];
         }
     }
@@ -330,7 +331,7 @@
                                             height);
         if (!self.separatorLine.hidden) {
             self.separatorLine.frame = CGRectMake(textLeft, height - 0.5,
-                                                  CGRectGetWidth(cardFrame) - BCCardInnerPadding * 2.0,
+                                                  CGRectGetWidth(cardFrame) - BCCardInnerPadding - BCCardSideMargin,
                                                   0.5);
         }
         return;
@@ -392,12 +393,11 @@
         self.subtitleLabel.frame = CGRectMake(textLeft, height / 2.0 + 1.0, textWidth, 17.0);
     }
 
-    // 卡片内的细分隔线：从文字起点一直到箭头左侧，
-    // 这样视觉上分隔的是「文字内容区」，而不是整行。
+    // 分隔线贯通整行：从卡片左内边距一直画到右边缘（含附件下方），
+    // 和 iOS 设置 App / 参考图一致。之前在附件前断开，看起来像「线没接过去」。
     if (!self.separatorLine.hidden) {
-        CGFloat lineLeft = textLeft;
-        CGFloat lineRight = CGRectGetMaxX(cardFrame) - BCCardRightPadding - rightUsed;
-        if (lineRight - lineLeft < 40.0) lineRight = CGRectGetMaxX(cardFrame) - BCCardRightPadding;
+        CGFloat lineLeft = cardFrame.origin.x + BCCardInnerPadding;
+        CGFloat lineRight = CGRectGetMaxX(cardFrame) - BCCardSideMargin;
         self.separatorLine.frame = CGRectMake(lineLeft, height - 0.5,
                                               lineRight - lineLeft, 0.5);
     }

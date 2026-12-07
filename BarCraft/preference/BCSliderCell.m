@@ -13,6 +13,9 @@
 @property (nonatomic, strong) UISlider *slider;
 @property (nonatomic, strong) UILabel *valueLabel;
 @property (nonatomic, strong) UIButton *rightButton;
+@property (nonatomic, strong) UIView *separatorLine;
+@property (nonatomic, assign) BOOL roundsTop;
+@property (nonatomic, assign) BOOL roundsBottom;
 
 @property (nonatomic, assign) CGFloat minValue;
 @property (nonatomic, assign) CGFloat maxValue;
@@ -45,12 +48,20 @@
     _cardView.layer.cornerRadius = BCCardCornerRadius;
     if (@available(iOS 13.0, *)) {
         _cardView.layer.cornerCurve = kCACornerCurveContinuous;
-        _cardView.layer.shadowColor = [UIColor blackColor].CGColor;
-        _cardView.layer.shadowOpacity = 0.08;
-        _cardView.layer.shadowRadius = 5.0;
-        _cardView.layer.shadowOffset = CGSizeMake(0.0, 1.0);
     }
+    _roundsTop = YES;
+    _roundsBottom = YES;
     [self.contentView addSubview:_cardView];
+
+    // 行间细分隔线（贯通整行、很淡）
+    _separatorLine = [[UIView alloc] initWithFrame:CGRectZero];
+    if (@available(iOS 13.0, *)) {
+        _separatorLine.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5];
+    } else {
+        _separatorLine.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.06];
+    }
+    _separatorLine.hidden = YES;
+    [self.contentView addSubview:_separatorLine];
 
     _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _titleLabel.font = [UIFont systemFontOfSize:16.0];
@@ -172,11 +183,25 @@
     #pragma clang diagnostic pop
 }
 
+- (void)setCardRoundsTop:(BOOL)roundsTop bottom:(BOOL)roundsBottom {
+    self.roundsTop = roundsTop;
+    self.roundsBottom = roundsBottom;
+    [self setNeedsLayout];
+}
+
+- (void)setShowsSeparator:(BOOL)shows {
+    self.separatorLine.hidden = !shows;
+    [self setNeedsLayout];
+}
+
 - (void)prepareForReuse {
     [super prepareForReuse];
     self.eventTarget = nil;
     self.eventAction = NULL;
     self.titleLabel.text = nil;
+    self.separatorLine.hidden = YES;
+    self.roundsTop = YES;
+    self.roundsBottom = YES;
 }
 
 - (void)layoutSubviews {
@@ -190,6 +215,25 @@
     CGRect card = CGRectMake(cardInset, 0.0, width - cardInset * 2.0, height);
     self.cardView.frame = card;
     self.cardView.layer.cornerRadius = BCCardCornerRadius;
+    if (@available(iOS 11.0, *)) {
+        if (self.roundsTop && self.roundsBottom) {
+            self.cardView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
+                                                kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+        } else if (self.roundsTop) {
+            self.cardView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        } else if (self.roundsBottom) {
+            self.cardView.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+        } else {
+            self.cardView.layer.maskedCorners = 0;
+        }
+    }
+
+    // 分隔线贯通整行
+    if (!self.separatorLine.hidden) {
+        CGFloat lineLeft = card.origin.x + BCCardInnerPadding;
+        CGFloat lineRight = CGRectGetMaxX(card) - BCCardSideMargin;
+        self.separatorLine.frame = CGRectMake(lineLeft, height - 0.5, lineRight - lineLeft, 0.5);
+    }
 
     CGFloat pad = BCCardInnerPadding;
     CGFloat innerLeft = card.origin.x + pad;

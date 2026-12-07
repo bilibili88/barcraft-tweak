@@ -33,4 +33,10 @@
 /// 当前滑块值（读取用）
 @property (nonatomic, assign, readonly) CGFloat currentValue;
 
+/// 卡片首尾圆角衔接：多行滑块连成一张卡片时，首行只圆上两角、末行只圆下两角
+- (void)setCardRoundsTop:(BOOL)roundsTop bottom:(BOOL)roundsBottom;
+
+/// 是否显示行间细分隔线
+- (void)setShowsSeparator:(BOOL)shows;
+
 @end
