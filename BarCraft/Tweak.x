@@ -16,6 +16,8 @@
 #import <time.h>
 #import <unistd.h>
 
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+
 static NSString *const BCSuite = @"com.research.barcraft.prefs";
 
 #pragma mark - 日志
@@ -157,6 +159,11 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code) {
     }
     return result;
 }
+
+#pragma mark - 前向声明
+
+static void BCRegisterStatusBar(id sb);
+static void BCRegisterPrefsObserver(void);
 
 #pragma mark - Hook: 状态栏
 
