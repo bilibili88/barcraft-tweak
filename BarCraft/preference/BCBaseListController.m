@@ -596,22 +596,13 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     return nil;
 }
 
-/// 说明文字的左缩进，跟卡片内部标题文字的起点一致。
+/// 说明文字的左缩进，对齐 NiceBarX：落在上方图标的左边缘正下方。
 ///
-/// 卡片左边缘 16pt + 内边距 14pt = 30pt（无图标时的文字起点）；
-/// 根页面分类卡片有图标，再 + 图标 30pt + 间距 10pt = 70pt。
-/// 这样灰色说明文字正好落在上方标题的正下方，不会「错位」。
+/// 卡片左边缘 BCCardSideMargin + 图标距卡片左边缘 BCCardInnerPadding
+/// = 图标左边缘的屏幕位置。说明文字从这里开始，跟 NiceBarX 一致
+/// （500px 对比图上两者都在 x≈48）。
 - (CGFloat)footerLeftInsetForSection:(NSInteger)section {
-    BCPaneSection *target = [self sectionAtIndex:section];
-    BCPaneRow *firstRow = target.rows.firstObject;
-
-    // 子页面不显示图标（见 cellForRowAtIndexPath），缩进也跟着关掉
-    BOOL hasIcon = self.rootPane && firstRow != nil &&
-                   (firstRow.iconName.length > 0 || firstRow.emoji.length > 0);
-
-    CGFloat inset = 16.0 + BCCardInnerPadding;
-    if (hasIcon) inset += BCCardIconSize + BCCardIconTextGap;
-    return inset;
+    return BCCardSideMargin + BCCardInnerPadding;
 }
 
 /// footer 说明文字自己画，左边缘对齐卡片标题文字的起点。
@@ -919,6 +910,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.0.7  排版对齐 NiceBarX：卡片更贴边更宽、图标缩小、\n"
+                                   "        说明文字对齐图标左边缘\n"
                                    "1.0.6  说明文字缩进对齐卡片标题；子页面去掉图标；\n"
                                    "        修复暗黑模式按下标题栏闪白\n"
                                    "1.0.5  UI 重做：卡片改为自绘（白底 + 圆角 + 描边 + 投影），\n"

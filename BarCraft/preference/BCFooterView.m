@@ -6,11 +6,12 @@
 // ============================================================
 
 #import "BCFooterView.h"
+#import "BCPreferencesKit.h"
 
 /// 说明文字上下留白
-static CGFloat const BCFooterVerticalInset = 6.0;
+static CGFloat const BCFooterVerticalInset = 5.0;
 /// 右侧留白（对称于卡片右边距）
-static CGFloat const BCFooterRightInset = 16.0;
+static CGFloat const BCFooterRightInset = BCCardSideMargin;
 
 @implementation BCFooterView {
     UILabel *_label;

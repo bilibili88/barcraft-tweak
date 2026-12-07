@@ -95,7 +95,7 @@
     [self.contentView addSubview:_emojiLabel];
 
     _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _titleLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular];
+    _titleLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightRegular];
     _titleLabel.textColor = [UIColor labelColor];
     _titleLabel.numberOfLines = 1;
     // 长标题（例如「系统图标,运营商,蜂窝,WIFI显示设置」）自动缩小，避免被截断
@@ -104,7 +104,7 @@
     [self.contentView addSubview:_titleLabel];
 
     _subtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _subtitleLabel.font = [UIFont systemFontOfSize:13.0];
+    _subtitleLabel.font = [UIFont systemFontOfSize:12.0];
     _subtitleLabel.textColor = [UIColor secondaryLabelColor];
     _subtitleLabel.numberOfLines = 2;
     [self.contentView addSubview:_subtitleLabel];
@@ -303,13 +303,13 @@
     CGFloat width = CGRectGetWidth(bounds);
     CGFloat height = CGRectGetHeight(bounds);
 
-    // 卡片本体：左右各留 16pt
-    CGFloat cardInset = 16.0;
+    // 卡片本体：左右边距对齐 NiceBarX（更贴边、卡片更宽）
+    CGFloat cardInset = BCCardSideMargin;
     CGRect cardFrame = CGRectMake(cardInset, 0.0, width - cardInset * 2.0, height);
     self.cardView.frame = cardFrame;
 
     // 圆角：只有上下两角或两角都圆，中间行保持直角让卡片连成一片
-    CGFloat radius = 12.0;
+    CGFloat radius = BCCardCornerRadius;
     self.cardView.layer.cornerRadius = radius;
     if (@available(iOS 11.0, *)) {
         if (self.roundsTop && self.roundsBottom) {
@@ -350,7 +350,7 @@
                                           BCCardIconSize, BCCardIconSize);
     }
     if (hasEmoji) {
-        CGFloat emojiSize = 28.0;
+        CGFloat emojiSize = BCCardIconSize + 2.0;
         self.emojiLabel.frame = CGRectMake(textLeft - 1.0,
                                            (height - emojiSize) / 2.0,
                                            emojiSize, emojiSize);
@@ -365,7 +365,7 @@
     CGFloat rightUsed = 0.0;
     if (!self.chevronView.hidden) {
         rightUsed = 8.0;
-        self.chevronView.frame = CGRectMake(CGRectGetMaxX(cardFrame) - BCCardInnerPadding - rightUsed,
+        self.chevronView.frame = CGRectMake(CGRectGetMaxX(cardFrame) - BCCardRightPadding - rightUsed,
                                             (height - 15.0) / 2.0,
                                             rightUsed, 15.0);
     }
@@ -379,29 +379,30 @@
         if (accessoryWidth <= 0.0) accessoryWidth = 120.0;
         if (accessoryHeight <= 0.0) accessoryHeight = 30.0;
         if (accessoryWidth > 160.0) accessoryWidth = 160.0;
-        self.accessoryContainer.frame = CGRectMake(CGRectGetMaxX(cardFrame) - accessoryWidth - BCCardInnerPadding,
+        self.accessoryContainer.frame = CGRectMake(CGRectGetMaxX(cardFrame) - accessoryWidth - BCCardRightPadding,
                                                    (height - accessoryHeight) / 2.0,
                                                    accessoryWidth, accessoryHeight);
         rightUsed = accessoryWidth + 8.0;
     }
 
-    CGFloat textWidth = CGRectGetMaxX(cardFrame) - BCCardInnerPadding - textLeft - rightUsed;
+    CGFloat textWidth = CGRectGetMaxX(cardFrame) - BCCardRightPadding - textLeft - rightUsed;
     if (textWidth < 40.0) textWidth = 40.0;
 
     if (self.subtitleLabel.hidden) {
         self.titleLabel.frame = CGRectMake(textLeft, 0.0, textWidth, height);
         self.subtitleLabel.frame = CGRectZero;
     } else {
-        self.titleLabel.frame = CGRectMake(textLeft, height / 2.0 - 25.0, textWidth, 22.0);
-        self.subtitleLabel.frame = CGRectMake(textLeft, height / 2.0 - 1.0, textWidth, 18.0);
+        // 标题 / 副标题两行整体在卡片内垂直居中
+        self.titleLabel.frame = CGRectMake(textLeft, height / 2.0 - 21.0, textWidth, 20.0);
+        self.subtitleLabel.frame = CGRectMake(textLeft, height / 2.0 + 1.0, textWidth, 17.0);
     }
 
     // 卡片内的细分隔线：从文字起点一直到箭头左侧，
     // 这样视觉上分隔的是「文字内容区」，而不是整行。
     if (!self.separatorLine.hidden) {
         CGFloat lineLeft = textLeft;
-        CGFloat lineRight = CGRectGetMaxX(cardFrame) - BCCardInnerPadding - rightUsed;
-        if (lineRight - lineLeft < 40.0) lineRight = CGRectGetMaxX(cardFrame) - BCCardInnerPadding;
+        CGFloat lineRight = CGRectGetMaxX(cardFrame) - BCCardRightPadding - rightUsed;
+        if (lineRight - lineLeft < 40.0) lineRight = CGRectGetMaxX(cardFrame) - BCCardRightPadding;
         self.separatorLine.frame = CGRectMake(lineLeft, height - 0.5,
                                               lineRight - lineLeft, 0.5);
     }

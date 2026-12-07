@@ -19,14 +19,24 @@
 /// 面板版本号：构建时由 preference/Makefile 从 ../control 的 Version 字段注入，
 /// 保证面板里显示的版本号与 deb 包版本永远一致。
 #ifndef BC_VERSION_STRING
-#define BC_VERSION_STRING @"1.0.6"
+#define BC_VERSION_STRING @"1.0.7"
 #endif
 
-/// 卡片行左侧图标边长
-#define BCCardIconSize 30.0
+/// 卡片行左侧图标边长（对齐 NiceBarX 的 ~21pt）
+#define BCCardIconSize 22.0
 
-/// 卡片内边距（图标距卡片左边缘、文字距卡片左边缘）
-#define BCCardInnerPadding 14.0
+/// 图标距卡片左边缘（对齐 NiceBarX 的 ~19pt）
+#define BCCardInnerPadding 18.0
 
-/// 图标与文字之间的间距
-#define BCCardIconTextGap 10.0
+/// 图标与文字之间的间距（对齐 NiceBarX 的 ~17pt）
+#define BCCardIconTextGap 16.0
+
+/// 卡片左右边距。系统 grouped table 自带约 18pt 的 section inset，
+/// 这里再补 6pt，屏幕上的实际边距就接近 NiceBarX 的 ~19pt。
+#define BCCardSideMargin 6.0
+
+/// 卡片内右侧留白（箭头 / 附件距卡片右边缘）
+#define BCCardRightPadding 13.0
+
+/// 卡片圆角半径（对齐 NiceBarX）
+#define BCCardCornerRadius 8.0
