@@ -214,6 +214,17 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code) {
 static void BCRegisterStatusBar(id sb);
 static void BCRegisterPrefsObserver(void);
 
+/// hook 段会用到 BCTimeManager，所以完整的 @interface 必须放在 hook 之前，
+/// 否则 clang 报 unknown receiver。实现写在文件后半段。
+@interface BCTimeManager : NSObject
+@property (nonatomic, strong) NSTimer *timer;
++ (instancetype)shared;
+- (void)registerStatusBar:(id)statusBar;
+- (void)refreshAll;
+- (NSArray *)timeLabelsInStatusBar:(id)statusBar;
+- (BOOL)isTimeItem:(id)item;
+@end
+
 #pragma mark - Hook: 状态栏
 
 /// 对齐 NiceBarX(BarXSBoard.dylib) 的真实 hook 链：
@@ -255,15 +266,6 @@ static void BCRegisterPrefsObserver(void);
 %end
 
 #pragma mark - 状态栏管理与定时刷新
-
-@interface BCTimeManager : NSObject
-@property (nonatomic, strong) NSTimer *timer;
-+ (instancetype)shared;
-- (void)registerStatusBar:(id)statusBar;
-- (void)refreshAll;
-- (NSArray *)timeLabelsInStatusBar:(id)statusBar;
-- (BOOL)isTimeItem:(id)item;
-@end
 
 static BCTimeManager *BCTimeManagerShared = nil;
 
