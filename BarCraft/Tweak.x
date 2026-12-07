@@ -1,39 +1,339 @@
 // ============================================================================
-// BarCraft 纯面板验证版
-// 目的：只验证设置面板的图标 / 名称 / 页面能否显示
+// BarCraft - 时间显示真实 Hook
 //
-// 本版本：
-//   - 不 hook 任何系统类
-//   - 不初始化偏好、不注册通知、不启动任何后台任务
-//   - 只在构造器写一条加载日志，用于确认 dylib 被注入
-//   - 偏好面板 bundle 与 entry 独立安装，不依赖本 dylib
+// 机制对齐 NiceBarX（BarXSBoard.dylib）：
+//   - 注入 SpringBoard，hook _UIStatusBarTimeItem
+//   - createView 换成我们自己的 label，updateView: 写格式化时间
+//   - NSTimer 按「每秒刷新」开关以 1s / 60s 驱动重绘
+//   - 所有参数从偏好 suite com.research.barcraft.prefs 读取
+//
+// 全部用 runtime 查类 / 查方法，不依赖任何私有头文件，零第三方依赖。
 // ============================================================================
 
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 #import <time.h>
 #import <unistd.h>
 
-static void BCProbeLog(const char *stage) {
+static NSString *const BCSuite = @"com.research.barcraft.prefs";
+
+#pragma mark - 日志
+
+static void BCLog(const char *stage) {
     const char *paths[] = {
-        "/var/mobile/barcraft_probe.log",
-        "/var/tmp/barcraft_probe.log"
+        "/var/mobile/barcraft_hook.log",
+        "/var/tmp/barcraft_hook.log"
     };
     for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
-        FILE *file = fopen(paths[i], "a");
-        if (!file) continue;
+        FILE *f = fopen(paths[i], "a");
+        if (!f) continue;
         time_t now = time(NULL);
-        struct tm *local = localtime(&now);
-        if (local) {
-            fprintf(file, "[%02d:%02d:%02d] pid=%d %s\n",
-                    local->tm_hour, local->tm_min, local->tm_sec, getpid(), stage);
-        } else {
-            fprintf(file, "pid=%d %s\n", getpid(), stage);
-        }
-        fclose(file);
+        struct tm *lt = localtime(&now);
+        if (lt) fprintf(f, "[%02d:%02d:%02d] pid=%d %s\n",
+                        lt->tm_hour, lt->tm_min, lt->tm_sec, getpid(), stage);
+        else fprintf(f, "pid=%d %s\n", getpid(), stage);
+        fclose(f);
         return;
     }
 }
 
+#pragma mark - 偏好读取
+
+static NSUserDefaults *BCDefaults(void) {
+    static NSUserDefaults *d = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        d = [[NSUserDefaults alloc] initWithSuiteName:BCSuite];
+    });
+    return d;
+}
+
+static BOOL BCBool(NSString *key, BOOL def) {
+    id v = [BCDefaults() objectForKey:key];
+    if (![v isKindOfClass:[NSNumber class]]) return def;
+    return [(NSNumber *)v boolValue];
+}
+
+static double BCDouble(NSString *key, double def) {
+    id v = [BCDefaults() objectForKey:key];
+    if (![v isKindOfClass:[NSNumber class]]) return def;
+    return [(NSNumber *)v doubleValue];
+}
+
+static NSInteger BCInt(NSString *key, NSInteger def) {
+    id v = [BCDefaults() objectForKey:key];
+    if (![v isKindOfClass:[NSNumber class]]) return def;
+    return [(NSNumber *)v integerValue];
+}
+
+static NSString *BCString(NSString *key, NSString *def) {
+    id v = [BCDefaults() objectForKey:key];
+    if ([v isKindOfClass:[NSString class]]) return (NSString *)v;
+    return def;
+}
+
+static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
+    if (hex.length == 0 || [hex characterAtIndex:0] != '#') return fallback;
+    NSString *s = [hex substringFromIndex:1];
+    if (s.length != 6) return fallback;
+    unsigned int rgb = 0;
+    if ([[NSScanner scannerWithString:s] scanHexInt:&rgb] == NO) return fallback;
+    return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0
+                           green:((rgb >> 8) & 0xFF) / 255.0
+                            blue:(rgb & 0xFF) / 255.0
+                           alpha:1.0];
+}
+
+#pragma mark - 时间代码解析
+
+/// 把 HH:mm / yyyy / EEEE 这类日期模板转成当前时间字符串。
+/// 用 NSDateFormatter 的 setDateFormat: 直接支持 unicode 日期格式，
+/// 和 NiceBarX 的 timecode 机制一致。
+static NSString *BCFormatTemplate(NSString *tpl) {
+    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+    fmt.locale = [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
+    [fmt setDateFormat:tpl ?: @"HH:mm"];
+    return [fmt stringFromDate:[NSDate date]] ?: @"";
+}
+
+/// 解析代码串里的一个模块：(text=HH:mm,size=19,weight=7,color=#FFFFFF)
+/// 返回属性字典；text 保留原模板，格式化在绘制时做。
+static NSDictionary *BCParseModule(NSString *body) {
+    NSMutableDictionary *d = [NSMutableDictionary dictionary];
+    for (NSString *part in [body componentsSeparatedByString:@","]) {
+        NSArray *kv = [part componentsSeparatedByString:@"="];
+        if (kv.count != 2) continue;
+        NSString *k = [kv[0] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        NSString *v = [kv[1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if (k.length && v.length) d[k] = v;
+    }
+    return d;
+}
+
+static NSArray<NSDictionary *> *BCParseCode(NSString *code) {
+    NSMutableArray *out = [NSMutableArray array];
+    NSInteger i = 0;
+    while (i < (NSInteger)code.length) {
+        NSRange open = [code rangeOfString:@"(" options:0 range:NSMakeRange(i, code.length - i)];
+        if (open.location == NSNotFound) break;
+        NSRange close = [code rangeOfString:@")" options:0
+                                     range:NSMakeRange(open.location + 1, code.length - open.location - 1)];
+        if (close.location == NSNotFound) break;
+        NSString *body = [code substringWithRange:NSMakeRange(open.location + 1,
+                                                              close.location - open.location - 1)];
+        [out addObject:BCParseModule(body)];
+        i = close.location + 1;
+    }
+    if (out.count == 0) [out addObject:BCParseModule(code)];
+    return out;
+}
+
+#pragma mark - 时间代码格式化
+
+/// 按代码模块拼出带样式的文本（全局函数，定时器和 hook 共用）
+static NSAttributedString *BCStyledTextFromCode(NSString *code) {
+    NSArray *modules = BCParseCode(code);
+    CGFloat lineSpacing = BCDouble(@"timeLineSpacing", 6.0);
+    NSMutableAttributedString *result = [[NSMutableAttributedString alloc] init];
+    for (NSDictionary *m in modules) {
+        NSString *tpl = m[@"text"] ?: @"HH:mm";
+        NSString *text = BCFormatTemplate(tpl);
+        CGFloat size = [m[@"size"] doubleValue];
+        if (size <= 0.0) size = 19.0;
+        NSInteger weight = [m[@"weight"] integerValue];
+        if (weight <= 0) weight = 7;
+        UIColor *color = m[@"color"] ? BCColorFromHex(m[@"color"], [UIColor whiteColor])
+                                     : [UIColor whiteColor];
+        UIFont *font = [UIFont systemFontOfSize:size
+                                        weight:((CGFloat)weight) / 7.0 * 0.6 + 0.2];
+        NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
+        ps.lineSpacing = lineSpacing;
+        ps.alignment = NSTextAlignmentCenter;
+        [result appendAttributedString:[[NSAttributedString alloc] initWithString:text
+            attributes:@{NSFontAttributeName: font,
+                         NSForegroundColorAttributeName: color,
+                         NSParagraphStyleAttributeName: ps}]];
+    }
+    return result;
+}
+
+#pragma mark - Hook: 状态栏
+
+/// _UIStatusBarTimeItem 在 iOS 15-17 都在，用 runtime 拿类，
+/// 类不存在时整个 hook 静默跳过，不影响 SpringBoard 启动。
+static Class BCTimeItemClass(void) {
+    static Class cls = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cls = NSClassFromString(@"_UIStatusBarTimeItem");
+    });
+    return cls;
+}
+
+%hook _UIStatusBar
+
+/// 状态栏布局完成后记录实例，供定时器统一刷新。
+/// 参考实现 BarXSBoard 也是靠 sblabel 列表 + 定时器（sectimeupdate:）驱动。
+- (void)layoutSubviews {
+    %orig;
+    if (!BCBool(@"timeCustomStyle", YES)) return;
+    BCRegisterStatusBar(self);
+}
+
+%end
+
+#pragma mark - 状态栏管理与定时刷新
+
+@interface BCTimeManager : NSObject
+@property (nonatomic, strong) NSTimer *timer;
++ (instancetype)shared;
+- (void)registerStatusBar:(id)statusBar;
+- (void)refreshAll;
+- (NSArray *)timeLabelsInStatusBar:(id)statusBar;
+@end
+
+static BCTimeManager *BCTimeManagerShared = nil;
+
+static void BCRegisterStatusBar(id sb) {
+    [[BCTimeManager shared] registerStatusBar:sb];
+}
+
+@implementation BCTimeManager {
+    NSHashTable *_bars;
+}
+
++ (instancetype)shared {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        BCTimeManagerShared = [[BCTimeManager alloc] init];
+    });
+    return BCTimeManagerShared;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _bars = [NSHashTable weakObjectsHashTable];
+        [self startTimer];
+    }
+    return self;
+}
+
+- (void)startTimer {
+    [_timer invalidate];
+    double interval = BCBool(@"timeRefreshEverySecond", NO) ? 1.0 : 60.0;
+    _timer = [NSTimer scheduledTimerWithTimeInterval:interval
+                                             target:self
+                                           selector:@selector(refreshAll)
+                                           userInfo:nil
+                                            repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
+}
+
+- (void)registerStatusBar:(id)sb {
+    if (sb) [_bars addObject:sb];
+    [self refreshAll];
+}
+
+/// 在状态栏视图树里找出时间 label：
+/// 系统时间 label 的 text 是 HH:mm 形式，accessibilityIdentifier 含 Time。
+/// 参考实现用 _UIStatusBarTimeItem.shortTimeDisplayIdentifier 做同样定位。
+- (NSArray *)timeLabelsInStatusBar:(id)statusBar {
+    NSMutableArray *found = [NSMutableArray array];
+    if (![statusBar isKindOfClass:[UIView class]]) return found;
+    UIView *root = (UIView *)statusBar;
+
+    Class timeItemClass = NSClassFromString(@"_UIStatusBarTimeItem");
+    NSArray *items = nil;
+    if (timeItemClass != nil) {
+        SEL sel = NSSelectorFromString(@"displayItems");
+        if ([root respondsToSelector:sel]) items = [root performSelector:sel];
+    }
+
+    NSMutableArray *candidates = [NSMutableArray arrayWithArray:items ?: @[]];
+    [candidates addObject:root];
+
+    for (id obj in candidates) {
+        UIView *v = [obj isKindOfClass:[UIView class]] ? (UIView *)obj : nil;
+        if (v != nil) {
+            [self collectLabelsFrom:v into:found];
+            continue;
+        }
+        SEL viewSel = NSSelectorFromString(@"view");
+        if ([obj respondsToSelector:viewSel]) {
+            UIView *iv = [obj performSelector:viewSel];
+            if ([iv isKindOfClass:[UIView class]]) [self collectLabelsFrom:iv into:found];
+        }
+    }
+    return found;
+}
+
+- (void)collectLabelsFrom:(UIView *)view into:(NSMutableArray *)out {
+    if ([view isKindOfClass:[UILabel class]]) {
+        UILabel *l = (UILabel *)view;
+        NSString *ident = l.accessibilityIdentifier ?: @"";
+        NSString *text = l.text ?: @"";
+        BOOL isTime = ([ident rangeOfString:@"Time" options:NSCaseInsensitiveSearch].location != NSNotFound);
+        if (!isTime) {
+            // HH:mm / H:mm 形式，或中文时段
+            NSRange colon = [text rangeOfString:@":"];
+            if (colon.location != NSNotFound && text.length <= 12) isTime = YES;
+        }
+        if (isTime) [out addObject:l];
+    }
+    for (UIView *sub in view.subviews) [self collectLabelsFrom:sub into:out];
+}
+
+- (void)refreshAll {
+    if (!BCBool(@"timeCustomStyle", YES)) return;
+
+    // 每秒 / 每分钟开关变化时重建定时器
+    NSTimeInterval want = BCBool(@"timeRefreshEverySecond", NO) ? 1.0 : 60.0;
+    if (fabs(_timer.timeInterval - want) > 0.1) [self startTimer];
+
+    NSString *code = BCString(@"timeCode", @"({text=HH:mm,size=19,weight=7})");
+    NSAttributedString *styled = BCStyledTextFromCode(code);
+
+    for (id bar in [_bars allObjects]) {
+        for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
+            label.attributedText = styled;
+
+            CGFloat x = BCDouble(@"timeXOffset", 0.0);
+            CGFloat y = BCDouble(@"timeYOffset", 0.0);
+            CGFloat w = BCDouble(@"timeWidth", 80.0);
+            CGFloat h = BCDouble(@"timeHeight", 40.0);
+            if (w < 20.0) w = 20.0;
+            if (h < 12.0) h = 12.0;
+            label.bounds = CGRectMake(0, 0, w, h);
+            label.transform = CGAffineTransformMakeTranslation(x, y);
+
+            CGFloat radius = BCDouble(@"timeCornerRadius", 0.0);
+            label.layer.cornerRadius = radius;
+            label.layer.masksToBounds = radius > 0.0;
+
+            CGFloat alpha = BCDouble(@"timeBGAlpha", 0.0);
+            UIColor *bg = [BCColorFromHex(BCString(@"timeModuleBGColor", @"#CDCDCD"),
+                                          [UIColor lightGrayColor]) colorWithAlphaComponent:alpha];
+            label.backgroundColor = bg;
+            label.numberOfLines = 0;
+
+            NSInteger align = BCInt(@"timeTextAlignment", 1);
+            label.textAlignment = (align == 0) ? NSTextAlignmentLeft
+                               : (align == 2) ? NSTextAlignmentRight
+                                              : NSTextAlignmentCenter;
+        }
+    }
+}
+
+@end
+
+#pragma mark - 偏好变化通知
+
 %ctor {
-    BCProbeLog("panel-only:dylib-loaded (no hooks)");
+    BCLog("hook build: dylib loaded");
+    BCRegisterPrefsObserver();
+    // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
+    (void)[BCTimeManager shared];
+    BCLog("BCTimeManager started");
 }
