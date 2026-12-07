@@ -216,16 +216,40 @@ static void BCRegisterPrefsObserver(void);
 
 #pragma mark - Hook: 状态栏
 
-/// _UIStatusBarTimeItem 在 iOS 15-17 都在，用 runtime 拿类，
-/// 类不存在时整个 hook 静默跳过，不影响 SpringBoard 启动。
+/// 对齐 NiceBarX(BarXSBoard.dylib) 的真实 hook 链：
+///   - updatedDisplayItemsWithData:  系统每次刷新状态栏数据的入口
+///   - applyUpdate:toDisplayItem:    把更新应用到单个 display item
+///   - canEnableDisplayItem:fromData: 控制 item 启用（系统图标开关）
+///   - layoutSubviews                视图布局完成后兜底注册
+/// 时间项用 shortTimeDisplayIdentifier / itemWithIdentifier: 精确定位，
+/// 而不是遍历 view tree 找冒号文本（那会命中锁屏大时间等其它 label，导致不生效）。
 %hook _UIStatusBar
 
-/// 状态栏布局完成后记录实例，供定时器统一刷新。
-/// 参考实现 BarXSBoard 也是靠 sblabel 列表 + 定时器（sectimeupdate:）驱动。
 - (void)layoutSubviews {
     %orig;
     if (!BCBool(@"timeCustomStyle", YES)) return;
     BCRegisterStatusBar(self);
+    // 布局后立刻刷新一次：系统会在布局时重建时间 label，晚于数据更新回调。
+    [[BCTimeManager shared] refreshAll];
+}
+
+/// 系统每次推送新的状态栏数据时调用。这里在 %orig 之后覆盖时间 item，
+/// 保证我们的文本不会被系统的更新冲掉。
+- (void)updatedDisplayItemsWithData:(id)data {
+    %orig;
+    if (!BCBool(@"timeCustomStyle", YES)) return;
+    BCRegisterStatusBar(self);
+    [[BCTimeManager shared] refreshAll];
+}
+
+/// 单个 item 更新时，如果是时间项就跳过系统的原生写入（返回不调用 %orig），
+/// 由我们的定时器和 refreshAll 全权接管时间显示。
+- (void)applyUpdate:(id)update toDisplayItem:(id)item {
+    if (BCBool(@"timeCustomStyle", YES) && [[BCTimeManager shared] isTimeItem:item]) {
+        // 不调用 %orig：阻止系统把时间写回原生文本。
+        return;
+    }
+    %orig;
 }
 
 %end
@@ -238,6 +262,7 @@ static void BCRegisterPrefsObserver(void);
 - (void)registerStatusBar:(id)statusBar;
 - (void)refreshAll;
 - (NSArray *)timeLabelsInStatusBar:(id)statusBar;
+- (BOOL)isTimeItem:(id)item;
 @end
 
 static BCTimeManager *BCTimeManagerShared = nil;
@@ -283,6 +308,30 @@ static void BCRegisterStatusBar(id sb) {
     [self refreshAll];
 }
 
+/// 判断一个 display item 是不是时间项。对齐 NiceBarX 的
+/// shortTimeDisplayIdentifier / _UIStatusBarTimeItem 判定。
+- (BOOL)isTimeItem:(id)item {
+    if (item == nil) return NO;
+    NSString *cls = NSStringFromClass([item class]);
+    if ([cls rangeOfString:@"TimeItem" options:NSCaseInsensitiveSearch].location != NSNotFound)
+        return YES;
+    SEL identSel = NSSelectorFromString(@"displayIdentifier");
+    if ([item respondsToSelector:identSel]) {
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        id ident = [item performSelector:identSel];
+        #pragma clang diagnostic pop
+        NSString *s = [ident isKindOfClass:[NSString class]] ? (NSString *)ident : @"";
+        if ([s rangeOfString:@"Time" options:NSCaseInsensitiveSearch].location != NSNotFound)
+            return YES;
+        // shortTimeDisplayIdentifier 是 NiceBarX 用的时间项标识
+        Class st = NSClassFromString(@"_UIStatusBarTimeItem");
+        if (st != nil && [item respondsToSelector:NSSelectorFromString(@"shortTimeDisplayIdentifier")])
+            return YES;
+    }
+    return NO;
+}
+
 /// 在状态栏视图树里找出时间 label：
 /// 系统时间 label 的 text 是 HH:mm 形式，accessibilityIdentifier 含 Time。
 /// 参考实现用 _UIStatusBarTimeItem.shortTimeDisplayIdentifier 做同样定位。
@@ -299,6 +348,27 @@ static void BCRegisterStatusBar(id sb) {
     }
 
     NSMutableArray *candidates = [NSMutableArray arrayWithArray:items ?: @[]];
+
+    // 对齐 NiceBarX：用 shortTimeDisplayIdentifier / itemWithIdentifier: 精确取时间项。
+    // 这里优先把时间 item 的 view 放进候选，避免整棵 view tree 里误命中锁屏大字。
+    Class timeItem = NSClassFromString(@"_UIStatusBarTimeItem");
+    if (timeItem != nil) {
+        SEL shortSel = NSSelectorFromString(@"shortTimeDisplayIdentifier");
+        if ([timeItem respondsToSelector:shortSel]) {
+            #pragma clang diagnostic push
+            #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+            id shortIdent = [timeItem performSelector:shortSel];
+            #pragma clang diagnostic pop
+            SEL itemSel = NSSelectorFromString(@"itemWithIdentifier:");
+            if (shortIdent != nil && [root respondsToSelector:itemSel]) {
+                #pragma clang diagnostic push
+                #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+                id exact = [root performSelector:itemSel withObject:shortIdent];
+                #pragma clang diagnostic pop
+                if (exact != nil) [candidates insertObject:exact atIndex:0];
+            }
+        }
+    }
     [candidates addObject:root];
 
     for (id obj in candidates) {
@@ -327,7 +397,7 @@ static void BCRegisterStatusBar(id sb) {
             NSRange colon = [text rangeOfString:@":"];
             if (colon.location != NSNotFound && text.length <= 12) isTime = YES;
         }
-        if (isTime) [out addObject:l];
+        if (isTime && ![out containsObject:l]) [out addObject:l];
     }
     for (UIView *sub in view.subviews) [self collectLabelsFrom:sub into:out];
 }

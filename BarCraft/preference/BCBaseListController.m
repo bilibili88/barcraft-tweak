@@ -30,11 +30,13 @@ static void BCPostPrefsChanged(void) {
         NULL, NULL, YES);
 }
 
-@interface BCBaseListController () <UITextFieldDelegate>
+@interface BCBaseListController () <UITextFieldDelegate, UIDocumentPickerDelegate>
 
 @property (nonatomic, copy) NSArray<BCPaneSection *> *paneSections;
 @property (nonatomic, strong) UITableView *paneTable;
 @property (nonatomic, strong) NSBundle *paneBundle;
+/// 导入配置时持有文件选择器，避免被释放后 delegate 回调丢失
+@property (nonatomic, strong) UIDocumentPickerViewController *importPicker;
 @property (nonatomic, assign) BOOL rootPane;
 
 @end
@@ -996,10 +998,39 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     [self showMessageWithTitle:@"通用图标" message:@"可在 text 里直接写 SF Symbols 名称，例如 moon.fill、sun.fill。"];
 }
 
-/// 导航栏「存档」：把本页所有值写入偏好并通知 Hook。
-/// 语义按用户描述 = 保存当前页面的设置；写完 post Darwin 通知，
-/// 这样存档即生效，不用重启 SpringBoard。
+/// 导航栏「存档」：按用户要求弹出选项菜单，含「导出配置」与「导入配置」两项。
 - (void)archivePage {
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:@"存档"
+                                            message:@"选择导出当前配置或导入已有配置"
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak __typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"导出配置"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [weakSelf exportArchive];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"导入配置"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [weakSelf importArchive];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+
+    UIPopoverPresentationController *popover = sheet.popoverPresentationController;
+    if (popover != nil) {
+        popover.sourceView = self.view;
+        popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+                                        CGRectGetMaxY(self.view.bounds) - 40.0, 1.0, 1.0);
+        popover.permittedArrowDirections = 0;
+    }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+/// 实际落盘：把本页所有值写入偏好并通知 Hook（供「生效」调用）。
+- (void)saveCurrentPage {
     NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
     for (BCPaneSection *section in self.paneSections) {
         for (BCPaneRow *row in section.rows) {
@@ -1008,21 +1039,20 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
             id value = [self storedValueForRow:row];
             if (value != nil) {
                 [defaults setObject:value forKey:row.key];
-                // 兜底：时间页的键再同步进固定 suite，保证 Hook 侧一定读得到，
-                // 即使 row.defaults 因 plist 写法差异没带上 suite。
+                // 兜底：时间页的键再同步进固定 suite，保证 Hook 侧一定读得到
                 if ([row.key hasPrefix:@"time"]) [suite setObject:value forKey:row.key];
             }
         }
     }
     [suite synchronize];
     BCPostPrefsChanged();
-    [self showMessageWithTitle:@"存档" message:@"已保存本页所有设置，状态栏已刷新。"];
 }
 
 /// 导航栏「生效」：把改好的设置落盘并立即让 Hook 应用。
 /// 不再 respring —— Hook 监听 Darwin 通知即时重绘，重启只会拖慢并可能进安全模式。
 - (void)applySettings {
-    [self archivePage];
+    [self saveCurrentPage];
+    [self showMessageWithTitle:@"生效" message:@"设置已保存并即时生效。"];
 }
 
 /// 导航栏「导出」：把全部 BarCraft 偏好导出成 plist 文件并调起系统分享。
@@ -1067,6 +1097,67 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         popover.permittedArrowDirections = 0;
     }
     [self presentViewController:activity animated:YES completion:nil];
+}
+
+/// 「导入配置」：调起系统文件选择器，选之前导出的 plist，读回偏好并刷新 Hook。
+- (void)importArchive {
+    if (@available(iOS 14.0, *)) {
+        UIDocumentPickerViewController *picker =
+            [[UIDocumentPickerViewController alloc]
+                initWithDocumentTypes:@[@"com.apple.property-list"]
+                               inMode:UIDocumentPickerModeImport];
+        picker.delegate = self;
+        picker.allowsMultipleSelection = NO;
+        self.importPicker = picker;
+        [self presentViewController:picker animated:YES completion:nil];
+    } else {
+        [self showMessageWithTitle:@"导入配置"
+                           message:@"需要 iOS 14 或更高版本。"];
+    }
+}
+
+#pragma mark - UIDocumentPickerDelegate
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller
+ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    self.importPicker = nil;
+    if (urls.count == 0) return;
+    NSURL *url = urls[0];
+    BOOL accessing = [url startAccessingSecurityScopedResource];
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    NSError *error = nil;
+    NSDictionary *dict = nil;
+    if (data != nil) {
+        dict = [NSPropertyListSerialization propertyListWithData:data
+                                                         options:NSPropertyListImmutable
+                                                          format:NULL
+                                                           error:&error];
+    }
+    if (accessing) [url stopAccessingSecurityScopedResource];
+
+    if (![dict isKindOfClass:[NSDictionary class]]) {
+        [self showMessageWithTitle:@"导入失败"
+                           message:error.localizedDescription ?: @"文件不是有效的配置。"];
+        return;
+    }
+
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
+    for (NSString *key in dict) {
+        if ([key hasPrefix:@"time"] || [key hasPrefix:@"bc"] ||
+            [key rangeOfString:@"barcraft" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            [suite setObject:dict[key] forKey:key];
+        }
+    }
+    [suite synchronize];
+    BCPostPrefsChanged();
+    [self.paneTable reloadData];
+    [self showMessageWithTitle:@"导入配置"
+                       message:[NSString stringWithFormat:@"已导入 %lu 项设置，状态栏已刷新。",
+                                (unsigned long)dict.count]];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    self.importPicker = nil;
 }
 
 - (void)resetPage {
@@ -1133,6 +1224,10 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.2.6  按 NiceBarX 反编译对齐 hook 链：\n"
+                                   "       updatedDisplayItemsWithData / applyUpdate:toDisplayItem，\n"
+                                   "       用 shortTimeDisplayIdentifier 精确定位时间项；\n"
+                                   "       存档改为弹出「导出配置 / 导入配置」两个选项\n"
                                    "1.2.5  修复安装后电池图标消失（不再误隐藏系统图标）；\n"
                                    "       时间默认字号改 14pt、不再强制撑大 label；\n"
                                    "       「生效/存档」写入即通知 Hook 即时刷新，无需 respring；\n"
