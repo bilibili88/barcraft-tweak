@@ -699,14 +699,14 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
                         action:@selector(sliderCellChanged:)
                            tag:[self tagForIndexPath:indexPath]];
 
-        // 7 个滑块行连成一张卡片：首尾圆角衔接，行间细分隔线由 plist 的
-        // separator 字段决定（参考图里只有后半段有分隔线）。
+        // 7 个滑块行连成一张卡片：首尾圆角衔接。
+        // 全局统一：每个非末行之间都画一条淡灰细线（和图二参考线一致），
+        // 不再按 plist 的 separator 字段挑着画，避免有的行有线有的行没线。
         BCPaneSection *sliderSection = [self sectionAtIndex:indexPath.section];
         BOOL first = (indexPath.row == 0);
         BOOL last = (sliderSection == nil) || (indexPath.row >= (NSInteger)sliderSection.rows.count - 1);
         [sliderCell setCardRoundsTop:first bottom:last];
-        BOOL showsSep = [row.extras[@"separator"] boolValue];
-        [sliderCell setShowsSeparator:showsSep && !last];
+        [sliderCell setShowsSeparator:!last];
         return sliderCell;
     }
 
@@ -1062,6 +1062,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.1.2  全局分隔线统一：所有滑块行都显示淡灰细线\n"
                                    "1.1.1  分隔线统一为参考图细淡发丝线：1 物理像素、\n"
                                    "       左右对称贯通，关闭系统原生分隔线避免双线灰段\n"
                                    "1.1.0  分隔线贯通整行并调淡；滑块行连成一张卡片\n"
