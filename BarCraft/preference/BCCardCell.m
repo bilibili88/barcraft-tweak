@@ -69,17 +69,13 @@
     if (@available(iOS 13.0, *)) {
         _cardView.layer.cornerCurve = kCACornerCurveContinuous;
     }
-    _cardView.layer.borderWidth = 0.5;
-    // 边框 / 分隔线用系统动态色：浅色模式浅灰、暗黑模式深灰。
-    // 写死 colorWithWhite:0 在暗黑模式下几乎看不见，切换主题也不跟着变。
-    if (@available(iOS 13.0, *)) {
-        _cardView.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5].CGColor;
-    } else {
-        _cardView.layer.borderColor = [UIColor colorWithWhite:0.0 alpha:0.06].CGColor;
-    }
+    // NiceBarX / iOS 设置 App 的卡片没有描边，纯白底 + 很淡的柔和阴影。
+    // 之前 0.5pt 的深色描边在浅色背景下会显出一条「黑边」，和参考图不符，
+    // 这里直接去掉 borderWidth，只保留柔和投影来把卡片和灰底分开。
+    _cardView.layer.borderWidth = 0.0;
     _cardView.layer.shadowColor = [UIColor blackColor].CGColor;
-    _cardView.layer.shadowOpacity = 0.05;
-    _cardView.layer.shadowRadius = 4.0;
+    _cardView.layer.shadowOpacity = 0.08;
+    _cardView.layer.shadowRadius = 5.0;
     _cardView.layer.shadowOffset = CGSizeMake(0.0, 1.0);
     [self.contentView addSubview:_cardView];
 
@@ -193,7 +189,6 @@
     [super traitCollectionDidChange:previousTraitCollection];
     if (@available(iOS 13.0, *)) {
         if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
-            self.cardView.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5].CGColor;
             self.separatorLine.backgroundColor = [UIColor separatorColor];
             self.cardView.backgroundColor = [self bc_cardColor];
         }

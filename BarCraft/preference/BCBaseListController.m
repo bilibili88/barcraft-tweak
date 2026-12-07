@@ -910,6 +910,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.0.8  去掉卡片黑色描边改柔和阴影；图标放大并重做\n"
+                                   "        为 iOS SF Symbols 风格（纯色符号/圆形徽标）\n"
                                    "1.0.7  排版对齐 NiceBarX：卡片更贴边更宽、图标缩小、\n"
                                    "        说明文字对齐图标左边缘\n"
                                    "1.0.6  说明文字缩进对齐卡片标题；子页面去掉图标；\n"
