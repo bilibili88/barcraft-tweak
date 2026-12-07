@@ -18,6 +18,10 @@ typedef NS_ENUM(NSInteger, BCPaneRowStyle) {
     BCPaneRowStyleInfoLeft,
     /// 纯文字按钮行（居中、蓝色）
     BCPaneRowStyleButton,
+    /// 数值滑块行（标题 + 滑块 + 数值 + ±按钮）
+    BCPaneRowStyleSlider,
+    /// 代码编辑 + 工具按钮行
+    BCPaneRowStyleCode,
 };
 
 @interface BCPaneRow : NSObject

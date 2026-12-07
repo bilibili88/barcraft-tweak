@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 BUNDLE_NAME = BarCraftPreference
 # 偏好 bundle 必须安装在 PreferenceBundles；entry plist 单独放在 Preferences 目录
 BarCraftPreference_INSTALL_PATH = /Library/PreferenceBundles
-BarCraftPreference_FILES = BCPaneModel.m BCCardCell.m BCFooterView.m BCBaseListController.m BCRootListController.m BCSubListControllers.m
+BarCraftPreference_FILES = BCPaneModel.m BCCardCell.m BCSliderCell.m BCCodeCell.m BCFooterView.m BCBaseListController.m BCRootListController.m BCSubListControllers.m
 # 零依赖：不链接 CepheiPrefs / Cephei
 BarCraftPreference_FRAMEWORKS = Foundation UIKit
 

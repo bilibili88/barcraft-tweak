@@ -17,14 +17,12 @@
 			<true/>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
-			<key>icon</key>
-			<string>bc_time.png</string>
 			<key>key</key>
 			<string>timeCustomStyle</string>
 			<key>label</key>
 			<string>自定时间样式</string>
 			<key>sub</key>
-			<string>支持显示星期,日期,农历等信息</string>
+			<string>支持显示星期,日期,农历,等信息</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -56,27 +54,17 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
+			<string>PSSwitchCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<false/>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeBellPosition</string>
+			<string>timeBellPositionX</string>
 			<key>label</key>
 			<string>铃铛图标位置</string>
-			<key>titles</key>
-			<array>
-				<string>不使用</string>
-				<string>左</string>
-				<string>右</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-			</array>
+			<key>sub</key>
+			<string>自定义第三方插件 Minotaur 的铃铛图标位置</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -90,7 +78,7 @@
 			<key>label</key>
 			<string>活动视图时间</string>
 			<key>sub</key>
-			<string>在导航/热点/通话时左上角显示自定义时间</string>
+			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -104,7 +92,7 @@
 			<key>label</key>
 			<string>水平自动适应</string>
 			<key>sub</key>
-			<string>模块水平位置和宽度由系统控制</string>
+			<string>开启后模块水平位置和模块宽度将由系统控制,可自适应灵动岛或在时间后面显示原生勿扰模式等图标</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -118,111 +106,183 @@
 			<key>label</key>
 			<string>显示系统图标</string>
 			<key>sub</key>
-			<string>在时间后面显示定位,勿扰模式等图标</string>
+			<string>在时间后面显示定位,勿扰模式,等图标</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>字体样式选择等宽字体后时间样式不会因为时间的改变而变形 如 11:11 和 22:22 所占宽度是相同的</string>
 			<key>label</key>
 			<string>设置模块的位置 / 宽度 / 高度 / 字体等信息</string>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeXOffset</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>距左</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>-200.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeYOffset</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>距上</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>-200.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>80</integer>
+			<real>80.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeWidth</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>宽度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>400.0</real>
+			<key>min</key>
+			<real>10.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>40</integer>
+			<real>40.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeHeight</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>高度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>10.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeCornerRadius</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>模块圆角半径</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>50.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeBGAlpha</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>模块背景透明度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>1.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>0.1</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>6</integer>
+			<real>6.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeLineSpacing</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>文字行间距</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>30.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -270,7 +330,9 @@
 			<key>key</key>
 			<string>timeCustomLocale</string>
 			<key>label</key>
-			<string>自定语言地区</string>
+			<string>自定语言显示</string>
+			<key>sub</key>
+			<string></string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -282,7 +344,9 @@
 			<key>key</key>
 			<string>timeCustomWeekday</string>
 			<key>label</key>
-			<string>自定星期显示</string>
+			<string>显示星期几</string>
+			<key>sub</key>
+			<string></string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -334,221 +398,21 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeEnglishText</string>
+			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>时间英文文言</string>
-			<key>sub</key>
-			<string>以英文风格显示时间文案</string>
+			<string>时间代码</string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeCalendarEnglish</string>
-			<key>label</key>
-			<string>日历英文文言</string>
-			<key>sub</key>
-			<string>公历 09/16 与农历 08/06 Sep.16 / 等于 + Spring Festival</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeFormatPreset</string>
-			<key>label</key>
-			<string>时间格式预设</string>
-			<key>titles</key>
+			<key>bcStyle</key>
+			<string>code</string>
+			<key>buttons</key>
 			<array>
-				<string>无预设</string>
-				<string>格式1</string>
-				<string>格式2</string>
-				<string>格式3</string>
-				<string>格式4</string>
-				<string>格式5</string>
-				<string>格式6</string>
-				<string>格式7</string>
-				<string>格式8</string>
-				<string>格式9</string>
-				<string>格式10</string>
-				<string>格式11</string>
-				<string>格式12</string>
-				<string>格式13</string>
-				<string>格式14</string>
-				<string>格式15</string>
-				<string>格式16</string>
+				<string>命令及属性</string>
+				<string>常用颜色</string>
+				<string>填充颜色</string>
+				<string>视频教程</string>
+				<string>通用图标</string>
 			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-				<integer>3</integer>
-				<integer>4</integer>
-				<integer>5</integer>
-				<integer>6</integer>
-				<integer>7</integer>
-				<integer>8</integer>
-				<integer>9</integer>
-				<integer>10</integer>
-				<integer>11</integer>
-				<integer>12</integer>
-				<integer>13</integer>
-				<integer>14</integer>
-				<integer>15</integer>
-				<integer>16</integer>
-			</array>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeCustomFormatSwitch</string>
-			<key>label</key>
-			<string>自定格式开关</string>
-			<key>sub</key>
-			<string>开启后使用下方时间代码</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeIndependentModule</string>
-			<key>label</key>
-			<string>时间独立模块</string>
-			<key>sub</key>
-			<string>增加随时间的位置而变化，将相当于时间的开并且显示在这个时间的右侧</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeFollowDynamicIsland</string>
-			<key>label</key>
-			<string>模块跟随灵动岛</string>
-			<key>sub</key>
-			<string>增加随时间的位置而变化，将相当于时间的开并且显示在这个时间的右侧</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string></string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timePrefixMark</string>
-			<key>label</key>
-			<string>前缀标识</string>
-			<key>sub</key>
-			<string>显示在时间前面，例如 [Time]</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string>12</string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeNetSpeedSymbol</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
-			<key>label</key>
-			<string>网速符号</string>
-			<key>sub</key>
-			<string>驳接在时间右边 11-13；建议不要低于 10</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeDesktopOnly</string>
-			<key>label</key>
-			<string>仅在桌面显示</string>
-			<key>sub</key>
-			<string>开启后只在主屏幕显示，进入 App 后自动隐藏</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeLandscapeMode</string>
-			<key>label</key>
-			<string>横屏显示模式</string>
-			<key>titles</key>
-			<array>
-				<string>不使用</string>
-				<string>随设备旋转</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-			</array>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeLandscapeAngle</string>
-			<key>label</key>
-			<string>旋转角度</string>
-			<key>titles</key>
-			<array>
-				<string>自动</string>
-				<string>0°</string>
-				<string>90°</string>
-				<string>180°</string>
-				<string>270°</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-				<integer>3</integer>
-				<integer>4</integer>
-			</array>
-		</dict>
-		<dict>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
@@ -570,9 +434,11 @@
 			<key>action</key>
 			<string>manageTimeStyles</string>
 			<key>cell</key>
-			<string>PSButtonCell</string>
+			<string>PSLinkCell</string>
 			<key>label</key>
 			<string>时间样式管理</string>
+			<key>sub</key>
+			<string>导入/导出/分享/在线获取更多样式</string>
 		</dict>
 		<dict>
 			<key>action</key>
@@ -598,14 +464,12 @@
 			<true/>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
-			<key>icon</key>
-			<string>bc_time.png</string>
 			<key>key</key>
 			<string>timeCustomStyle</string>
 			<key>label</key>
 			<string>自定时间样式</string>
 			<key>sub</key>
-			<string>支持显示星期,日期,农历等信息</string>
+			<string>支持显示星期,日期,农历,等信息</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -637,27 +501,17 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
+			<string>PSSwitchCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<false/>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeBellPosition</string>
+			<string>timeBellPositionX</string>
 			<key>label</key>
 			<string>铃铛图标位置</string>
-			<key>titles</key>
-			<array>
-				<string>不使用</string>
-				<string>左</string>
-				<string>右</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-			</array>
+			<key>sub</key>
+			<string>自定义第三方插件 Minotaur 的铃铛图标位置</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -671,7 +525,7 @@
 			<key>label</key>
 			<string>活动视图时间</string>
 			<key>sub</key>
-			<string>在导航/热点/通话时左上角显示自定义时间</string>
+			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -685,7 +539,7 @@
 			<key>label</key>
 			<string>水平自动适应</string>
 			<key>sub</key>
-			<string>模块水平位置和宽度由系统控制</string>
+			<string>开启后模块水平位置和模块宽度将由系统控制,可自适应灵动岛或在时间后面显示原生勿扰模式等图标</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -699,111 +553,183 @@
 			<key>label</key>
 			<string>显示系统图标</string>
 			<key>sub</key>
-			<string>在时间后面显示定位,勿扰模式等图标</string>
+			<string>在时间后面显示定位,勿扰模式,等图标</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>字体样式选择等宽字体后时间样式不会因为时间的改变而变形 如 11:11 和 22:22 所占宽度是相同的</string>
 			<key>label</key>
 			<string>设置模块的位置 / 宽度 / 高度 / 字体等信息</string>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeXOffset</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>距左</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>-200.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeYOffset</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>距上</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>-200.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>80</integer>
+			<real>80.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeWidth</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>宽度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>400.0</real>
+			<key>min</key>
+			<real>10.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>40</integer>
+			<real>40.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeHeight</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>高度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>10.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeCornerRadius</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>模块圆角半径</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>50.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeBGAlpha</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>模块背景透明度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>1.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>0.1</real>
 		</dict>
 		<dict>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<integer>6</integer>
+			<real>6.0</real>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>timeLineSpacing</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
 			<key>label</key>
 			<string>文字行间距</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>30.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>1.0</real>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -851,7 +777,9 @@
 			<key>key</key>
 			<string>timeCustomLocale</string>
 			<key>label</key>
-			<string>自定语言地区</string>
+			<string>自定语言显示</string>
+			<key>sub</key>
+			<string></string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -863,7 +791,9 @@
 			<key>key</key>
 			<string>timeCustomWeekday</string>
 			<key>label</key>
-			<string>自定星期显示</string>
+			<string>显示星期几</string>
+			<key>sub</key>
+			<string></string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -915,221 +845,21 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeEnglishText</string>
+			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>时间英文文言</string>
-			<key>sub</key>
-			<string>以英文风格显示时间文案</string>
+			<string>时间代码</string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeCalendarEnglish</string>
-			<key>label</key>
-			<string>日历英文文言</string>
-			<key>sub</key>
-			<string>公历 09/16 与农历 08/06 Sep.16 / 等于 + Spring Festival</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeFormatPreset</string>
-			<key>label</key>
-			<string>时间格式预设</string>
-			<key>titles</key>
+			<key>bcStyle</key>
+			<string>code</string>
+			<key>buttons</key>
 			<array>
-				<string>无预设</string>
-				<string>格式1</string>
-				<string>格式2</string>
-				<string>格式3</string>
-				<string>格式4</string>
-				<string>格式5</string>
-				<string>格式6</string>
-				<string>格式7</string>
-				<string>格式8</string>
-				<string>格式9</string>
-				<string>格式10</string>
-				<string>格式11</string>
-				<string>格式12</string>
-				<string>格式13</string>
-				<string>格式14</string>
-				<string>格式15</string>
-				<string>格式16</string>
+				<string>命令及属性</string>
+				<string>常用颜色</string>
+				<string>填充颜色</string>
+				<string>视频教程</string>
+				<string>通用图标</string>
 			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-				<integer>3</integer>
-				<integer>4</integer>
-				<integer>5</integer>
-				<integer>6</integer>
-				<integer>7</integer>
-				<integer>8</integer>
-				<integer>9</integer>
-				<integer>10</integer>
-				<integer>11</integer>
-				<integer>12</integer>
-				<integer>13</integer>
-				<integer>14</integer>
-				<integer>15</integer>
-				<integer>16</integer>
-			</array>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeCustomFormatSwitch</string>
-			<key>label</key>
-			<string>自定格式开关</string>
-			<key>sub</key>
-			<string>开启后使用下方时间代码</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeIndependentModule</string>
-			<key>label</key>
-			<string>时间独立模块</string>
-			<key>sub</key>
-			<string>增加随时间的位置而变化，将相当于时间的开并且显示在这个时间的右侧</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeFollowDynamicIsland</string>
-			<key>label</key>
-			<string>模块跟随灵动岛</string>
-			<key>sub</key>
-			<string>增加随时间的位置而变化，将相当于时间的开并且显示在这个时间的右侧</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string></string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timePrefixMark</string>
-			<key>label</key>
-			<string>前缀标识</string>
-			<key>sub</key>
-			<string>显示在时间前面，例如 [Time]</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string>12</string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeNetSpeedSymbol</string>
-			<key>keyboardType</key>
-			<string>UIKeyboardTypeNumbersAndPunctuation</string>
-			<key>label</key>
-			<string>网速符号</string>
-			<key>sub</key>
-			<string>驳接在时间右边 11-13；建议不要低于 10</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeDesktopOnly</string>
-			<key>label</key>
-			<string>仅在桌面显示</string>
-			<key>sub</key>
-			<string>开启后只在主屏幕显示，进入 App 后自动隐藏</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeLandscapeMode</string>
-			<key>label</key>
-			<string>横屏显示模式</string>
-			<key>titles</key>
-			<array>
-				<string>不使用</string>
-				<string>随设备旋转</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-			</array>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeLandscapeAngle</string>
-			<key>label</key>
-			<string>旋转角度</string>
-			<key>titles</key>
-			<array>
-				<string>自动</string>
-				<string>0°</string>
-				<string>90°</string>
-				<string>180°</string>
-				<string>270°</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-				<integer>3</integer>
-				<integer>4</integer>
-			</array>
-		</dict>
-		<dict>
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
@@ -1151,9 +881,11 @@
 			<key>action</key>
 			<string>manageTimeStyles</string>
 			<key>cell</key>
-			<string>PSButtonCell</string>
+			<string>PSLinkCell</string>
 			<key>label</key>
 			<string>时间样式管理</string>
+			<key>sub</key>
+			<string>导入/导出/分享/在线获取更多样式</string>
 		</dict>
 		<dict>
 			<key>action</key>

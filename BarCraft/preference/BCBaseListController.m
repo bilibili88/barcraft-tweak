@@ -10,6 +10,8 @@
 #import "BCPreferencesKit.h"
 #import "BCPaneModel.h"
 #import "BCCardCell.h"
+#import "BCSliderCell.h"
+#import "BCCodeCell.h"
 #import "BCFooterView.h"
 #import <spawn.h>
 #import <objc/runtime.h>
@@ -232,6 +234,8 @@ static NSInteger const BCTagBase = 700000;
     table.contentInset = UIEdgeInsetsMake(0.0, 0.0, 28.0, 0.0);
     table.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
     [table registerClass:[BCCardCell class] forCellReuseIdentifier:@"BCCardCell"];
+    [table registerClass:[BCSliderCell class] forCellReuseIdentifier:@"BCSliderCell"];
+    [table registerClass:[BCCodeCell class] forCellReuseIdentifier:@"BCCodeCell"];
 }
 
 #pragma mark - 大标题与版本号
@@ -278,14 +282,28 @@ static NSInteger const BCTagBase = 700000;
 #pragma mark - 导航栏
 
 - (void)installNavigationItem {
-    if (!self.rootPane) return;
+    if (self.rootPane) {
+        UIBarButtonItem *menu =
+            [[UIBarButtonItem alloc] initWithTitle:@"菜单"
+                                             style:UIBarButtonItemStylePlain
+                                            target:self
+                                            action:@selector(showPaneMenu)];
+        self.navigationItem.rightBarButtonItem = menu;
+        return;
+    }
 
-    UIBarButtonItem *menu =
-        [[UIBarButtonItem alloc] initWithTitle:@"菜单"
+    // 子页面（对齐 NiceBarX 时间设置页）：右侧「存档」「生效」两个按钮
+    UIBarButtonItem *archive =
+        [[UIBarButtonItem alloc] initWithTitle:@"存档"
                                          style:UIBarButtonItemStylePlain
                                         target:self
-                                        action:@selector(showPaneMenu)];
-    self.navigationItem.rightBarButtonItem = menu;
+                                        action:@selector(archivePage)];
+    UIBarButtonItem *apply =
+        [[UIBarButtonItem alloc] initWithTitle:@"生效"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(applyAndRespring)];
+    self.navigationItem.rightBarButtonItems = @[archive, apply];
 }
 
 - (void)showPaneMenu {
@@ -575,6 +593,14 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         case BCPaneRowStyleInfoLeft:
         case BCPaneRowStyleButton:
             return 44.0;
+        case BCPaneRowStyleSlider:
+            return 78.0;
+        case BCPaneRowStyleCode: {
+            CGFloat width = CGRectGetWidth(tableView.bounds);
+            if (width < 1.0) width = [UIScreen mainScreen].bounds.size.width;
+            NSString *code = [self stringForRow:row];
+            return [BCCodeCell heightForCode:code width:width];
+        }
         case BCPaneRowStyleCard:
         default:
             break;
@@ -644,9 +670,50 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    BCPaneRow *row = [self rowAtIndexPath:indexPath];
+
+    // 滑块行：独立的 cell，标题 + 滑块 + 数值 + ± 按钮
+    if (row != nil && row.rowStyle == BCPaneRowStyleSlider) {
+        BCSliderCell *sliderCell = [tableView dequeueReusableCellWithIdentifier:@"BCSliderCell"
+                                                                   forIndexPath:indexPath];
+        CGFloat min = [row.extras[@"min"] doubleValue];
+        CGFloat max = [row.extras[@"max"] doubleValue];
+        CGFloat step = [row.extras[@"step"] doubleValue];
+        if (max <= min) { min = 0.0; max = 100.0; }
+        if (step <= 0.0) step = 1.0;
+        NSString *leftSymbol = row.extras[@"leftSymbol"];
+        NSString *rightSymbol = row.extras[@"rightSymbol"];
+        if (leftSymbol.length == 0 && row.extras[@"directional"] == nil) leftSymbol = @"-";
+        if (rightSymbol.length == 0 && row.extras[@"directional"] == nil) rightSymbol = @"+";
+        [sliderCell applyTitle:row.label
+                         value:[[self storedValueForRow:row] doubleValue]
+                           min:min
+                           max:max
+                          step:step
+                   leftSymbol:leftSymbol
+                  rightSymbol:rightSymbol
+                        target:self
+                        action:@selector(sliderCellChanged:)
+                           tag:[self tagForIndexPath:indexPath]];
+        return sliderCell;
+    }
+
+    // 代码编辑 + 工具按钮行
+    if (row != nil && row.rowStyle == BCPaneRowStyleCode) {
+        BCCodeCell *codeCell = [tableView dequeueReusableCellWithIdentifier:@"BCCodeCell"
+                                                               forIndexPath:indexPath];
+        NSArray *titles = row.extras[@"buttons"];
+        [codeCell applyCode:[self stringForRow:row]
+                     titles:titles
+                     actions:nil
+                     target:self
+                     action:@selector(codeCellEvent:)
+                        tag:[self tagForIndexPath:indexPath]];
+        return codeCell;
+    }
+
     BCCardCell *cell = [tableView dequeueReusableCellWithIdentifier:@"BCCardCell"
                                                        forIndexPath:indexPath];
-    BCPaneRow *row = [self rowAtIndexPath:indexPath];
     BCPaneSection *section = [self sectionAtIndex:indexPath.section];
 
     // 卡片圆角衔接：同一 section 内第一行只圆上两角、最后一行只圆下两角，
@@ -776,6 +843,42 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     return YES;
 }
 
+/// 滑块 / ± 按钮的值变化写回偏好
+- (void)sliderCellChanged:(BCSliderCell *)sender {
+    BCPaneRow *row = [self rowForTag:sender.tag];
+    if (row == nil || row.key.length == 0) return;
+    [[self defaultsForRow:row] setObject:@(sender.currentValue) forKey:row.key];
+}
+
+/// 代码框内容变化 / 工具按钮点击。
+/// 按钮 tag = 行 tag + 序号，通过 tag 范围区分是代码还是按钮。
+- (void)codeCellEvent:(id)sender {
+    if ([sender isKindOfClass:[BCCodeCell class]]) {
+        BCCodeCell *cell = (BCCodeCell *)sender;
+        BCPaneRow *row = [self rowForTag:cell.cellTag];
+        if (row != nil && row.key.length > 0) {
+            [[self defaultsForRow:row] setObject:(cell.currentCode ?: @"") forKey:row.key];
+        }
+        return;
+    }
+
+    if ([sender isKindOfClass:[UIButton class]]) {
+        UIButton *button = (UIButton *)sender;
+        NSArray *actions = @[@"timeCodeCommands", @"timeCodeColors",
+                             @"timeCodeFillColors", @"timeCodeVideo", @"timeCodeIcons"];
+        NSInteger index = button.tag - BCTagBase;
+        if (index >= 0 && index < (NSInteger)actions.count) {
+            SEL sel = NSSelectorFromString(actions[index]);
+            if ([self respondsToSelector:sel]) {
+                #pragma clang diagnostic push
+                #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+                [self performSelector:sel];
+                #pragma clang diagnostic pop
+            }
+        }
+    }
+}
+
 #pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -846,6 +949,43 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 
 #pragma mark - 页面动作
 
+/// 时间代码相关的 5 个工具按钮（对齐 NiceBarX 底部）
+- (void)timeCodeCommands {
+    [self showMessageWithTitle:@"命令及属性"
+                       message:@"可用命令：text 文本 / size 字号 / weight 字重 / offset 偏移 / color 颜色。\n示例：(text=HH:mm,size=19,weight=7)"];
+}
+- (void)timeCodeColors {
+    [self showMessageWithTitle:@"常用颜色" message:@"常用颜色：#FFFFFF 白 / #000000 黑 / #CDCDCD 灰 / #FF4FA3 粉 / #34C77B 绿。"];
+}
+- (void)timeCodeFillColors {
+    [self showMessageWithTitle:@"填充颜色" message:@"在代码里用 color=#RRGGBB 指定文字颜色，用 bg=#RRGGBB 指定背景色。"];
+}
+- (void)timeCodeVideo {
+    [self showMessageWithTitle:@"视频教程" message:@"时间代码写法：每个模块用括号包裹，逗号分隔属性。\n例如 (text=HH:mm,size=19,weight=7)"];
+}
+- (void)timeCodeIcons {
+    [self showMessageWithTitle:@"通用图标" message:@"可在 text 里直接写 SF Symbols 名称，例如 moon.fill、sun.fill。"];
+}
+
+/// 导航栏「存档」：把本页所有值写入偏好并提示
+- (void)archivePage {
+    for (BCPaneSection *section in self.paneSections) {
+        for (BCPaneRow *row in section.rows) {
+            if (row.key.length == 0) continue;
+            NSUserDefaults *defaults = [self defaultsForRow:row];
+            id value = [self storedValueForRow:row];
+            if (value != nil) [defaults setObject:value forKey:row.key];
+        }
+    }
+    [self showMessageWithTitle:@"存档" message:@"已保存本页所有设置。"];
+}
+
+/// 导航栏「生效」：重启 SpringBoard 让设置生效
+- (void)applyAndRespring {
+    [self archivePage];
+    [self respring];
+}
+
 - (void)resetPage {
     for (BCPaneSection *section in self.paneSections) {
         for (BCPaneRow *row in section.rows) {
@@ -910,6 +1050,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.0.9  时间设置页 1:1 重排：滑块行 / 代码框 /\n"
+                                   "        工具按钮 / 存档生效按钮\n"
                                    "1.0.8  去掉卡片黑色描边改柔和阴影；图标放大并重做\n"
                                    "        为 iOS SF Symbols 风格（纯色符号/圆形徽标）\n"
                                    "1.0.7  排版对齐 NiceBarX：卡片更贴边更宽、图标缩小、\n"

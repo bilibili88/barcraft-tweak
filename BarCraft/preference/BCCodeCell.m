@@ -1,0 +1,216 @@
+// ============================================================
+// BCCodeCell - 多行代码编辑 + 工具按钮行
+// ============================================================
+
+#import "BCCodeCell.h"
+#import "BCPreferencesKit.h"
+
+@interface BCCodeCell () <UITextViewDelegate>
+
+@property (nonatomic, strong) UIView *cardView;
+@property (nonatomic, strong) UITextView *textView;
+@property (nonatomic, strong) UIView *buttonArea;
+@property (nonatomic, strong) NSArray<UIButton *> *toolButtons;
+@property (nonatomic, weak) id eventTarget;
+@property (nonatomic, assign) SEL eventAction;
+@property (nonatomic, assign) NSInteger baseTag;
+@property (nonatomic, copy, readwrite) NSString *currentCode;
+
+@end
+
+@implementation BCCodeCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:reuseIdentifier];
+    if (self == nil) return nil;
+
+    UIView *clear = [[UIView alloc] initWithFrame:CGRectZero];
+    clear.backgroundColor = [UIColor clearColor];
+    self.backgroundView = clear;
+    self.backgroundColor = [UIColor clearColor];
+    self.contentView.backgroundColor = [UIColor clearColor];
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+
+    self.textLabel.hidden = YES;
+
+    _cardView = [[UIView alloc] initWithFrame:CGRectZero];
+    _cardView.backgroundColor = [self bc_cardColor];
+    _cardView.layer.cornerRadius = BCCardCornerRadius;
+    if (@available(iOS 13.0, *)) {
+        _cardView.layer.cornerCurve = kCACornerCurveContinuous;
+        _cardView.layer.shadowColor = [UIColor blackColor].CGColor;
+        _cardView.layer.shadowOpacity = 0.08;
+        _cardView.layer.shadowRadius = 5.0;
+        _cardView.layer.shadowOffset = CGSizeMake(0.0, 1.0);
+    }
+    [self.contentView addSubview:_cardView];
+
+    _textView = [[UITextView alloc] initWithFrame:CGRectZero];
+    _textView.font = [UIFont systemFontOfSize:15.0];
+    _textView.textColor = [UIColor labelColor];
+    _textView.backgroundColor = [UIColor clearColor];
+    _textView.delegate = self;
+    _textView.scrollEnabled = NO;   // 让 cell 自己按内容撑高
+    [self.contentView addSubview:_textView];
+
+    _buttonArea = [[UIView alloc] initWithFrame:CGRectZero];
+    [self.contentView addSubview:_buttonArea];
+
+    return self;
+}
+
+- (UIColor *)bc_cardColor {
+    if (@available(iOS 13.0, *)) return [UIColor secondarySystemGroupedBackgroundColor];
+    return [UIColor whiteColor];
+}
+
+- (UIColor *)bc_buttonColor {
+    if (@available(iOS 13.0, *)) return [UIColor systemGray5Color];
+    return [UIColor colorWithWhite:0.9 alpha:1.0];
+}
+
+- (void)applyCode:(NSString *)code
+           titles:(NSArray<NSString *> *)titles
+           actions:(NSArray<NSString *> *)actions
+           target:(id)target
+           action:(SEL)action
+              tag:(NSInteger)tag {
+    self.currentCode = code ?: @"";
+    if (![_textView.text isEqualToString:self.currentCode]) {
+        _textView.text = self.currentCode;
+    }
+
+    self.eventTarget = target;
+    self.eventAction = action;
+    self.baseTag = tag;
+    self.cellTag = tag;
+
+    for (UIView *v in _buttonArea.subviews) [v removeFromSuperview];
+
+    NSMutableArray *buttons = [NSMutableArray array];
+    for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        [b setTitle:titles[i] forState:UIControlStateNormal];
+        [b setTitleColor:[UIColor labelColor] forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
+        b.backgroundColor = [self bc_buttonColor];
+        b.layer.cornerRadius = 7.0;
+        // tag = baseTag + 序号；actions 序号 == titles 序号（action 名由控制器按 tag 取）
+        b.tag = tag + i;
+        [b addTarget:self action:@selector(buttonTapped:)
+            forControlEvents:UIControlEventTouchUpInside];
+        [_buttonArea addSubview:b];
+        [buttons addObject:b];
+    }
+    self.toolButtons = buttons;
+
+    [self setNeedsLayout];
+}
+
+- (void)buttonTapped:(UIButton *)sender {
+    if (self.eventTarget == nil || self.eventAction == NULL) return;
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [self.eventTarget performSelector:self.eventAction withObject:sender];
+    #pragma clang diagnostic pop
+}
+
+- (void)textViewDidChange:(UITextView *)textView {
+    self.currentCode = textView.text ?: @"";
+    // 代码变化通过 tag 回调
+    if (self.eventTarget != nil && self.eventAction != NULL) {
+        #pragma clang diagnostic push
+        #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [self.eventTarget performSelector:self.eventAction withObject:self];
+        #pragma clang diagnostic pop
+    }
+}
+
+/// 按给定宽度算需要的高度（含代码文字 + 按钮区 + 内边距）
++ (CGFloat)heightForCode:(NSString *)code width:(CGFloat)width {
+    CGFloat cardW = width - BCCardSideMargin * 2.0;
+    CGFloat textW = cardW - BCCardInnerPadding * 2.0;
+    if (textW < 60.0) textW = 60.0;
+
+    NSString *text = code.length > 0 ? code : @" ";
+    CGRect bounds = [text boundingRectWithSize:CGSizeMake(textW, CGFLOAT_MAX)
+                                       options:NSStringDrawingUsesLineFragmentOrigin
+                                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15.0]}
+                                       context:nil];
+    CGFloat textH = ceil(bounds.size.height) + 8.0;
+    if (textH < 60.0) textH = 60.0;
+
+    // 按钮区：两行按钮 + 间距，加上下内边距
+    return textH + 16.0 + 84.0 + 12.0;
+}
+
+- (void)prepareForReuse {
+    [super prepareForReuse];
+    self.eventTarget = nil;
+    self.eventAction = NULL;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+
+    CGFloat width = CGRectGetWidth(self.contentView.bounds);
+    CGFloat height = CGRectGetHeight(self.contentView.bounds);
+    if (width < 1.0 || height < 1.0) return;
+
+    CGFloat cardInset = BCCardSideMargin;
+    CGRect card = CGRectMake(cardInset, 0.0, width - cardInset * 2.0, height);
+    self.cardView.frame = card;
+    self.cardView.layer.cornerRadius = BCCardCornerRadius;
+
+    CGFloat pad = BCCardInnerPadding;
+    CGFloat buttonsH = 84.0;
+    self.textView.frame = CGRectMake(card.origin.x + pad, 8.0,
+                                     CGRectGetWidth(card) - pad * 2.0,
+                                     height - buttonsH - 16.0);
+    self.buttonArea.frame = CGRectMake(card.origin.x + pad,
+                                       height - buttonsH - 6.0,
+                                       CGRectGetWidth(card) - pad * 2.0,
+                                       buttonsH);
+
+    [self layoutToolButtons];
+}
+
+/// 5 个按钮按 3 + 2 排列，第二行两个各占一半宽
+- (void)layoutToolButtons {
+    NSInteger count = self.toolButtons.count;
+    if (count == 0) return;
+
+    CGFloat areaW = CGRectGetWidth(self.buttonArea.bounds);
+    CGFloat areaH = CGRectGetHeight(self.buttonArea.bounds);
+    CGFloat gap = 8.0;
+    CGFloat rowH = 34.0;
+    CGFloat rowGap = 8.0;
+
+    NSInteger firstRow = MIN(count, 3);
+    CGFloat w1 = (areaW - gap * (firstRow - 1)) / firstRow;
+    for (NSInteger i = 0; i < firstRow; i++) {
+        UIButton *b = self.toolButtons[i];
+        b.frame = CGRectMake(i * (w1 + gap), 0.0, w1, rowH);
+    }
+
+    NSInteger rest = count - firstRow;
+    if (rest > 0) {
+        CGFloat w2 = (areaW - gap * (rest - 1)) / rest;
+        for (NSInteger i = 0; i < rest; i++) {
+            UIButton *b = self.toolButtons[firstRow + i];
+            b.frame = CGRectMake(i * (w2 + gap), rowH + rowGap, w2, rowH);
+        }
+    }
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (@available(iOS 13.0, *)) {
+        if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
+            self.cardView.backgroundColor = [self bc_cardColor];
+            for (UIButton *b in self.toolButtons) b.backgroundColor = [self bc_buttonColor];
+        }
+    }
+}
+
+@end

@@ -17,6 +17,8 @@
     if ([style isEqualToString:@"info-center"]) return BCPaneRowStyleInfoCenter;
     if ([style isEqualToString:@"info-left"]) return BCPaneRowStyleInfoLeft;
     if ([style isEqualToString:@"button"]) return BCPaneRowStyleButton;
+    if ([style isEqualToString:@"slider"]) return BCPaneRowStyleSlider;
+    if ([style isEqualToString:@"code"]) return BCPaneRowStyleCode;
 
     // 按钮行默认按居中蓝字渲染
     if ([dict[@"cell"] isEqualToString:@"PSButtonCell"]) return BCPaneRowStyleButton;
