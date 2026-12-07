@@ -65,12 +65,18 @@
 
     // 卡片容器：白色圆角 + 描边 + 投影
     _cardView = [[UIView alloc] initWithFrame:CGRectZero];
-    _cardView.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+    _cardView.backgroundColor = [self bc_cardColor];
     if (@available(iOS 13.0, *)) {
         _cardView.layer.cornerCurve = kCACornerCurveContinuous;
     }
     _cardView.layer.borderWidth = 0.5;
-    _cardView.layer.borderColor = [UIColor colorWithWhite:0.0 alpha:0.06].CGColor;
+    // 边框 / 分隔线用系统动态色：浅色模式浅灰、暗黑模式深灰。
+    // 写死 colorWithWhite:0 在暗黑模式下几乎看不见，切换主题也不跟着变。
+    if (@available(iOS 13.0, *)) {
+        _cardView.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5].CGColor;
+    } else {
+        _cardView.layer.borderColor = [UIColor colorWithWhite:0.0 alpha:0.06].CGColor;
+    }
     _cardView.layer.shadowColor = [UIColor blackColor].CGColor;
     _cardView.layer.shadowOpacity = 0.05;
     _cardView.layer.shadowRadius = 4.0;
@@ -122,7 +128,11 @@
 
     // 卡片内多行时的细分隔线（对齐 iOS 分组卡片的表现）
     _separatorLine = [[UIView alloc] initWithFrame:CGRectZero];
-    _separatorLine.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.08];
+    if (@available(iOS 13.0, *)) {
+        _separatorLine.backgroundColor = [UIColor separatorColor];
+    } else {
+        _separatorLine.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.08];
+    }
     _separatorLine.hidden = YES;
     [self.contentView addSubview:_separatorLine];
 
@@ -146,12 +156,48 @@
     [self setNeedsLayout];
 }
 
-/// 按下时卡片变浅灰，抬手恢复 —— 系统默认的高亮是通栏灰条，跟卡片对不上
+/// 当前主题下的卡片底色。
+///
+/// 用动态系统色 secondarySystemGroupedBackgroundColor：浅色模式是白、暗黑模式是深灰，
+/// 系统会在 traitCollection 变化时自动重新解析，不需要手动重绘。
+- (UIColor *)bc_cardColor {
+    if (@available(iOS 13.0, *)) {
+        return [UIColor secondarySystemGroupedBackgroundColor];
+    }
+    return [UIColor whiteColor];
+}
+
+/// 当前主题下的按下高亮色。
+///
+/// 之前写死 colorWithWhite:0.92（近白）：暗黑模式按下那一瞬间卡片变成白色，
+/// 抬手才变回深灰，看起来就是「标题栏卡白一下」。
+/// 改成系统动态色 systemGray5 / lightGray，两种模式都是「比底色稍亮一档」，
+/// 按下不会再白得刺眼。
+- (UIColor *)bc_highlightColor {
+    if (@available(iOS 13.0, *)) {
+        return [UIColor systemGray5Color];
+    }
+    return [UIColor lightGrayColor];
+}
+
+/// 按下时卡片变灰，抬手恢复 —— 系统默认的高亮是通栏灰条，跟卡片对不上
 - (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated {
     [super setHighlighted:highlighted animated:animated];
     self.cardView.backgroundColor = highlighted
-        ? [UIColor colorWithWhite:0.92 alpha:1.0]
-        : [UIColor secondarySystemGroupedBackgroundColor];
+        ? [self bc_highlightColor]
+        : [self bc_cardColor];
+}
+
+/// 系统切换深浅模式时重新取色，避免 cell 复用后残留旧主题的边框 / 高亮色
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (@available(iOS 13.0, *)) {
+        if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
+            self.cardView.layer.borderColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5].CGColor;
+            self.separatorLine.backgroundColor = [UIColor separatorColor];
+            self.cardView.backgroundColor = [self bc_cardColor];
+        }
+    }
 }
 
 - (void)prepareForReuse {
@@ -181,6 +227,9 @@
 
     self.roundsTop = YES;
     self.roundsBottom = YES;
+
+    // 回收时恢复卡片底色：上一条如果处于高亮状态被复用，会带着高亮色显示
+    self.cardView.backgroundColor = [self bc_cardColor];
 
     [self setAccessoryContainer:nil];
 }

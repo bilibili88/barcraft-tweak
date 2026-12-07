@@ -1,15 +1,17 @@
 // ============================================================
 // BCFooterView - 分组下方的灰色说明文字
 //
-// 系统 grouped 样式的 footer 文字缩进是按「通栏行」算的，
-// 和卡片内部的文字起点对不上。这里自己画，左边距跟卡片左边缘对齐，
-// 文字颜色用 secondaryLabel，跟 iOS 设置 App 的说明文字一致。
+// 自绘 footer：左边缘可以对齐卡片内部的标题文字（而不是卡片外边缘），
+// 这样说明文字正好落在上方标题的正下方，不会看起来「错位」。
+// 文字颜色用 secondaryLabel，跟 iOS 设置 App 一致。
 // ============================================================
 
 #import <UIKit/UIKit.h>
 
 @interface BCFooterView : UIView
 
-- (instancetype)initWithText:(NSString *)text;
+/// @param text    说明文字
+/// @param leftInset 文字左边缘距离表格左边缘的距离（用来对齐卡片标题）
+- (instancetype)initWithText:(NSString *)text leftInset:(CGFloat)leftInset;
 
 @end

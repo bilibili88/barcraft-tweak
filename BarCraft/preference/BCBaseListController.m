@@ -251,7 +251,12 @@ static NSInteger const BCTagBase = 700000;
     title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     title.text = self.paneTitle;
     title.font = [UIFont systemFontOfSize:34.0 weight:UIFontWeightRegular];
-    title.textColor = [UIColor colorWithWhite:0.48 alpha:1.0];
+    // 系统动态色：浅色模式浅灰、暗黑模式浅灰白，不会在切换主题时发白刺眼
+    if (@available(iOS 13.0, *)) {
+        title.textColor = [UIColor secondaryLabelColor];
+    } else {
+        title.textColor = [UIColor colorWithWhite:0.48 alpha:1.0];
+    }
     title.textAlignment = NSTextAlignmentCenter;
     [header addSubview:title];
 
@@ -259,7 +264,11 @@ static NSInteger const BCTagBase = 700000;
     version.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     version.text = BC_VERSION_STRING;
     version.font = [UIFont systemFontOfSize:13.0];
-    version.textColor = [UIColor colorWithWhite:0.56 alpha:1.0];
+    if (@available(iOS 13.0, *)) {
+        version.textColor = [UIColor tertiaryLabelColor];
+    } else {
+        version.textColor = [UIColor colorWithWhite:0.56 alpha:1.0];
+    }
     version.textAlignment = NSTextAlignmentCenter;
     [header addSubview:version];
 
@@ -581,18 +590,31 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     return target.header.length > 0 ? target.header : nil;
 }
 
+/// 系统按字符串生成的 footer 会自己算缩进，和我们卡片里的文字起点对不上。
+/// 全部交给 viewForFooterInSection 自绘，这里返回 nil。
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    BCPaneSection *target = [self sectionAtIndex:section];
-    if (target == nil) return nil;
-    return target.footer.length > 0 ? target.footer : nil;
+    return nil;
 }
 
-/// footer 说明文字自己画。
+/// 说明文字的左缩进，跟卡片内部标题文字的起点一致。
 ///
-/// 系统 grouped 样式给 footer 的左边距是按「通栏行」的文本缩进算的，
-/// 和我们卡片内部的文字起点对不上，视觉上说明文字会跑到卡片外面。
-/// 这里用一个自绘 view，在 layoutSubviews 里按自己的 bounds 定位 label，
-/// 这样不论 UITableView 怎么重置 frame，左边距始终跟卡片一致。
+/// 卡片左边缘 16pt + 内边距 14pt = 30pt（无图标时的文字起点）；
+/// 根页面分类卡片有图标，再 + 图标 30pt + 间距 10pt = 70pt。
+/// 这样灰色说明文字正好落在上方标题的正下方，不会「错位」。
+- (CGFloat)footerLeftInsetForSection:(NSInteger)section {
+    BCPaneSection *target = [self sectionAtIndex:section];
+    BCPaneRow *firstRow = target.rows.firstObject;
+
+    // 子页面不显示图标（见 cellForRowAtIndexPath），缩进也跟着关掉
+    BOOL hasIcon = self.rootPane && firstRow != nil &&
+                   (firstRow.iconName.length > 0 || firstRow.emoji.length > 0);
+
+    CGFloat inset = 16.0 + BCCardInnerPadding;
+    if (hasIcon) inset += BCCardIconSize + BCCardIconTextGap;
+    return inset;
+}
+
+/// footer 说明文字自己画，左边缘对齐卡片标题文字的起点。
 - (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section {
     BCPaneSection *target = [self sectionAtIndex:section];
     if (target == nil) return nil;
@@ -600,7 +622,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     NSString *text = target.footer;
     if (text.length == 0) return nil;
 
-    return [[BCFooterView alloc] initWithText:text];
+    return [[BCFooterView alloc] initWithText:text
+                                    leftInset:[self footerLeftInsetForSection:section]];
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
@@ -621,16 +644,12 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (target == nil) return 0.01;
     if (target.footer.length == 0) return 0.01;
 
-    // insetGrouped 的 footer 落在卡片外面。这里自己控制高度，
-    // 上下各留 8pt，文字不会贴着卡片底边。
-    CGFloat width = CGRectGetWidth(tableView.bounds) - 32.0;
+    // 跟 BCFooterView 用同一套缩进 / 字体算高度，保证多行文字不会被截断
+    CGFloat width = CGRectGetWidth(tableView.bounds);
     if (width < 80.0) width = 80.0;
-
-    CGRect bounds = [target.footer boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX)
-                                                options:NSStringDrawingUsesLineFragmentOrigin
-                                             attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13.0]}
-                                                context:nil];
-    return ceil(bounds.size.height) + 16.0;
+    return [BCFooterView heightForText:target.footer
+                                 width:width
+                             leftInset:[self footerLeftInsetForSection:section]];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -668,8 +687,14 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 
     NSString *detail = row.detail;
 
-    [cell applyIcon:[self iconForRow:row]
-              emoji:row.emoji
+    // 图标只用在根页面的分类卡片上。子页面（第二页）是开关 / 输入 / 分段控件，
+    // NiceBarX 这类页面都是纯文字 + 附件，不需要图标占位，
+    // 去掉后标题从卡片内边距起点开始，整页更干净。
+    UIImage *rowIcon = self.rootPane ? [self iconForRow:row] : nil;
+    NSString *rowEmoji = self.rootPane ? row.emoji : nil;
+
+    [cell applyIcon:rowIcon
+              emoji:rowEmoji
               title:[self resolveVersionPlaceholder:row.label]
            subtitle:detail
             chevron:(row.childController.length > 0)
@@ -894,6 +919,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.0.6  说明文字缩进对齐卡片标题；子页面去掉图标；\n"
+                                   "        修复暗黑模式按下标题栏闪白\n"
                                    "1.0.5  UI 重做：卡片改为自绘（白底 + 圆角 + 描边 + 投影），\n"
                                    "        页面底色改浅灰、左右留 16pt，多行卡片首尾圆角衔接；\n"
                                    "        全套图标重做（渐变 + 高光 + 内阴影 + 符号投影）\n"

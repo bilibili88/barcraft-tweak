@@ -1,23 +1,29 @@
 // ============================================================
 // BCFooterView - 分组下方的灰色说明文字
 //
-// 系统 grouped 样式的 footer 文字缩进是按「通栏行」算的，
-// 和卡片内部的文字起点对不上。这里自己画，左边距跟卡片左边缘对齐，
-// 文字颜色用 secondaryLabel，跟 iOS 设置 App 的说明文字一致。
+// 自绘 footer：左边缘对齐卡片内部的标题文字，垂直方向上下各留 6pt，
+// 说明文字正好落在上方标题的正下方，不再「错位」。
 // ============================================================
 
 #import "BCFooterView.h"
 
+/// 说明文字上下留白
+static CGFloat const BCFooterVerticalInset = 6.0;
+/// 右侧留白（对称于卡片右边距）
+static CGFloat const BCFooterRightInset = 16.0;
+
 @implementation BCFooterView {
     UILabel *_label;
     NSString *_text;
+    CGFloat _leftInset;
 }
 
-- (instancetype)initWithText:(NSString *)text {
+- (instancetype)initWithText:(NSString *)text leftInset:(CGFloat)leftInset {
     self = [super initWithFrame:CGRectZero];
     if (self == nil) return nil;
 
     _text = [text copy];
+    _leftInset = leftInset;
 
     self.backgroundColor = [UIColor clearColor];
 
@@ -33,27 +39,41 @@
     return self;
 }
 
+/// footer 需要的高度：文字实际高度 + 上下留白
++ (CGFloat)heightForText:(NSString *)text width:(CGFloat)width leftInset:(CGFloat)leftInset {
+    if (text.length == 0) return 0.01;
+
+    CGFloat textWidth = width - leftInset - BCFooterRightInset;
+    if (textWidth < 40.0) textWidth = 40.0;
+
+    CGRect bounds = [text boundingRectWithSize:CGSizeMake(textWidth, CGFLOAT_MAX)
+                                       options:NSStringDrawingUsesLineFragmentOrigin
+                                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13.0]}
+                                       context:nil];
+    return ceil(bounds.size.height) + BCFooterVerticalInset * 2.0;
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
 
     CGFloat width = CGRectGetWidth(self.bounds);
-    if (width < 1.0) return;
+    CGFloat height = CGRectGetHeight(self.bounds);
+    if (width < 1.0 || height < 1.0) return;
 
-    // 左边距跟卡片一致（卡片本身左右各留 16pt）
-    CGFloat left = 16.0;
-    CGFloat textWidth = width - left - 16.0;
+    CGFloat textWidth = width - _leftInset - BCFooterRightInset;
     if (textWidth < 40.0) textWidth = 40.0;
 
     CGRect bounds = [_text boundingRectWithSize:CGSizeMake(textWidth, CGFLOAT_MAX)
                                          options:NSStringDrawingUsesLineFragmentOrigin
                                       attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13.0]}
                                          context:nil];
-
     CGFloat textHeight = ceil(bounds.size.height);
-    CGFloat available = CGRectGetHeight(self.bounds);
-    if (textHeight > available) textHeight = available;
 
-    _label.frame = CGRectMake(left, 0.0, textWidth, textHeight);
+    // 垂直居中：上下留白相等，整块说明文字居中落在 footer 区域内
+    CGFloat y = (height - textHeight) / 2.0;
+    if (y < 0.0) y = 0.0;
+
+    _label.frame = CGRectMake(_leftInset, y, textWidth, textHeight);
 }
 
 @end
