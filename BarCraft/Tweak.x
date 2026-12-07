@@ -169,15 +169,6 @@ static void BCRegisterPrefsObserver(void);
 
 /// _UIStatusBarTimeItem 在 iOS 15-17 都在，用 runtime 拿类，
 /// 类不存在时整个 hook 静默跳过，不影响 SpringBoard 启动。
-static Class BCTimeItemClass(void) {
-    static Class cls = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        cls = NSClassFromString(@"_UIStatusBarTimeItem");
-    });
-    return cls;
-}
-
 %hook _UIStatusBar
 
 /// 状态栏布局完成后记录实例，供定时器统一刷新。
@@ -336,6 +327,18 @@ static void BCRegisterStatusBar(id sb) {
 @end
 
 #pragma mark - 偏好变化通知
+
+static void BCRegisterPrefsObserver(void) {
+    CFNotificationCenterRef center = CFNotificationCenterGetDarwinNotifyCenter();
+    CFNotificationCenterAddObserver(center, NULL,
+        ^(CFNotificationCenterRef c, void *obs, CFStringRef name,
+          const void *obj, CFDictionaryRef info) {
+            BCLog("prefs changed");
+            [[BCTimeManager shared] refreshAll];
+        },
+        CFSTR("com.research.barcraft.prefs.changed"), NULL,
+        CFNotificationSuspensionBehaviorDeliverImmediately);
+}
 
 %ctor {
     BCLog("hook build: dylib loaded");
