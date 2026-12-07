@@ -94,9 +94,48 @@ static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
 /// 和 NiceBarX 的 timecode 机制一致。
 static NSString *BCFormatTemplate(NSString *tpl) {
     NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
-    fmt.locale = [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
+    // 自定语言显示：默认 zh_CN，开启后跟随系统当前语言
+    BOOL customLocale = BCBool(@"timeCustomLocale", NO);
+    fmt.locale = customLocale ? [NSLocale currentLocale]
+                              : [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
     [fmt setDateFormat:tpl ?: @"HH:mm"];
-    return [fmt stringFromDate:[NSDate date]] ?: @"";
+    NSMutableString *out = [NSMutableString stringWithString:[fmt stringFromDate:[NSDate date]] ?: @""];
+
+    // 显示星期几：在时间后追加 EEEE
+    if (BCBool(@"timeCustomWeekday", NO)) {
+        NSDateFormatter *wd = [[NSDateFormatter alloc] init];
+        wd.locale = fmt.locale;
+        [wd setDateFormat:@"EEEE"];
+        [out appendFormat:@" %@", [wd stringFromDate:[NSDate date]] ?: @""];
+    }
+
+    // 农历显示类型：1=月日 2=天干地支年+月日
+    NSInteger lunar = BCInt(@"timeLunarType", 0);
+    if (lunar > 0) {
+        NSCalendar *cal = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierChinese];
+        NSDateComponents *c = [cal components:(NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitYear)
+                                     fromDate:[NSDate date]];
+        static NSArray *months = nil;
+        static NSArray *stems = nil;
+        static NSArray *branches = nil;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            months = @[@"正",@"二",@"三",@"四",@"五",@"六",@"七",@"八",@"九",@"十",@"冬",@"腊"];
+            stems = @[@"甲",@"乙",@"丙",@"丁",@"戊",@"己",@"庚",@"辛",@"壬",@"癸"];
+            branches = @[@"子",@"丑",@"寅",@"卯",@"辰",@"巳",@"午",@"未",@"申",@"酉",@"戌",@"亥"];
+        });
+        NSInteger mi = MAX(0, c.month - 1);
+        if (mi >= 12) mi = 11;
+        NSString *md = [NSString stringWithFormat:@"%@月%ld", months[(NSUInteger)mi], (long)c.day];
+        if (lunar == 2) {
+            NSInteger yi = (c.year - 1) % 10; if (yi < 0) yi += 10;
+            NSInteger zi = (c.year - 1) % 12; if (zi < 0) zi += 12;
+            [out appendFormat:@" %@%@年%@", stems[(NSUInteger)yi], branches[(NSUInteger)zi], md];
+        } else {
+            [out appendFormat:@" %@", md];
+        }
+    }
+    return out;
 }
 
 /// 解析代码串里的一个模块：(text=HH:mm,size=19,weight=7,color=#FFFFFF)
@@ -147,8 +186,17 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code) {
         if (weight <= 0) weight = 7;
         UIColor *color = m[@"color"] ? BCColorFromHex(m[@"color"], [UIColor whiteColor])
                                      : [UIColor whiteColor];
-        UIFont *font = [UIFont systemFontOfSize:size
-                                        weight:((CGFloat)weight) / 7.0 * 0.6 + 0.2];
+        NSInteger fontStyle = BCInt(@"timeFontStyle", 0);
+        UIFont *font = nil;
+        if (fontStyle == 1) {
+            font = [UIFont monospacedDigitSystemFontOfSize:size
+                                                    weight:((CGFloat)weight) / 7.0 * 0.6 + 0.2];
+        } else if (fontStyle == 2) {
+            font = [UIFont boldSystemFontOfSize:size];
+        } else {
+            font = [UIFont systemFontOfSize:size
+                                     weight:((CGFloat)weight) / 7.0 * 0.6 + 0.2];
+        }
         NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
         ps.lineSpacing = lineSpacing;
         ps.alignment = NSTextAlignmentCenter;
@@ -293,7 +341,31 @@ static void BCRegisterStatusBar(id sb) {
     NSString *code = BCString(@"timeCode", @"({text=HH:mm,size=19,weight=7})");
     NSAttributedString *styled = BCStyledTextFromCode(code);
 
+    BOOL lockShow = BCBool(@"timeLockScreenShow", NO);
+    BOOL activityShow = BCBool(@"timeActivityView", NO);
+
     for (id bar in [_bars allObjects]) {
+        // 判断状态栏所在场景：lock / activity / home
+        NSString *scene = @"home";
+        UIView *barView = [bar isKindOfClass:[UIView class]] ? (UIView *)bar : nil;
+        if (barView != nil) {
+            UIView *sup = barView.superview;
+            while (sup != nil) {
+                NSString *cn = NSStringFromClass([sup class]);
+                if ([cn rangeOfString:@"LockScreen" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                    scene = @"lock"; break;
+                }
+                if ([cn rangeOfString:@"Activity" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                    [cn rangeOfString:@"CoverSheet" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                    scene = @"activity"; break;
+                }
+                sup = sup.superview;
+            }
+        }
+        // 关掉对应场景的自定义时间，让系统原生显示接管
+        if ([scene isEqualToString:@"lock"] && !lockShow) continue;
+        if ([scene isEqualToString:@"activity"] && !activityShow) continue;
+
         for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
             label.attributedText = styled;
 
@@ -320,8 +392,59 @@ static void BCRegisterStatusBar(id sb) {
             label.textAlignment = (align == 0) ? NSTextAlignmentLeft
                                : (align == 2) ? NSTextAlignmentRight
                                               : NSTextAlignmentCenter;
+
+            // 水平自动适应：宽度按内容自适应，忽略面板里的固定宽度
+            if (BCBool(@"timeAutoFit", NO)) {
+                CGSize fit = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, h)];
+                label.bounds = CGRectMake(0, 0, MAX(20.0, fit.width), h);
+            }
         }
+
+        // 系统图标开关：按 identifier 隐藏 / 显示状态栏图标
+        BOOL showSystem = BCBool(@"timeShowSystemIcons", NO);
+        [self setSystemIconsVisible:showSystem inStatusBar:bar];
+
+        // 铃铛图标位置：把 QuietMode / Bell indicator 按 X 偏移移动
+        CGFloat bellX = BCDouble(@"timeBellPositionX", 0.0);
+        if (bellX != 0.0) [self moveBellIndicatorByX:bellX inStatusBar:bar];
     }
+}
+
+/// 隐藏 / 显示系统状态栏图标（电池、Wi-Fi、蜂窝等）。
+/// 用 accessibilityIdentifier / className 匹配，避免硬编码私有 ivar。
+- (void)setSystemIconsVisible:(BOOL)visible inStatusBar:(id)statusBar {
+    if (![statusBar isKindOfClass:[UIView class]]) return;
+    UIView *root = (UIView *)statusBar;
+    [self walkViews:root block:^(UIView *v) {
+        NSString *ident = v.accessibilityIdentifier ?: @"";
+        NSString *cls = NSStringFromClass([v class]);
+        BOOL isIcon = ([ident rangeOfString:@"Battery" options:NSCaseInsensitiveSearch].location != NSNotFound) ||
+                      ([ident rangeOfString:@"Wifi" options:NSCaseInsensitiveSearch].location != NSNotFound) ||
+                      ([ident rangeOfString:@"Cellular" options:NSCaseInsensitiveSearch].location != NSNotFound) ||
+                      ([cls rangeOfString:@"Battery" options:NSCaseInsensitiveSearch].location != NSNotFound) ||
+                      ([cls rangeOfString:@"Signal" options:NSCaseInsensitiveSearch].location != NSNotFound);
+        if (isIcon) v.hidden = !visible;
+    }];
+}
+
+/// 铃铛（静音 / 勿扰）图标位置：找 QuietMode indicator 视图改 transform。
+- (void)moveBellIndicatorByX:(CGFloat)dx inStatusBar:(id)statusBar {
+    if (![statusBar isKindOfClass:[UIView class]]) return;
+    [self walkViews:(UIView *)statusBar block:^(UIView *v) {
+        NSString *ident = v.accessibilityIdentifier ?: @"";
+        NSString *cls = NSStringFromClass([v class]);
+        BOOL isBell = ([ident rangeOfString:@"Quiet" options:NSCaseInsensitiveSearch].location != NSNotFound) ||
+                      ([ident rangeOfString:@"Bell" options:NSCaseInsensitiveSearch].location != NSNotFound) ||
+                      ([cls rangeOfString:@"QuietMode" options:NSCaseInsensitiveSearch].location != NSNotFound);
+        if (isBell) {
+            v.transform = CGAffineTransformMakeTranslation(dx, 0.0);
+        }
+    }];
+}
+
+- (void)walkViews:(UIView *)view block:(void (^)(UIView *))block {
+    block(view);
+    for (UIView *sub in view.subviews) [self walkViews:sub block:block];
 }
 
 @end

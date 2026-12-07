@@ -1062,6 +1062,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.2.4  时间页全部 21 项真实 Hook：锁屏 / 铃铛 / 活动视图 /\n"
+                                   "       系统图标 / 农历 / 语言 / 字体全部生效\n"
                                    "1.2.3  时间显示设置真实 Hook：状态栏时间按代码 / 位置 /\n"
                                    "       字体 / 颜色 / 每秒刷新全部生效\n"
                                    "1.1.3  隐藏系统原生满宽分隔线，全局只保留自绘淡灰细线\n"
