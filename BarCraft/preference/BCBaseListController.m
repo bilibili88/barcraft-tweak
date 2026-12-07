@@ -1062,6 +1062,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.1.3  隐藏系统原生满宽分隔线，全局只保留自绘淡灰细线\n"
                                    "1.1.2  全局分隔线统一：所有滑块行都显示淡灰细线\n"
                                    "1.1.1  分隔线统一为参考图细淡发丝线：1 物理像素、\n"
                                    "       左右对称贯通，关闭系统原生分隔线避免双线灰段\n"

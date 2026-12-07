@@ -136,6 +136,19 @@
     return self;
 }
 
+/// 隐藏系统原生分隔线。
+/// grouped/plain 表格会给每个 cell 塞一条满宽的 _UITableViewCellSeparatorView
+/// （UIImageView，高 <= 1pt）。它和我们自绘的缩进淡线叠在一起，
+/// 就是「下面几条线满了、还灰蒙蒙」的原因。只留自绘那一条。
+- (void)bc_hideSystemSeparator {
+    for (UIView *view in self.subviews) {
+        if (![view isKindOfClass:[UIImageView class]]) continue;
+        if (CGRectGetHeight(view.frame) <= 1.5 && CGRectGetWidth(view.frame) > 40.0) {
+            view.hidden = YES;
+        }
+    }
+}
+
 /// 设置是否显示底部细分隔线
 - (void)setShowsSeparator:(BOOL)showsSeparator {
     _separatorLine.hidden = !showsSeparator;
@@ -310,6 +323,7 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    [self bc_hideSystemSeparator];
 
     CGRect bounds = self.contentView.bounds;
     CGFloat width = CGRectGetWidth(bounds);

@@ -69,6 +69,16 @@
     return [UIColor colorWithWhite:0.9 alpha:1.0];
 }
 
+/// 隐藏系统原生满宽分隔线
+- (void)bc_hideSystemSeparator {
+    for (UIView *view in self.subviews) {
+        if (![view isKindOfClass:[UIImageView class]]) continue;
+        if (CGRectGetHeight(view.frame) <= 1.5 && CGRectGetWidth(view.frame) > 40.0) {
+            view.hidden = YES;
+        }
+    }
+}
+
 - (void)applyCode:(NSString *)code
            titles:(NSArray<NSString *> *)titles
            actions:(NSArray<NSString *> *)actions
@@ -152,6 +162,7 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    [self bc_hideSystemSeparator];
 
     CGFloat width = CGRectGetWidth(self.contentView.bounds);
     CGFloat height = CGRectGetHeight(self.contentView.bounds);

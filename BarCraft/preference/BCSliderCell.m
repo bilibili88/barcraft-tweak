@@ -193,6 +193,16 @@
     #pragma clang diagnostic pop
 }
 
+/// 隐藏系统原生满宽分隔线，只保留自绘的缩进淡线
+- (void)bc_hideSystemSeparator {
+    for (UIView *view in self.subviews) {
+        if (![view isKindOfClass:[UIImageView class]]) continue;
+        if (CGRectGetHeight(view.frame) <= 1.5 && CGRectGetWidth(view.frame) > 40.0) {
+            view.hidden = YES;
+        }
+    }
+}
+
 - (void)setCardRoundsTop:(BOOL)roundsTop bottom:(BOOL)roundsBottom {
     self.roundsTop = roundsTop;
     self.roundsBottom = roundsBottom;
@@ -216,6 +226,7 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    [self bc_hideSystemSeparator];
 
     CGFloat width = CGRectGetWidth(self.contentView.bounds);
     CGFloat height = CGRectGetHeight(self.contentView.bounds);
