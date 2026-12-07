@@ -102,7 +102,7 @@ PAGES["Time"] = page("时间设置", [
  sw("仅在桌面显示","timeDesktopOnly",False,sub="开启后只在主屏幕显示，进入 App 后自动隐藏"),
  sel("横屏显示模式","timeLandscapeMode",["不使用","随设备旋转"],[0,1]),
  sel("旋转角度","timeLandscapeAngle",["自动","0°","90°","180°","270°"],[0,1,2,3,4]),
- txt("时间代码","timeCode","({text=HH:mm,size=19,weight=7})"),
+ txt("时间代码","timeCode","({text=HH:mm,size=14,weight=7})"),
  grp("管理"),
  btn("时间样式管理","manageTimeStyles"),
  btn("重置本页设置","resetTime"),

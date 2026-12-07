@@ -181,7 +181,8 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code) {
         NSString *tpl = m[@"text"] ?: @"HH:mm";
         NSString *text = BCFormatTemplate(tpl);
         CGFloat size = [m[@"size"] doubleValue];
-        if (size <= 0.0) size = 19.0;
+        // 系统状态栏时间约 14-15pt。默认给 14，避免安装后时间比原生明显变大。
+        if (size <= 0.0) size = 14.0;
         NSInteger weight = [m[@"weight"] integerValue];
         if (weight <= 0) weight = 7;
         UIColor *color = m[@"color"] ? BCColorFromHex(m[@"color"], [UIColor whiteColor])
@@ -338,7 +339,7 @@ static void BCRegisterStatusBar(id sb) {
     NSTimeInterval want = BCBool(@"timeRefreshEverySecond", NO) ? 1.0 : 60.0;
     if (fabs(_timer.timeInterval - want) > 0.1) [self startTimer];
 
-    NSString *code = BCString(@"timeCode", @"({text=HH:mm,size=19,weight=7})");
+    NSString *code = BCString(@"timeCode", @"({text=HH:mm,size=14,weight=7})");
     NSAttributedString *styled = BCStyledTextFromCode(code);
 
     BOOL lockShow = BCBool(@"timeLockScreenShow", NO);
@@ -369,14 +370,23 @@ static void BCRegisterStatusBar(id sb) {
         for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
             label.attributedText = styled;
 
+            // 默认完全保留系统 label 的原生 bounds / center，不再强制撑成 80x40。
+            // 只有用户显式调过位置或宽高（偏好里确实存过对应键）才改，避免安装后时间变大。
             CGFloat x = BCDouble(@"timeXOffset", 0.0);
             CGFloat y = BCDouble(@"timeYOffset", 0.0);
+            if (x != 0.0 || y != 0.0) {
+                label.transform = CGAffineTransformMakeTranslation(x, y);
+            }
+
+            // 用「值是否偏离默认」判断，而不是键是否存在：面板「存档」会把默认值
+            // 也写进偏好，若用键存在判断，默认 80x40 会被重新应用、时间又被撑大。
             CGFloat w = BCDouble(@"timeWidth", 80.0);
             CGFloat h = BCDouble(@"timeHeight", 40.0);
-            if (w < 20.0) w = 20.0;
-            if (h < 12.0) h = 12.0;
-            label.bounds = CGRectMake(0, 0, w, h);
-            label.transform = CGAffineTransformMakeTranslation(x, y);
+            if (fabs(w - 80.0) > 0.5 || fabs(h - 40.0) > 0.5) {
+                if (w < 20.0) w = 20.0;
+                if (h < 12.0) h = 12.0;
+                label.bounds = CGRectMake(0, 0, w, h);
+            }
 
             CGFloat radius = BCDouble(@"timeCornerRadius", 0.0);
             label.layer.cornerRadius = radius;
@@ -395,14 +405,17 @@ static void BCRegisterStatusBar(id sb) {
 
             // 水平自动适应：宽度按内容自适应，忽略面板里的固定宽度
             if (BCBool(@"timeAutoFit", NO)) {
-                CGSize fit = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, h)];
-                label.bounds = CGRectMake(0, 0, MAX(20.0, fit.width), h);
+                CGSize fit = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, 120.0)];
+                label.bounds = CGRectMake(0, 0, MAX(20.0, fit.width),
+                                          CGRectGetHeight(label.bounds) > 0.0
+                                              ? CGRectGetHeight(label.bounds) : 40.0);
             }
         }
 
-        // 系统图标开关：按 identifier 隐藏 / 显示状态栏图标
-        BOOL showSystem = BCBool(@"timeShowSystemIcons", NO);
-        [self setSystemIconsVisible:showSystem inStatusBar:bar];
+        // 注意：绝不隐藏电池 / Wi-Fi / 蜂窝等核心系统图标。
+        // 面板里的 timeShowSystemIcons 语义是「在时间后面显示定位、勿扰等附加图标」，
+        // 与核心系统图标无关，之前移植时用它隐藏 Battery/WiFi/Cellular 是错误的，
+        // 会导致安装后电池图标消失，这里彻底移除该调用。
 
         // 铃铛图标位置：把 QuietMode / Bell indicator 按 X 偏移移动
         CGFloat bellX = BCDouble(@"timeBellPositionX", 0.0);

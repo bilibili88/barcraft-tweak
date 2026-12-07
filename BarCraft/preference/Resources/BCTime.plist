@@ -422,7 +422,7 @@
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<string>({text=HH:mm,size=19,weight=7})</string>
+			<string>({text=HH:mm,size=14,weight=7})</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
@@ -869,7 +869,7 @@
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<string>({text=HH:mm,size=19,weight=7})</string>
+			<string>({text=HH:mm,size=14,weight=7})</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>

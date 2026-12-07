@@ -15,9 +15,20 @@
 #import "BCFooterView.h"
 #import <spawn.h>
 #import <objc/runtime.h>
+#import <CoreFoundation/CoreFoundation.h>
 
 /// 附件控件 tag 基准值，用来把回调事件还原回具体的 row
 static NSInteger const BCTagBase = 700000;
+
+/// 偏好写完后通知 SpringBoard 里的 Hook 立即重绘。
+/// Hook 侧 BCRegisterPrefsObserver 监听同名 Darwin 通知；面板以前从不发，
+/// 导致「生效」只能靠 respring。发出后无需重启即可应用设置。
+static void BCPostPrefsChanged(void) {
+    CFNotificationCenterPostNotification(
+        CFNotificationCenterGetDarwinNotifyCenter(),
+        CFSTR("com.research.barcraft.prefs.changed"),
+        NULL, NULL, YES);
+}
 
 @interface BCBaseListController () <UITextFieldDelegate>
 
@@ -305,8 +316,14 @@ static NSInteger const BCTagBase = 700000;
         [[UIBarButtonItem alloc] initWithTitle:@"生效"
                                          style:UIBarButtonItemStylePlain
                                         target:self
-                                        action:@selector(applyAndRespring)];
-    self.navigationItem.rightBarButtonItems = @[archive, apply];
+                                        action:@selector(applySettings)];
+    // 「导出」放最右：把全部 BarCraft 偏好导出成 plist 文件，供备份 / 迁移。
+    UIBarButtonItem *export =
+        [[UIBarButtonItem alloc] initWithTitle:@"导出"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(exportArchive)];
+    self.navigationItem.rightBarButtonItems = @[export, archive, apply];
 }
 
 - (void)showPaneMenu {
@@ -979,23 +996,77 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     [self showMessageWithTitle:@"通用图标" message:@"可在 text 里直接写 SF Symbols 名称，例如 moon.fill、sun.fill。"];
 }
 
-/// 导航栏「存档」：把本页所有值写入偏好并提示
+/// 导航栏「存档」：把本页所有值写入偏好并通知 Hook。
+/// 语义按用户描述 = 保存当前页面的设置；写完 post Darwin 通知，
+/// 这样存档即生效，不用重启 SpringBoard。
 - (void)archivePage {
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
     for (BCPaneSection *section in self.paneSections) {
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             NSUserDefaults *defaults = [self defaultsForRow:row];
             id value = [self storedValueForRow:row];
-            if (value != nil) [defaults setObject:value forKey:row.key];
+            if (value != nil) {
+                [defaults setObject:value forKey:row.key];
+                // 兜底：时间页的键再同步进固定 suite，保证 Hook 侧一定读得到，
+                // 即使 row.defaults 因 plist 写法差异没带上 suite。
+                if ([row.key hasPrefix:@"time"]) [suite setObject:value forKey:row.key];
+            }
         }
     }
-    [self showMessageWithTitle:@"存档" message:@"已保存本页所有设置。"];
+    [suite synchronize];
+    BCPostPrefsChanged();
+    [self showMessageWithTitle:@"存档" message:@"已保存本页所有设置，状态栏已刷新。"];
 }
 
-/// 导航栏「生效」：重启 SpringBoard 让设置生效
-- (void)applyAndRespring {
+/// 导航栏「生效」：把改好的设置落盘并立即让 Hook 应用。
+/// 不再 respring —— Hook 监听 Darwin 通知即时重绘，重启只会拖慢并可能进安全模式。
+- (void)applySettings {
     [self archivePage];
-    [self respring];
+}
+
+/// 导航栏「导出」：把全部 BarCraft 偏好导出成 plist 文件并调起系统分享。
+- (void)exportArchive {
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
+    NSMutableDictionary *archive = [NSMutableDictionary dictionary];
+    NSDictionary *all = [suite dictionaryRepresentation];
+    for (NSString *key in all) {
+        // 只导出 BarCraft 自己的键，避免把 NSUserDefaults 的系统内部键一起带出去。
+        if ([key hasPrefix:@"time"] || [key hasPrefix:@"bc"] ||
+            [key rangeOfString:@"barcraft" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            archive[key] = all[key];
+        }
+    }
+
+    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+    [fmt setDateFormat:@"yyyyMMdd-HHmmss"];
+    NSString *name = [NSString stringWithFormat:@"BarCraft-%@-%@.plist",
+                      BC_VERSION_STRING, [fmt stringFromDate:[NSDate date]]];
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+
+    NSError *error = nil;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:archive
+                                                             format:NSPropertyListXMLFormat_v1_0
+                                                            options:0
+                                                              error:&error];
+    if (data == nil || ![data writeToFile:path atomically:YES]) {
+        [self showMessageWithTitle:@"导出失败"
+                           message:error.localizedDescription ?: @"无法写入临时文件。"];
+        return;
+    }
+
+    NSURL *url = [NSURL fileURLWithPath:path];
+    UIActivityViewController *activity =
+        [[UIActivityViewController alloc] initWithActivityItems:@[url]
+                                          applicationActivities:nil];
+    UIPopoverPresentationController *popover = activity.popoverPresentationController;
+    if (popover != nil) {
+        popover.sourceView = self.view;
+        popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+                                        CGRectGetMaxY(self.view.bounds) - 40.0, 1.0, 1.0);
+        popover.permittedArrowDirections = 0;
+    }
+    [self presentViewController:activity animated:YES completion:nil];
 }
 
 - (void)resetPage {
@@ -1054,7 +1125,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
                                    "原创 iOS 状态栏定制 Tweak，零第三方依赖。\n"
-                                   "当前为纯面板版本：设置项全部可读写，状态栏 Hook 尚未启用。",
+                                   "时间显示设置已接入 SpringBoard 真实 Hook，改好点「生效」即时刷新。",
                                    BC_VERSION_STRING];
     [self showMessageWithTitle:@"关于 BarCraft" message:message];
 }
@@ -1062,6 +1133,10 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.2.5  修复安装后电池图标消失（不再误隐藏系统图标）；\n"
+                                   "       时间默认字号改 14pt、不再强制撑大 label；\n"
+                                   "       「生效/存档」写入即通知 Hook 即时刷新，无需 respring；\n"
+                                   "       新增「导出」按钮导出全部偏好为 plist\n"
                                    "1.2.4  时间页全部 21 项真实 Hook：锁屏 / 铃铛 / 活动视图 /\n"
                                    "       系统图标 / 农历 / 语言 / 字体全部生效\n"
                                    "1.2.3  时间显示设置真实 Hook：状态栏时间按代码 / 位置 /\n"
