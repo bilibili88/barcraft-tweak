@@ -36,8 +36,8 @@ static NSInteger const BCTagBase = 700000;
     [self bc_writeLog:[NSString stringWithFormat:
         @"[BarCraft] panel bundle loaded path=%@ PSListController=%@ PSViewController=%@",
         [[NSBundle bundleForClass:self] bundlePath],
-        NSClassFromString(@"PSListController") ?: @"(nil)",
-        NSClassFromString(@"PSViewController") ?: @"(nil)"]];
+        NSClassFromString(@"PSListController") ? @"linked" : @"(nil)",
+        NSClassFromString(@"PSViewController") ? @"linked" : @"(nil)"]];
 }
 
 + (void)bc_writeLog:(NSString *)line {

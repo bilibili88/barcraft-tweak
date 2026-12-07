@@ -14,4 +14,9 @@
 /// @param leftInset 文字左边缘距离表格左边缘的距离（用来对齐卡片标题）
 - (instancetype)initWithText:(NSString *)text leftInset:(CGFloat)leftInset;
 
+/// 按同样的字体 / 缩进计算 footer 需要的高度（含上下留白）
++ (CGFloat)heightForText:(NSString *)text
+                   width:(CGFloat)width
+               leftInset:(CGFloat)leftInset;
+
 @end
