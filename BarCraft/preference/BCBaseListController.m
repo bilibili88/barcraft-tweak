@@ -41,22 +41,23 @@ static void BCPostPrefsChanged(void) {
     [super viewDidLoad];
     UIColor *background = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
     self.view.backgroundColor = background;
-    self.preferredContentSize = CGSizeMake(164.0, 128.0);
+    // Match NiceBarX compact menu: about 124pt wide, 52pt per row.
+    self.preferredContentSize = CGSizeMake(124.0, 104.0);
     NSArray<NSString *> *titles = @[@"安全注销", @"更新日志"];
     for (NSUInteger index = 0; index < titles.count; index++) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         button.translatesAutoresizingMaskIntoConstraints = NO;
         [button setTitle:titles[index] forState:UIControlStateNormal];
         [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        button.titleLabel.font = [UIFont systemFontOfSize:22.0];
+        button.titleLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightRegular];
         button.tag = index;
         [button addTarget:self action:@selector(selectItem:) forControlEvents:UIControlEventTouchUpInside];
         [self.view addSubview:button];
         [NSLayoutConstraint activateConstraints:@[
             [button.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
             [button.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-            [button.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:index * 64.0],
-            [button.heightAnchor constraintEqualToConstant:64.0]
+            [button.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:index * 52.0],
+            [button.heightAnchor constraintEqualToConstant:52.0]
         ]];
     }
     UIView *line = [[UIView alloc] init];
@@ -66,7 +67,7 @@ static void BCPostPrefsChanged(void) {
     [NSLayoutConstraint activateConstraints:@[
         [line.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [line.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [line.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:64.0],
+        [line.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:52.0],
         [line.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale]
     ]];
 }
@@ -508,7 +509,7 @@ static void BCPostPrefsChanged(void) {
     if (self.presentedViewController) return;
     BCCompactMenuController *menu = [[BCCompactMenuController alloc] init];
     menu.modalPresentationStyle = UIModalPresentationPopover;
-    menu.preferredContentSize = CGSizeMake(164.0, 128.0);
+    menu.preferredContentSize = CGSizeMake(124.0, 104.0);
     __weak __typeof(self) weakSelf = self;
     menu.selectionHandler = ^(NSInteger index) {
         if (index == 0) [weakSelf respring];
@@ -518,6 +519,8 @@ static void BCPostPrefsChanged(void) {
     popover.barButtonItem = self.navigationItem.rightBarButtonItem;
     popover.permittedArrowDirections = UIPopoverArrowDirectionUp;
     popover.backgroundColor = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
+    // Keep the compact reference geometry on iPhone instead of expanding into a sheet.
+    menu.view.bounds = CGRectMake(0.0, 0.0, 124.0, 104.0);
     popover.delegate = self;
     [self presentViewController:menu animated:YES completion:nil];
 }
@@ -1394,6 +1397,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.2.9  缩小安全注销、更新日志菜单：宽124点、每行52点、字号16点。\n"
                                    "1.2.8  菜单改为右上角深灰箭头浮窗；更新日志改为版本分组滚动页面，底部固定关闭按钮；移除卡片行间阴影带，统一淡灰细分隔线。\n"
                                    "1.2.7  菜单仅保留安全注销和更新日志，移除强制终止进程。\n"
                                    "1.2.6  按 NiceBarX 反编译对齐 hook 链：\n"
