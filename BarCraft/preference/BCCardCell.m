@@ -392,13 +392,14 @@
         textLeft = textLeft + BCCardIconSize + BCCardIconTextGap;
     }
 
-    // 右侧占用宽度：箭头 或 附件控件
+    // 右侧占用宽度：箭头固定在最右，多值行的值标签紧挨箭头左侧。
+    // 图二里「自定锁屏方式 / 不使用 >」就是值 + 箭头同时出现。
     CGFloat rightUsed = 0.0;
     if (!self.chevronView.hidden) {
         rightUsed = 8.0;
         self.chevronView.frame = CGRectMake(CGRectGetMaxX(cardFrame) - BCCardRightPadding - rightUsed,
-                                            (height - 15.0) / 2.0,
-                                            rightUsed, 15.0);
+                                             (height - 15.0) / 2.0,
+                                             rightUsed, 15.0);
     }
 
     if (self.accessoryContainer != nil) {
@@ -410,10 +411,12 @@
         if (accessoryWidth <= 0.0) accessoryWidth = 120.0;
         if (accessoryHeight <= 0.0) accessoryHeight = 30.0;
         if (accessoryWidth > 160.0) accessoryWidth = 160.0;
-        self.accessoryContainer.frame = CGRectMake(CGRectGetMaxX(cardFrame) - accessoryWidth - BCCardRightPadding,
-                                                   (height - accessoryHeight) / 2.0,
-                                                   accessoryWidth, accessoryHeight);
-        rightUsed = accessoryWidth + 8.0;
+        // 附件右缘停在箭头左侧；没有箭头时贴卡片右内边距
+        CGFloat accessoryRight = CGRectGetMaxX(cardFrame) - BCCardRightPadding - rightUsed;
+        self.accessoryContainer.frame = CGRectMake(accessoryRight - accessoryWidth,
+                                                    (height - accessoryHeight) / 2.0,
+                                                    accessoryWidth, accessoryHeight);
+        rightUsed += accessoryWidth + 8.0;
     }
 
     CGFloat textWidth = CGRectGetMaxX(cardFrame) - BCCardRightPadding - textLeft - rightUsed;

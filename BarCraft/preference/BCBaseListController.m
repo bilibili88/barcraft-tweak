@@ -1024,11 +1024,17 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     UIImage *rowIcon = self.rootPane ? [self iconForRow:row] : nil;
     NSString *rowEmoji = self.rootPane ? row.emoji : nil;
 
+    // 图二：3 项以上的多值行显示「当前值 >」，所以值按钮与箭头同时出现。
+    // 开关 / 分段 / 输入框行不显示箭头，避免和附件重叠。
+    BOOL wantsChevron = row.childController.length > 0;
+    if ([row.cellName isEqualToString:@"PSMultiValueSpecifier"] && row.titles.count > 2) {
+        wantsChevron = YES;
+    }
     [cell applyIcon:rowIcon
               emoji:rowEmoji
               title:[self resolveVersionPlaceholder:row.label]
            subtitle:detail
-            chevron:(row.childController.length > 0)
+            chevron:wantsChevron
       accessoryView:[self accessoryViewForRow:row indexPath:indexPath]];
 
     return cell;
