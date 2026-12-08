@@ -20,6 +20,9 @@
 
 static NSString *const BCSuite = @"com.research.barcraft.prefs";
 
+// 实用功能设置：BCUtilityHooks.m 提供，与 NiceBarX 原包 key 一一对应
+extern void BCUtilityHooksInstall(void);
+
 #pragma mark - 日志
 
 static void BCLog(const char *stage) {
@@ -552,6 +555,8 @@ static void BCRegisterPrefsObserver(void) {
 
 %ctor {
     BCLog("hook build: dylib loaded");
+    BCUtilityHooksInstall();
+    BCLog("utility hooks installed");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];

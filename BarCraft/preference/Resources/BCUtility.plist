@@ -8,7 +8,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>系统行为</string>
+			<string>锁屏与低电量</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -18,14 +18,14 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityLockScreenMode</string>
+			<string>ntl_clicklockscreen</string>
 			<key>label</key>
-			<string>锁定屏幕模式</string>
+			<string>自定锁屏方式</string>
 			<key>titles</key>
 			<array>
 				<string>不使用</string>
-				<string>轻触锁定</string>
-				<string>双击锁定</string>
+				<string>双击屏幕</string>
+				<string>轻点翻页点</string>
 			</array>
 			<key>values</key>
 			<array>
@@ -33,6 +33,38 @@
 				<integer>1</integer>
 				<integer>2</integer>
 			</array>
+			<key>detail</key>
+			<string>可同时选择多种锁屏方式</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_savemodel</string>
+			<key>label</key>
+			<string>自定低电模式</string>
+			<key>titles</key>
+			<array>
+				<string>不启用</string>
+				<string>锁屏开启,解锁关闭</string>
+				<string>锁屏关闭,解锁开启</string>
+				<string>始终保持低电量模式</string>
+				<string>按电量开启或关闭</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+			</array>
+			<key>detail</key>
+			<string>可选择一种自动打开或关闭低电量模式的方式</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -42,9 +74,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityLowBatteryNotice</string>
+			<string>LPM_LOCK_TIME</string>
 			<key>label</key>
-			<string>低电量提示</string>
+			<string>低电锁屏时间</string>
+			<key>detail</key>
+			<string>开启低电模式后自定义系统锁屏时间</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -54,9 +88,9 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityDisableShutter</string>
+			<string>LOWER_MODE_TOAST</string>
 			<key>label</key>
-			<string>禁用相机快门声</string>
+			<string>替换低电弹窗</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -66,9 +100,9 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityFlashlight</string>
+			<string>POWER_CONNECTED_TOAST</string>
 			<key>label</key>
-			<string>启用手电筒</string>
+			<string>充电小窗提示</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -78,9 +112,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilitySilentNotice</string>
+			<string>SHOW_CHARGE_TIME</string>
 			<key>label</key>
-			<string>静音模式提示</string>
+			<string>预计充电时间</string>
+			<key>detail</key>
+			<string>在锁屏界面显示预计电池充满所需的时间</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -90,9 +126,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityDNDNotice</string>
+			<string>autounlockon</string>
 			<key>label</key>
-			<string>勿扰模式提示</string>
+			<string>解锁进入主屏</string>
+			<key>detail</key>
+			<string>面容解锁成功后进入主屏幕</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -102,99 +140,709 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityLockScreen</string>
+			<string>autounlockdelay</string>
 			<key>label</key>
-			<string>锁紧屏幕</string>
+			<string>延时解锁</string>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
+			<string>PSMultiValueSpecifier</string>
 			<key>default</key>
-			<false/>
+			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityDoublePower</string>
+			<string>UNLOCK_FAIL_DO</string>
 			<key>label</key>
-			<string>双击电源键</string>
+			<string>面容解锁失败</string>
+			<key>titles</key>
+			<array>
+				<string>进入密码界面</string>
+				<string>重试</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
+			<string>PSMultiValueSpecifier</string>
 			<key>default</key>
-			<false/>
+			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityCameraWatermark</string>
+			<string>DISABLE_THIS_FUNCTION</string>
 			<key>label</key>
-			<string>相机水印</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>utilityHideNotch</string>
-			<key>label</key>
-			<string>隐藏刘海</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>utilityCallRecordNotice</string>
-			<key>label</key>
-			<string>通话录音提示</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>utilityDisableLowBattery</string>
-			<key>label</key>
-			<string>禁用低电量提示</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>utilityHideUpdateNotice</string>
-			<key>label</key>
-			<string>隐藏系统更新提醒</string>
+			<string>这些状态禁用</string>
+			<key>titles</key>
+			<array>
+				<string>锁屏时</string>
+				<string>横屏时</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+			<key>detail</key>
+			<string>在这些状态下禁用这组手势</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>说明</string>
+			<string>桌面与手势</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hideacviews</string>
+			<key>label</key>
+			<string>隐藏活动视图</string>
+			<key>detail</key>
+			<string>隐藏左上角时间底下的绿色或蓝色活动视图</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DISABLE_PULL_SEARCH</string>
+			<key>label</key>
+			<string>禁用下拉搜索</string>
+			<key>detail</key>
+			<string>禁止下拉打开搜索界面</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hidelockscreenrtbar</string>
+			<key>label</key>
+			<string>禁用右上横条</string>
+			<key>detail</key>
+			<string>去掉锁屏界面右上角小横条</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hidebtmbar</string>
+			<key>label</key>
+			<string>禁用底部横条</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hidebackapp</string>
+			<key>label</key>
+			<string>禁用返回按纽</string>
+			<key>detail</key>
+			<string>禁用左上角返回按纽</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_clickunlockscreen</string>
+			<key>label</key>
+			<string>双击屏幕亮屏</string>
+			<key>detail</key>
+			<string>需先开启系统原生的单击亮屏功能</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_ICON_TOOLS</string>
+			<key>label</key>
+			<string>桌面图标增强</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>RESTORE_LAYOUT</string>
+			<key>label</key>
+			<string>保存 App 布局</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>disabletodayView</string>
+			<key>label</key>
+			<string>禁用负一屏</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>disableapplibrary</string>
+			<key>label</key>
+			<string>禁用资源库</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>disablesbsensor</string>
+			<key>label</key>
+			<string>禁用活动指示</string>
+			<key>detail</key>
+			<string>禁用麦克风和相机指示点</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>hidewidgetname</string>
+			<key>label</key>
+			<string>禁用组件名字</string>
+			<key>detail</key>
+			<string>去掉桌面小组件名字</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>HIDE_PAGE_LIST_VIEW</string>
+			<key>label</key>
+			<string>隐藏桌面翻页</string>
+			<key>detail</key>
+			<string>隐藏桌面翻页点和搜索栏</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>BACK_TO_APERTURE</string>
+			<key>label</key>
+			<string>返回到灵动岛</string>
+			<key>detail</key>
+			<string>APP返回桌面的动画效果改为返回到灵动岛</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DONT_ALLOW_EDIT_WALLPAPER</string>
+			<key>label</key>
+			<string>禁用编辑壁纸</string>
+			<key>detail</key>
+			<string>在锁屏界面禁用长按屏幕进入壁纸修改的功能</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DONT_ALLOW_HSEDIT</string>
+			<key>label</key>
+			<string>禁用桌面编辑</string>
+			<key>detail</key>
+			<string>禁止在桌面空白处长按进入桌面图标编辑模式</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>CGTIME_OFFSETY</string>
+			<key>label</key>
+			<string>模块上下位移</string>
+			<key>titles</key>
+			<array>
+				<string>0</string>
+				<string>-10</string>
+				<string>-20</string>
+				<string>-30</string>
+				<string>10</string>
+				<string>20</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+				<integer>5</integer>
+			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>已实现：隐藏刘海、低电量提示。其余开关（相机水印、快门声、双击电源键、系统更新提醒等）依赖相机/电话/按键等其他进程的额外 Hook，本版本未包含，修改不会生效。</string>
+			<key>label</key>
+			<string>隐私与安全</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hidecopytag</string>
+			<key>label</key>
+			<string>屏蔽粘贴提示</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DISABLE_PASTE_ALERT</string>
+			<key>label</key>
+			<string>禁用粘贴提示</string>
+			<key>detail</key>
+			<string>禁用iOS16+应用程序里的粘贴提示</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DEL_PHOTO_DIRECTLY</string>
+			<key>label</key>
+			<string>彻底删除照片</string>
+			<key>detail</key>
+			<string>彻底删除的照片无法恢复,请慎重选择</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>SHUTTER_SOUND_OFF</string>
+			<key>label</key>
+			<string>禁用拍照声音</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>VPN_COLOR_TIP</string>
+			<key>label</key>
+			<string>颜色显示VPN</string>
+			<key>detail</key>
+			<string>VPN开启后WIFI图标和数据标识将显示绿色</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DIS_TEST_APP_TIP</string>
+			<key>label</key>
+			<string>去掉App黄点</string>
+			<key>detail</key>
+			<string>去掉TestFilght中下载的App前面的小黄点</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>WX_BLOCK_REVOKE</string>
+			<key>label</key>
+			<string>禁用消息撤回</string>
+			<key>detail</key>
+			<string>防wx消息撤回</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_FACE_PAY</string>
+			<key>label</key>
+			<string>开启面容支付</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>HIDE_LIGHT_CAMERA</string>
+			<key>label</key>
+			<string>隐藏手电相机</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DISABLE_CAMERA</string>
+			<key>label</key>
+			<string>禁用锁屏相机</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>SKIP_SCREEN_PREVIEW</string>
+			<key>label</key>
+			<string>禁用截屏预览</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>COMPLETE_OFF_BLUETOOTH</string>
+			<key>label</key>
+			<string>彻底关闭蓝牙</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>COMPLETE_OFF_WIFI</string>
+			<key>label</key>
+			<string>彻底关闭WIFI</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>后台清理</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>cleanrecentlyapp</string>
+			<key>label</key>
+			<string>清理后台应用</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>cleanrecentlyappinway</string>
+			<key>label</key>
+			<string>清理触发方式</string>
+			<key>titles</key>
+			<array>
+				<string>锁屏时</string>
+				<string>解锁时</string>
+				<string>在主屏幕上滑</string>
+				<string>在主屏幕下滑</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>whitelist</string>
+			<key>label</key>
+			<string>需排除的应用</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Dock</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>label</key>
+			<string>iPadDock 样式</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DOCK_ICONS_NUMS</string>
+			<key>label</key>
+			<string>Dock 应用数量</string>
+			<key>titles</key>
+			<array>
+				<string>4</string>
+				<string>5</string>
+				<string>6</string>
+				<string>7</string>
+				<string>8</string>
+				<string>9</string>
+				<string>10</string>
+				<string>11</string>
+				<string>12</string>
+				<string>13</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>4</integer>
+				<integer>5</integer>
+				<integer>6</integer>
+				<integer>7</integer>
+				<integer>8</integer>
+				<integer>9</integer>
+				<integer>10</integer>
+				<integer>11</integer>
+				<integer>12</integer>
+				<integer>13</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>USE_DOCK_SQUARE</string>
+			<key>label</key>
+			<string>使用方形 Dock</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DOCK_APP_SHOW_NAME</string>
+			<key>label</key>
+			<string>开启名字显示</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_dockalphazero</string>
+			<key>label</key>
+			<string>开启DOCK透明</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_fdalpzero</string>
+			<key>label</key>
+			<string>开文件夹透明</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>状态栏图标</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>CUSTOM_TM_INDICATOR</string>
+			<key>label</key>
+			<string>自定系统图标</string>
+			<key>detail</key>
+			<string>自定义时间后面的系统图标,可显示VPN,静音,闹钟,等</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_LC_OFFSETY</string>
+			<key>label</key>
+			<string>固定纵向坐标</string>
+			<key>detail</key>
+			<string>某些图标可能出现上下位移的情况,使用此功能固定图标的垂直位置</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_LC_OFFSETX</string>
+			<key>label</key>
+			<string>横向坐标位移</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_DUOICON</string>
+			<key>label</key>
+			<string>三合一图标</string>
+			<key>detail</key>
+			<string>将蜂窝信号图标,Wifi图标,电池图标收缩为三合一图标</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>管理</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>一些实用的小功能，开关在注销后生效</string>
 		</dict>
 		<dict>
 			<key>action</key>
@@ -211,7 +859,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>系统行为</string>
+			<string>锁屏与低电量</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -221,14 +869,14 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityLockScreenMode</string>
+			<string>ntl_clicklockscreen</string>
 			<key>label</key>
-			<string>锁定屏幕模式</string>
+			<string>自定锁屏方式</string>
 			<key>titles</key>
 			<array>
 				<string>不使用</string>
-				<string>轻触锁定</string>
-				<string>双击锁定</string>
+				<string>双击屏幕</string>
+				<string>轻点翻页点</string>
 			</array>
 			<key>values</key>
 			<array>
@@ -236,6 +884,38 @@
 				<integer>1</integer>
 				<integer>2</integer>
 			</array>
+			<key>detail</key>
+			<string>可同时选择多种锁屏方式</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_savemodel</string>
+			<key>label</key>
+			<string>自定低电模式</string>
+			<key>titles</key>
+			<array>
+				<string>不启用</string>
+				<string>锁屏开启,解锁关闭</string>
+				<string>锁屏关闭,解锁开启</string>
+				<string>始终保持低电量模式</string>
+				<string>按电量开启或关闭</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+			</array>
+			<key>detail</key>
+			<string>可选择一种自动打开或关闭低电量模式的方式</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -245,9 +925,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityLowBatteryNotice</string>
+			<string>LPM_LOCK_TIME</string>
 			<key>label</key>
-			<string>低电量提示</string>
+			<string>低电锁屏时间</string>
+			<key>detail</key>
+			<string>开启低电模式后自定义系统锁屏时间</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -257,9 +939,9 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityDisableShutter</string>
+			<string>LOWER_MODE_TOAST</string>
 			<key>label</key>
-			<string>禁用相机快门声</string>
+			<string>替换低电弹窗</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -269,9 +951,9 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityFlashlight</string>
+			<string>POWER_CONNECTED_TOAST</string>
 			<key>label</key>
-			<string>启用手电筒</string>
+			<string>充电小窗提示</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -281,9 +963,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilitySilentNotice</string>
+			<string>SHOW_CHARGE_TIME</string>
 			<key>label</key>
-			<string>静音模式提示</string>
+			<string>预计充电时间</string>
+			<key>detail</key>
+			<string>在锁屏界面显示预计电池充满所需的时间</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -293,9 +977,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityDNDNotice</string>
+			<string>autounlockon</string>
 			<key>label</key>
-			<string>勿扰模式提示</string>
+			<string>解锁进入主屏</string>
+			<key>detail</key>
+			<string>面容解锁成功后进入主屏幕</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -305,99 +991,709 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityLockScreen</string>
+			<string>autounlockdelay</string>
 			<key>label</key>
-			<string>锁紧屏幕</string>
+			<string>延时解锁</string>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
+			<string>PSMultiValueSpecifier</string>
 			<key>default</key>
-			<false/>
+			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityDoublePower</string>
+			<string>UNLOCK_FAIL_DO</string>
 			<key>label</key>
-			<string>双击电源键</string>
+			<string>面容解锁失败</string>
+			<key>titles</key>
+			<array>
+				<string>进入密码界面</string>
+				<string>重试</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
+			<string>PSMultiValueSpecifier</string>
 			<key>default</key>
-			<false/>
+			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>utilityCameraWatermark</string>
+			<string>DISABLE_THIS_FUNCTION</string>
 			<key>label</key>
-			<string>相机水印</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>utilityHideNotch</string>
-			<key>label</key>
-			<string>隐藏刘海</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>utilityCallRecordNotice</string>
-			<key>label</key>
-			<string>通话录音提示</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>utilityDisableLowBattery</string>
-			<key>label</key>
-			<string>禁用低电量提示</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>utilityHideUpdateNotice</string>
-			<key>label</key>
-			<string>隐藏系统更新提醒</string>
+			<string>这些状态禁用</string>
+			<key>titles</key>
+			<array>
+				<string>锁屏时</string>
+				<string>横屏时</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+			<key>detail</key>
+			<string>在这些状态下禁用这组手势</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>说明</string>
+			<string>桌面与手势</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hideacviews</string>
+			<key>label</key>
+			<string>隐藏活动视图</string>
+			<key>detail</key>
+			<string>隐藏左上角时间底下的绿色或蓝色活动视图</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DISABLE_PULL_SEARCH</string>
+			<key>label</key>
+			<string>禁用下拉搜索</string>
+			<key>detail</key>
+			<string>禁止下拉打开搜索界面</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hidelockscreenrtbar</string>
+			<key>label</key>
+			<string>禁用右上横条</string>
+			<key>detail</key>
+			<string>去掉锁屏界面右上角小横条</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hidebtmbar</string>
+			<key>label</key>
+			<string>禁用底部横条</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hidebackapp</string>
+			<key>label</key>
+			<string>禁用返回按纽</string>
+			<key>detail</key>
+			<string>禁用左上角返回按纽</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_clickunlockscreen</string>
+			<key>label</key>
+			<string>双击屏幕亮屏</string>
+			<key>detail</key>
+			<string>需先开启系统原生的单击亮屏功能</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_ICON_TOOLS</string>
+			<key>label</key>
+			<string>桌面图标增强</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>RESTORE_LAYOUT</string>
+			<key>label</key>
+			<string>保存 App 布局</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>disabletodayView</string>
+			<key>label</key>
+			<string>禁用负一屏</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>disableapplibrary</string>
+			<key>label</key>
+			<string>禁用资源库</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>disablesbsensor</string>
+			<key>label</key>
+			<string>禁用活动指示</string>
+			<key>detail</key>
+			<string>禁用麦克风和相机指示点</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>hidewidgetname</string>
+			<key>label</key>
+			<string>禁用组件名字</string>
+			<key>detail</key>
+			<string>去掉桌面小组件名字</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>HIDE_PAGE_LIST_VIEW</string>
+			<key>label</key>
+			<string>隐藏桌面翻页</string>
+			<key>detail</key>
+			<string>隐藏桌面翻页点和搜索栏</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>BACK_TO_APERTURE</string>
+			<key>label</key>
+			<string>返回到灵动岛</string>
+			<key>detail</key>
+			<string>APP返回桌面的动画效果改为返回到灵动岛</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DONT_ALLOW_EDIT_WALLPAPER</string>
+			<key>label</key>
+			<string>禁用编辑壁纸</string>
+			<key>detail</key>
+			<string>在锁屏界面禁用长按屏幕进入壁纸修改的功能</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DONT_ALLOW_HSEDIT</string>
+			<key>label</key>
+			<string>禁用桌面编辑</string>
+			<key>detail</key>
+			<string>禁止在桌面空白处长按进入桌面图标编辑模式</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>CGTIME_OFFSETY</string>
+			<key>label</key>
+			<string>模块上下位移</string>
+			<key>titles</key>
+			<array>
+				<string>0</string>
+				<string>-10</string>
+				<string>-20</string>
+				<string>-30</string>
+				<string>10</string>
+				<string>20</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+				<integer>5</integer>
+			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>已实现：隐藏刘海、低电量提示。其余开关（相机水印、快门声、双击电源键、系统更新提醒等）依赖相机/电话/按键等其他进程的额外 Hook，本版本未包含，修改不会生效。</string>
+			<key>label</key>
+			<string>隐私与安全</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_hidecopytag</string>
+			<key>label</key>
+			<string>屏蔽粘贴提示</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DISABLE_PASTE_ALERT</string>
+			<key>label</key>
+			<string>禁用粘贴提示</string>
+			<key>detail</key>
+			<string>禁用iOS16+应用程序里的粘贴提示</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DEL_PHOTO_DIRECTLY</string>
+			<key>label</key>
+			<string>彻底删除照片</string>
+			<key>detail</key>
+			<string>彻底删除的照片无法恢复,请慎重选择</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>SHUTTER_SOUND_OFF</string>
+			<key>label</key>
+			<string>禁用拍照声音</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>VPN_COLOR_TIP</string>
+			<key>label</key>
+			<string>颜色显示VPN</string>
+			<key>detail</key>
+			<string>VPN开启后WIFI图标和数据标识将显示绿色</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DIS_TEST_APP_TIP</string>
+			<key>label</key>
+			<string>去掉App黄点</string>
+			<key>detail</key>
+			<string>去掉TestFilght中下载的App前面的小黄点</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>WX_BLOCK_REVOKE</string>
+			<key>label</key>
+			<string>禁用消息撤回</string>
+			<key>detail</key>
+			<string>防wx消息撤回</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_FACE_PAY</string>
+			<key>label</key>
+			<string>开启面容支付</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>HIDE_LIGHT_CAMERA</string>
+			<key>label</key>
+			<string>隐藏手电相机</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DISABLE_CAMERA</string>
+			<key>label</key>
+			<string>禁用锁屏相机</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>SKIP_SCREEN_PREVIEW</string>
+			<key>label</key>
+			<string>禁用截屏预览</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>COMPLETE_OFF_BLUETOOTH</string>
+			<key>label</key>
+			<string>彻底关闭蓝牙</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>COMPLETE_OFF_WIFI</string>
+			<key>label</key>
+			<string>彻底关闭WIFI</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>后台清理</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>cleanrecentlyapp</string>
+			<key>label</key>
+			<string>清理后台应用</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>cleanrecentlyappinway</string>
+			<key>label</key>
+			<string>清理触发方式</string>
+			<key>titles</key>
+			<array>
+				<string>锁屏时</string>
+				<string>解锁时</string>
+				<string>在主屏幕上滑</string>
+				<string>在主屏幕下滑</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>whitelist</string>
+			<key>label</key>
+			<string>需排除的应用</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Dock</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>label</key>
+			<string>iPadDock 样式</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DOCK_ICONS_NUMS</string>
+			<key>label</key>
+			<string>Dock 应用数量</string>
+			<key>titles</key>
+			<array>
+				<string>4</string>
+				<string>5</string>
+				<string>6</string>
+				<string>7</string>
+				<string>8</string>
+				<string>9</string>
+				<string>10</string>
+				<string>11</string>
+				<string>12</string>
+				<string>13</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>4</integer>
+				<integer>5</integer>
+				<integer>6</integer>
+				<integer>7</integer>
+				<integer>8</integer>
+				<integer>9</integer>
+				<integer>10</integer>
+				<integer>11</integer>
+				<integer>12</integer>
+				<integer>13</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>USE_DOCK_SQUARE</string>
+			<key>label</key>
+			<string>使用方形 Dock</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>DOCK_APP_SHOW_NAME</string>
+			<key>label</key>
+			<string>开启名字显示</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_dockalphazero</string>
+			<key>label</key>
+			<string>开启DOCK透明</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ntl_fdalpzero</string>
+			<key>label</key>
+			<string>开文件夹透明</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>状态栏图标</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>CUSTOM_TM_INDICATOR</string>
+			<key>label</key>
+			<string>自定系统图标</string>
+			<key>detail</key>
+			<string>自定义时间后面的系统图标,可显示VPN,静音,闹钟,等</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_LC_OFFSETY</string>
+			<key>label</key>
+			<string>固定纵向坐标</string>
+			<key>detail</key>
+			<string>某些图标可能出现上下位移的情况,使用此功能固定图标的垂直位置</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_LC_OFFSETX</string>
+			<key>label</key>
+			<string>横向坐标位移</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>ENABLE_DUOICON</string>
+			<key>label</key>
+			<string>三合一图标</string>
+			<key>detail</key>
+			<string>将蜂窝信号图标,Wifi图标,电池图标收缩为三合一图标</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>管理</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>一些实用的小功能，开关在注销后生效</string>
 		</dict>
 		<dict>
 			<key>action</key>
