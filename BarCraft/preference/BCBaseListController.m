@@ -93,10 +93,12 @@ static void BCPostPrefsChanged(void) {
     self.backgroundColor = [UIColor clearColor];
     UIColor *bg = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
 
-    // Nudge the panel toward the right edge and closer to the nav button.
-    CGFloat panelW = 120.0, rowH = 42.0, radius = 8.0;
-    CGFloat x = CGRectGetMaxX(anchorRect) - panelW + 10.0;
-    x = MIN(MAX(x, 8.0), CGRectGetWidth(self.bounds) - panelW - 4.0);
+    // Geometry read from NiceBarX's KxMenu implementation:
+    // titleFont 16pt, menuItemMarginY 12pt, cornerRadius 6pt, arrowSize 10x6,
+    // horizontal padding 20pt -> width 4*16 + 2*20 = 104, row height ~43.
+    CGFloat panelW = 104.0, rowH = 43.0, radius = 6.0;
+    CGFloat x = CGRectGetMidX(anchorRect) - panelW / 2.0;
+    x = MIN(MAX(x, 8.0), CGRectGetWidth(self.bounds) - panelW - 8.0);
     CGFloat y = CGRectGetMaxY(anchorRect) + 8.0;
     if (y + rowH * 2.0 > CGRectGetHeight(self.bounds) - 8.0) {
         y = CGRectGetMinY(anchorRect) - rowH * 2.0 - 8.0;
@@ -107,7 +109,7 @@ static void BCPostPrefsChanged(void) {
     _panel.layer.cornerRadius = radius;
     [self addSubview:_panel];
 
-    CGFloat tw = 10.0, th = 7.0;
+    CGFloat tw = 10.0, th = 6.0;
     CGFloat tx = CGRectGetMidX(anchorRect) - x - tw / 2.0;
     tx = MIN(MAX(tx, 16.0), panelW - tw - 16.0);
     UIBezierPath *triangle = [UIBezierPath bezierPath];
@@ -1464,6 +1466,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.3.5  按 NiceBarX 原包二进制实测常量重做菜单：字号16、边距12、圆角6、箭头10x6、内边距20。\n"
                                    "1.3.4  菜单右移贴近按钮、上移、字号16。\n"
                                    "1.3.3  菜单字号恢复20、每行48、文字居中，对齐 NiceBarX 参考图大字排版。\n"
                                    "1.3.2  菜单对齐参考图下方尺寸：宽100、每行34、圆角8、字号12、箭头10x7。\n"
