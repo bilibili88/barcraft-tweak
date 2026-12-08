@@ -1438,7 +1438,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (@available(iOS 15.0, *)) {
         controller.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent largeDetent]];
         controller.sheetPresentationController.prefersGrabberVisible = NO;
-        controller.sheetPresentationController.preferredCornerRadius = @12.0;
+        controller.sheetPresentationController.preferredCornerRadius = 12.0;
     }
     [self presentViewController:controller animated:YES completion:nil];
 }
