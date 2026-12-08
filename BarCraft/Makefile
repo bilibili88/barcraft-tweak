@@ -20,7 +20,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = BarCraft
 # 纯面板验证版：只编译 Tweak.x，不引入任何依赖 Cephei 的源码
-BarCraft_FILES = Tweak.x
+BarCraft_FILES = Tweak.x BCMenuLogout.m
 
 # 零依赖：不链接 Cephei，不链接任何第三方 framework
 BarCraft_FRAMEWORKS = Foundation UIKit CoreFoundation

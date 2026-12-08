@@ -14,6 +14,7 @@
 #import "BCCodeCell.h"
 #import "BCFooterView.h"
 #import <spawn.h>
+#import <notify.h>
 #import <objc/runtime.h>
 #import <CoreFoundation/CoreFoundation.h>
 
@@ -335,21 +336,21 @@ static void BCPostPrefsChanged(void) {
                                      preferredStyle:UIAlertControllerStyleActionSheet];
 
     __weak __typeof(self) weakSelf = self;
-    [sheet addAction:[UIAlertAction actionWithTitle:@"重启 SpringBoard 生效"
+    [sheet addAction:[UIAlertAction actionWithTitle:@"安全注销"
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
         [weakSelf respring];
     }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"关于 BarCraft"
+    [sheet addAction:[UIAlertAction actionWithTitle:@"更新日志"
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
-        [weakSelf showAbout];
+        [weakSelf showChangelog];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
 
-    UIPopoverPresentationController *popover = self.popoverPresentationController;
+    UIPopoverPresentationController *popover = sheet.popoverPresentationController;
     if (popover != nil) {
         popover.sourceView = self.view;
         popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
@@ -1204,10 +1205,10 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 }
 
 - (void)respring {
-    const char *argv[] = { "killall", "-9", "SpringBoard", NULL };
-    pid_t pid = 0;
-    posix_spawn(&pid, "/usr/bin/killall", NULL, NULL,
-                (char *const *)argv, NULL);
+    [self.view endEditing:YES];
+    if (notify_post("com.research.barcraft/logout") != NOTIFY_STATUS_OK) {
+        [self showMessageWithTitle:@"安全注销未执行" message:@"发送注销通知失败。"];
+    }
 }
 
 #pragma mark - 弹窗
@@ -1224,6 +1225,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.2.7  菜单仅保留安全注销和更新日志，移除强制终止进程。\n"
                                    "1.2.6  按 NiceBarX 反编译对齐 hook 链：\n"
                                    "       updatedDisplayItemsWithData / applyUpdate:toDisplayItem，\n"
                                    "       用 shortTimeDisplayIdentifier 精确定位时间项；\n"
