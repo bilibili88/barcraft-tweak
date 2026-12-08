@@ -53,9 +53,13 @@
     _roundsBottom = YES;
     [self.contentView addSubview:_cardView];
 
-    // 行间细分隔线：和 BCCardCell 完全相同的细淡发丝线
+    // 行间细分隔线（贯通整行、很淡）
     _separatorLine = [[UIView alloc] initWithFrame:CGRectZero];
-    _separatorLine.backgroundColor = [self bc_separatorColor];
+    if (@available(iOS 13.0, *)) {
+        _separatorLine.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5];
+    } else {
+        _separatorLine.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.06];
+    }
     _separatorLine.hidden = YES;
     [self.contentView addSubview:_separatorLine];
 
@@ -103,20 +107,6 @@
     _maxValue = 100.0;
     _stepValue = 1.0;
     return self;
-}
-
-- (UIColor *)bc_separatorColor {
-    if (@available(iOS 13.0, *)) {
-        return self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.10]
-            : [UIColor colorWithWhite:0.0 alpha:0.08];
-    }
-    return [UIColor colorWithWhite:0.0 alpha:0.08];
-}
-
-- (CGFloat)bc_hairline {
-    CGFloat scale = [UIScreen mainScreen].scale;
-    return scale > 0.0 ? (1.0 / scale) : (1.0 / 3.0);
 }
 
 - (UIColor *)bc_cardColor {
@@ -193,16 +183,6 @@
     #pragma clang diagnostic pop
 }
 
-/// 隐藏系统原生满宽分隔线，只保留自绘的缩进淡线
-- (void)bc_hideSystemSeparator {
-    for (UIView *view in self.subviews) {
-        if (![view isKindOfClass:[UIImageView class]]) continue;
-        if (CGRectGetHeight(view.frame) <= 1.5 && CGRectGetWidth(view.frame) > 40.0) {
-            view.hidden = YES;
-        }
-    }
-}
-
 - (void)setCardRoundsTop:(BOOL)roundsTop bottom:(BOOL)roundsBottom {
     self.roundsTop = roundsTop;
     self.roundsBottom = roundsBottom;
@@ -226,7 +206,6 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    [self bc_hideSystemSeparator];
 
     CGFloat width = CGRectGetWidth(self.contentView.bounds);
     CGFloat height = CGRectGetHeight(self.contentView.bounds);
@@ -249,13 +228,11 @@
         }
     }
 
-    // 左右对称贯通，1 物理像素细淡线
+    // 分隔线贯通整行
     if (!self.separatorLine.hidden) {
         CGFloat lineLeft = card.origin.x + BCCardInnerPadding;
-        CGFloat lineRight = CGRectGetMaxX(card) - BCCardRightPadding;
-        CGFloat lineH = [self bc_hairline];
-        self.separatorLine.frame = CGRectMake(lineLeft, height - lineH,
-                                              lineRight - lineLeft, lineH);
+        CGFloat lineRight = CGRectGetMaxX(card) - BCCardSideMargin;
+        self.separatorLine.frame = CGRectMake(lineLeft, height - 0.5, lineRight - lineLeft, 0.5);
     }
 
     CGFloat pad = BCCardInnerPadding;
@@ -294,7 +271,6 @@
     if (@available(iOS 13.0, *)) {
         if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
             self.cardView.backgroundColor = [self bc_cardColor];
-            self.separatorLine.backgroundColor = [self bc_separatorColor];
             self.leftButton.backgroundColor = [self bc_buttonColor];
             self.rightButton.backgroundColor = [self bc_buttonColor];
         }
