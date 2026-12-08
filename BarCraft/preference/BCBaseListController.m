@@ -93,13 +93,13 @@ static void BCPostPrefsChanged(void) {
     self.backgroundColor = [UIColor clearColor];
     UIColor *bg = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
 
-    // Size down to the lower reference menu: narrower panel, tighter rows, smaller radius.
-    CGFloat panelW = 120.0, rowH = 48.0, radius = 8.0;
-    CGFloat x = CGRectGetMaxX(anchorRect) - panelW + 6.0;
-    x = MIN(MAX(x, 8.0), CGRectGetWidth(self.bounds) - panelW - 8.0);
-    CGFloat y = CGRectGetMaxY(anchorRect) + 20.0;
+    // Nudge the panel toward the right edge and closer to the nav button.
+    CGFloat panelW = 120.0, rowH = 42.0, radius = 8.0;
+    CGFloat x = CGRectGetMaxX(anchorRect) - panelW + 10.0;
+    x = MIN(MAX(x, 8.0), CGRectGetWidth(self.bounds) - panelW - 4.0);
+    CGFloat y = CGRectGetMaxY(anchorRect) + 8.0;
     if (y + rowH * 2.0 > CGRectGetHeight(self.bounds) - 8.0) {
-        y = CGRectGetMinY(anchorRect) - rowH * 2.0 - 20.0;
+        y = CGRectGetMinY(anchorRect) - rowH * 2.0 - 8.0;
     }
 
     _panel = [[UIView alloc] initWithFrame:CGRectMake(x, y, panelW, rowH * 2.0)];
@@ -127,7 +127,7 @@ static void BCPostPrefsChanged(void) {
         button.frame = CGRectMake(0.0, i * rowH, panelW, rowH);
         [button setTitle:titles[i] forState:UIControlStateNormal];
         [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        button.titleLabel.font = [UIFont systemFontOfSize:20.0];
+        button.titleLabel.font = [UIFont systemFontOfSize:16.0];
         // Reference rows center the label; keep edges clear so glyphs never clip.
         button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
         button.titleEdgeInsets = UIEdgeInsetsZero;
@@ -1464,6 +1464,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.3.4  菜单右移贴近按钮、上移、字号16。\n"
                                    "1.3.3  菜单字号恢复20、每行48、文字居中，对齐 NiceBarX 参考图大字排版。\n"
                                    "1.3.2  菜单对齐参考图下方尺寸：宽100、每行34、圆角8、字号12、箭头10x7。\n"
                                    "1.3.1  菜单按参考图红框重排：宽120、每行40、圆角10、字号14，文字左对齐。\n"
