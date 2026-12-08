@@ -1080,12 +1080,18 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
             return segment;
         }
 
-        UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
-        label.text = [self titleForRow:row];
-        label.font = [UIFont systemFontOfSize:15.0];
-        label.textColor = [UIColor secondaryLabelColor];
-        label.textAlignment = NSTextAlignmentRight;
-        return label;
+        // 3 项以上的多值行不能用静态 Label：点击必须能弹出选项，
+        // 否则用户看到当前值却永远改不了（旧版「命令属性/常用颜色」就是这个 bug）。
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        [button setTitle:[self titleForRow:row] forState:UIControlStateNormal];
+        [button setTitleColor:[UIColor secondaryLabelColor] forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:15.0];
+        button.tag = [self tagForIndexPath:indexPath];
+        [button addTarget:self
+                   action:@selector(multiValueTapped:)
+         forControlEvents:UIControlEventTouchUpInside];
+        [button sizeToFit];
+        return button;
     }
 
     return nil;
@@ -1109,6 +1115,34 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
     [[self defaultsForRow:row] setObject:@(sender.selectedSegmentIndex) forKey:row.key];
+}
+
+/// 3 项以上的多值行：弹出选项表，写入选中项的下标（与 indexForRow: 一致）。
+- (void)multiValueTapped:(UIButton *)sender {
+    BCPaneRow *row = [self rowForTag:sender.tag];
+    if (row == nil || row.key.length == 0 || row.titles.count == 0) return;
+
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:row.label
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSInteger i = 0; i < (NSInteger)row.titles.count; i++) {
+        NSInteger index = i;
+        NSString *title = [row.titles[i] description] ?: @"";
+        UIAlertAction *action = [UIAlertAction actionWithTitle:title
+                                                         style:UIAlertActionStyleDefault
+                                                       handler:^(UIAlertAction *_) {
+            [[self defaultsForRow:row] setObject:@(index) forKey:row.key];
+            [self.paneTable reloadData];
+        }];
+        [sheet addAction:action];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+    sheet.popoverPresentationController.sourceView = sender;
+    sheet.popoverPresentationController.sourceRect = sender.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {

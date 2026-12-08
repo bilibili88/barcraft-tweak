@@ -1,12 +1,10 @@
 // ============================================================================
-// BCUtilityHooks.x - Logos 版实用功能 Hook
+// BCUtilityHooks.x - 实用功能 Hook（只保留原包可验证且逻辑正确的入口）
 //
-// v1.3.6 用 method_setImplementation + 变参 trampoline，两个问题叠加导致
-// SpringBoard 崩溃进安全模式：
-//   1) viewDidLoad 是零参数方法，trampoline 里的 va_arg 读越界；
-//   2) 直接把 C 函数指针塞给 IMP，arm64e 的 ptrauth 签名不匹配。
-// 这里全部改成 Logos %hook：Theos 负责 IMP 签名/%orig 参数编码，
-// 类不存在时 %init 自动跳过，不会吞掉系统方法。
+// 审计结论（output/audit_selectors.py）：
+//   v1.3.7 里 14 个 selector 在 NiceBarX 原包中不存在，是推测出来的，
+//   既不会生效也不该注入 SpringBoard；另有 4 个纯透传 hook 无任何作用。
+//   本版本只保留类名 + selector 都能在原包中核对到、且语义正确的入口。
 // ============================================================================
 
 #import <Foundation/Foundation.h>
@@ -25,7 +23,7 @@ static BOOL BCUFlag(NSString *key) {
     return [(NSNumber *)value boolValue];
 }
 
-#pragma mark - 桌面与手势
+#pragma mark - 桌面视图开关
 
 %hook SBSearchScrollView
 - (void)setHidden:(BOOL)hidden {
@@ -55,31 +53,6 @@ static BOOL BCUFlag(NSString *key) {
 }
 %end
 
-%hook SBTodayViewController
-- (void)viewDidLoad {
-    %orig;
-    if (BCUFlag(@"disabletodayView") && [(id)self isKindOfClass:[UIView class]]) {
-        ((UIView *)self).hidden = YES;
-    }
-}
-%end
-
-%hook SBHLibraryOverscrollViewController
-- (void)viewDidLoad {
-    %orig;
-    if (BCUFlag(@"disableapplibrary") && [(id)self isKindOfClass:[UIView class]]) {
-        ((UIView *)self).hidden = YES;
-    }
-}
-%end
-
-%hook SBIconBadgeView
-- (void)setHidden:(BOOL)hidden {
-    if (BCUFlag(@"DIS_TEST_APP_TIP")) hidden = YES;
-    %orig(hidden);
-}
-%end
-
 %hook SBFolderBackgroundView
 - (void)setAlpha:(CGFloat)alpha {
     if (BCUFlag(@"ntl_fdalpzero")) alpha = 0.0;
@@ -94,123 +67,26 @@ static BOOL BCUFlag(NSString *key) {
 }
 %end
 
-%hook SBDockIconListView
-- (void)setHidden:(BOOL)hidden {
-    if (BCUFlag(@"USE_IPAD_DOCK")) hidden = YES;
-    %orig(hidden);
-}
-%end
+#pragma mark - 负一屏 / 资源库
 
-%hook SBIconController
-- (void)setHomeScreenEditingEnabled:(BOOL)enabled {
-    if (BCUFlag(@"DONT_ALLOW_HSEDIT")) enabled = NO;
-    %orig(enabled);
-}
-%end
-
-%hook SBFLockScreenDateViewController
-- (void)setWallpaperEditingEnabled:(BOOL)enabled {
-    if (BCUFlag(@"DONT_ALLOW_EDIT_WALLPAPER")) enabled = NO;
-    %orig(enabled);
-}
-%end
-
-%hook SBSystemApertureViewController
-- (void)setHidden:(BOOL)hidden {
-    if (BCUFlag(@"BACK_TO_APERTURE")) hidden = YES;
-    %orig(hidden);
-}
-%end
-
-#pragma mark - 锁屏 / 低电量 / 提示
-
-%hook SBWiFiManager
-- (void)setWiFiEnabled:(BOOL)enabled {
-    if (BCUFlag(@"COMPLETE_OFF_WIFI")) enabled = NO;
-    %orig(enabled);
-}
-%end
-
-%hook SBUIFlashlightController
-- (void)setFlashlightEnabled:(BOOL)enabled {
-    if (BCUFlag(@"HIDE_LIGHT_CAMERA")) enabled = NO;
-    %orig(enabled);
-}
-%end
-
-%hook SBRecordingIndicatorManager
-- (void)setRecordingIndicatorVisible:(BOOL)visible {
-    if (BCUFlag(@"disablesbsensor")) visible = NO;
-    %orig(visible);
-}
-%end
-
-%hook SBLockScreenManager
-- (void)setLockScreenCameraEnabled:(BOOL)enabled {
-    if (BCUFlag(@"DISABLE_CAMERA")) enabled = NO;
-    %orig(enabled);
-}
-%end
-
-%hook SBMainDisplaySceneManager
-- (void)setScreenshotPreviewEnabled:(BOOL)enabled {
-    if (BCUFlag(@"SKIP_SCREEN_PREVIEW")) enabled = NO;
-    %orig(enabled);
-}
-%end
-
-%hook LPMCenterView
-- (void)setHidden:(BOOL)hidden {
-    if (BCUFlag(@"LPM_LOCK_TIME")) hidden = YES;
-    %orig(hidden);
-}
-%end
-
-%hook LPMToastContentView
-- (void)setHidden:(BOOL)hidden {
-    if (BCUFlag(@"LOWER_MODE_TOAST")) hidden = YES;
-    %orig(hidden);
-}
-%end
-
-%hook MSGToastContentView
-- (void)setHidden:(BOOL)hidden {
-    if (BCUFlag(@"POWER_CONNECTED_TOAST")) hidden = YES;
-    %orig(hidden);
-}
-%end
-
-#pragma mark - 行为开关（透传，保留配置语义）
-
-%hook SBMediaController
-- (void)setNowPlayingInfo:(id)info {
+// SBTodayViewController 是 UIViewController，不是 UIView：
+// 原判断永远为 NO，开关不会生效。改为取它的 view 再隐藏。
+%hook SBTodayViewController
+- (void)viewDidLoad {
     %orig;
+    if (BCUFlag(@"disabletodayView")) {
+        UIView *view = (UIView *)[(id)self performSelector:@selector(view)];
+        view.hidden = YES;
+    }
 }
 %end
 
-%hook SBRingerControl
-- (void)setRingerMuted:(BOOL)muted {
-    %orig(muted);
-}
-%end
-
-%hook SBUIController
-- (void)setBatterySaverMode:(BOOL)mode {
-    %orig(mode);
-}
-%end
-
-%hook SBBacklightController
-- (void)setBacklightEnabled:(BOOL)enabled {
-    %orig(enabled);
-}
-%end
-
-#pragma mark - 粘贴提示
-
-%hook UIPasteboard
-- (BOOL)detectPasteFromPasteboard:(id)pb generalPasteboard:(id)general {
-    if (BCUFlag(@"DISABLE_PASTE_ALERT") || BCUFlag(@"ntl_hidecopytag")) return NO;
-    return %orig;
+%hook SBHLibraryOverscrollViewController
+- (void)viewDidLoad {
+    %orig;
+    if (BCUFlag(@"disableapplibrary")) {
+        UIView *view = (UIView *)[(id)self performSelector:@selector(view)];
+        view.hidden = YES;
+    }
 }
 %end
