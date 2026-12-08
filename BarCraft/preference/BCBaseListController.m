@@ -93,7 +93,8 @@ static void BCPostPrefsChanged(void) {
     self.backgroundColor = [UIColor clearColor];
     UIColor *bg = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
 
-    CGFloat panelW = 160.0, rowH = 52.0, radius = 12.0;
+    // Match the red-box layout in the reference: narrow panel, tight rows, small radius.
+    CGFloat panelW = 120.0, rowH = 40.0, radius = 10.0;
     CGFloat x = CGRectGetMaxX(anchorRect) - panelW + 6.0;
     x = MIN(MAX(x, 8.0), CGRectGetWidth(self.bounds) - panelW - 8.0);
     CGFloat y = CGRectGetMaxY(anchorRect) + 20.0;
@@ -106,7 +107,7 @@ static void BCPostPrefsChanged(void) {
     _panel.layer.cornerRadius = radius;
     [self addSubview:_panel];
 
-    CGFloat tw = 14.0, th = 10.0;
+    CGFloat tw = 12.0, th = 8.0;
     CGFloat tx = CGRectGetMidX(anchorRect) - x - tw / 2.0;
     tx = MIN(MAX(tx, 16.0), panelW - tw - 16.0);
     UIBezierPath *triangle = [UIBezierPath bezierPath];
@@ -126,7 +127,10 @@ static void BCPostPrefsChanged(void) {
         button.frame = CGRectMake(0.0, i * rowH, panelW, rowH);
         [button setTitle:titles[i] forState:UIControlStateNormal];
         [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        button.titleLabel.font = [UIFont systemFontOfSize:18.0];
+        button.titleLabel.font = [UIFont systemFontOfSize:14.0];
+        // Reference rows are left aligned with a small inset, not centered.
+        button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        button.titleEdgeInsets = UIEdgeInsetsMake(0.0, 16.0, 0.0, 0.0);
         button.tag = i;
         [button addTarget:self action:@selector(itemTapped:) forControlEvents:UIControlEventTouchUpInside];
         [_panel addSubview:button];
@@ -1460,6 +1464,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.3.1  菜单按参考图红框重排：宽120、每行40、圆角10、字号14，文字左对齐。\n"
                                    "1.3.0  菜单改为紧凑浮层：小圆角、小箭头、字号对齐参考图，去掉系统弹窗的大圆角。\n"
                                    "1.2.9  缩小安全注销、更新日志菜单：宽124点、每行52点、字号16点。\n"
                                    "1.2.8  菜单改为右上角深灰箭头浮窗；更新日志改为版本分组滚动页面，底部固定关闭按钮；移除卡片行间阴影带，统一淡灰细分隔线。\n"
