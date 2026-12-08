@@ -43,6 +43,8 @@ typedef NS_ENUM(NSInteger, BCPaneRowStyle) {
 @property (nonatomic, copy) NSString *emoji;
 @property (nonatomic, copy) NSArray *titles;
 @property (nonatomic, copy) NSArray *values;
+/// YES：单击多值项进入原生风格的二级列表；NO：使用当前页 action sheet.
+@property (nonatomic, assign) BOOL pushesMultiValuePage;
 @property (nonatomic, assign) BCPaneRowStyle rowStyle;
 @property (nonatomic, strong) NSDictionary *extras;
 

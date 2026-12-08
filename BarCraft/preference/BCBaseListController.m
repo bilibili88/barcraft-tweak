@@ -14,16 +14,442 @@
 #import "BCCodeCell.h"
 #import "BCFooterView.h"
 #import <spawn.h>
+#import <notify.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
+#import <CoreFoundation/CoreFoundation.h>
 
 /// 附件控件 tag 基准值，用来把回调事件还原回具体的 row
 static NSInteger const BCTagBase = 700000;
 
-@interface BCBaseListController () <UITextFieldDelegate>
+/// 偏好写完后通知 SpringBoard 里的 Hook 立即重绘。
+/// Hook 侧 BCRegisterPrefsObserver 监听同名 Darwin 通知；面板以前从不发，
+/// 导致「生效」只能靠 respring。发出后无需重启即可应用设置。
+static void BCPostPrefsChanged(void) {
+    CFNotificationCenterPostNotification(
+        CFNotificationCenterGetDarwinNotifyCenter(),
+        CFSTR("com.research.barcraft.prefs.changed"),
+        NULL, NULL, YES);
+}
+
+// Native anchored popover, including on iPhone (no bottom action sheet).
+@interface BCCompactMenuController : UIViewController
+@property (nonatomic, copy) void (^selectionHandler)(NSInteger index);
+@end
+
+@implementation BCCompactMenuController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    UIColor *background = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
+    self.view.backgroundColor = background;
+    // Match NiceBarX compact menu: about 124pt wide, 52pt per row.
+    self.preferredContentSize = CGSizeMake(124.0, 104.0);
+    NSArray<NSString *> *titles = @[@"安全注销", @"更新日志"];
+    for (NSUInteger index = 0; index < titles.count; index++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.translatesAutoresizingMaskIntoConstraints = NO;
+        [button setTitle:titles[index] forState:UIControlStateNormal];
+        [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightRegular];
+        button.tag = index;
+        [button addTarget:self action:@selector(selectItem:) forControlEvents:UIControlEventTouchUpInside];
+        [self.view addSubview:button];
+        [NSLayoutConstraint activateConstraints:@[
+            [button.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+            [button.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+            [button.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:index * 52.0],
+            [button.heightAnchor constraintEqualToConstant:52.0]
+        ]];
+    }
+    UIView *line = [[UIView alloc] init];
+    line.translatesAutoresizingMaskIntoConstraints = NO;
+    line.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.24];
+    [self.view addSubview:line];
+    [NSLayoutConstraint activateConstraints:@[
+        [line.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [line.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [line.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:52.0],
+        [line.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale]
+    ]];
+}
+- (void)selectItem:(UIButton *)sender {
+    NSInteger index = sender.tag;
+    void (^handler)(NSInteger) = self.selectionHandler;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (handler) handler(index);
+    }];
+}
+@end
+
+// Compact custom menu matching the reference: small radius, small arrow, no system popover chrome.
+@interface BCCompactMenuView : UIView
+@property (nonatomic, copy) void (^selectionHandler)(NSInteger index);
+@property (nonatomic, strong) UIView *panel;
+@end
+
+@implementation BCCompactMenuView
+- (instancetype)initWithAnchorRect:(CGRect)anchorRect {
+    self = [super initWithFrame:[UIScreen mainScreen].bounds];
+    if (self == nil) return nil;
+    self.backgroundColor = [UIColor clearColor];
+    UIColor *bg = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
+
+    // Geometry read from NiceBarX's KxMenu implementation:
+    // titleFont 16pt, menuItemMarginY 12pt, cornerRadius 6pt, arrowSize 10x6,
+    // horizontal padding 20pt -> width 4*16 + 2*20 = 104, row height ~43.
+    CGFloat panelW = 104.0, rowH = 43.0, radius = 6.0;
+    CGFloat x = CGRectGetMidX(anchorRect) - panelW / 2.0;
+    x = MIN(MAX(x, 8.0), CGRectGetWidth(self.bounds) - panelW - 8.0);
+    CGFloat y = CGRectGetMaxY(anchorRect) + 8.0;
+    if (y + rowH * 2.0 > CGRectGetHeight(self.bounds) - 8.0) {
+        y = CGRectGetMinY(anchorRect) - rowH * 2.0 - 8.0;
+    }
+
+    _panel = [[UIView alloc] initWithFrame:CGRectMake(x, y, panelW, rowH * 2.0)];
+    _panel.backgroundColor = bg;
+    _panel.layer.cornerRadius = radius;
+    [self addSubview:_panel];
+
+    CGFloat tw = 10.0, th = 6.0;
+    CGFloat tx = CGRectGetMidX(anchorRect) - x - tw / 2.0;
+    tx = MIN(MAX(tx, 16.0), panelW - tw - 16.0);
+    UIBezierPath *triangle = [UIBezierPath bezierPath];
+    [triangle moveToPoint:CGPointMake(0.0, th)];
+    [triangle addLineToPoint:CGPointMake(tw / 2.0, 0.0)];
+    [triangle addLineToPoint:CGPointMake(tw, th)];
+    [triangle closePath];
+    CAShapeLayer *arrow = [CAShapeLayer layer];
+    arrow.path = triangle.CGPath;
+    arrow.fillColor = bg.CGColor;
+    arrow.frame = CGRectMake(tx, -th, tw, th);
+    [_panel.layer addSublayer:arrow];
+
+    NSArray<NSString *> *titles = @[@"安全注销", @"更新日志"];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        button.frame = CGRectMake(0.0, i * rowH, panelW, rowH);
+        [button setTitle:titles[i] forState:UIControlStateNormal];
+        [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:16.0];
+        // Reference rows center the label; keep edges clear so glyphs never clip.
+        button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+        button.titleEdgeInsets = UIEdgeInsetsZero;
+        button.tag = i;
+        [button addTarget:self action:@selector(itemTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [_panel addSubview:button];
+    }
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0.0, rowH, panelW, 1.0 / [UIScreen mainScreen].scale)];
+    line.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.24];
+    [_panel addSubview:line];
+
+    UITapGestureRecognizer *outside = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(outsideTapped:)];
+    outside.cancelsTouchesInView = NO;
+    [self addGestureRecognizer:outside];
+    return self;
+}
+- (void)itemTapped:(UIButton *)button {
+    NSInteger index = button.tag;
+    void (^handler)(NSInteger) = self.selectionHandler;
+    [self dismiss];
+    if (handler) handler(index);
+}
+- (void)outsideTapped:(UITapGestureRecognizer *)gesture {
+    CGPoint point = [gesture locationInView:self];
+    if (!CGRectContainsPoint(self.panel.frame, point)) [self dismiss];
+}
+- (void)dismiss {
+    [UIView animateWithDuration:0.12 animations:^{ self.alpha = 0.0; }
+        completion:^(BOOL finished) { [self removeFromSuperview]; }];
+}
+@end
+
+// Scrollable release notes with a fixed bottom close bar, like the reference.
+@interface BCChangelogController : UIViewController
+@property (nonatomic, copy) NSString *releaseText;
+- (instancetype)initWithReleaseText:(NSString *)text;
+@end
+
+@implementation BCChangelogController
+- (instancetype)initWithReleaseText:(NSString *)text {
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) _releaseText = [text copy];
+    return self;
+}
+- (UILabel *)labelWithText:(NSString *)text size:(CGFloat)size bold:(BOOL)bold {
+    UILabel *label = [[UILabel alloc] init];
+    label.text = text;
+    label.numberOfLines = 0;
+    label.font = [UIFont systemFontOfSize:size weight:bold ? UIFontWeightBold : UIFontWeightRegular];
+    label.textColor = bold ? UIColor.labelColor : UIColor.secondaryLabelColor;
+    return label;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.alwaysBounceVertical = YES;
+    [self.view addSubview:scroll];
+
+    UIVisualEffectView *closeBar = [[UIVisualEffectView alloc]
+        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+    closeBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:closeBar];
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    close.titleLabel.font = [UIFont systemFontOfSize:18.0];
+    [close setTitle:@"关闭" forState:UIControlStateNormal];
+    [close setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+    [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [closeBar.contentView addSubview:close];
+    [NSLayoutConstraint activateConstraints:@[
+        [closeBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [closeBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [closeBar.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [closeBar.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-64.0],
+        [close.leadingAnchor constraintEqualToAnchor:closeBar.contentView.leadingAnchor],
+        [close.trailingAnchor constraintEqualToAnchor:closeBar.contentView.trailingAnchor],
+        [close.topAnchor constraintEqualToAnchor:closeBar.contentView.topAnchor],
+        [close.heightAnchor constraintEqualToConstant:64.0],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:closeBar.topAnchor]
+    ]];
+
+    UIStackView *content = [[UIStackView alloc] init];
+    content.axis = UILayoutConstraintAxisVertical;
+    content.alignment = UIStackViewAlignmentFill;
+    content.spacing = 34.0;
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:64.0],
+        [content.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-32.0],
+        [content.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:32.0],
+        [content.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-32.0],
+        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-64.0]
+    ]];
+    UIStackView *header = [[UIStackView alloc] init];
+    header.axis = UILayoutConstraintAxisVertical;
+    header.alignment = UIStackViewAlignmentCenter;
+    header.spacing = 18.0;
+    NSBundle *bundle = [NSBundle bundleForClass:BCChangelogController.class];
+    UIImage *image = [UIImage imageNamed:@"bc_entry" inBundle:bundle compatibleWithTraitCollection:nil];
+    UIImageView *icon = [[UIImageView alloc] initWithImage:image];
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.layer.cornerRadius = 18.0;
+    icon.clipsToBounds = YES;
+    [header addArrangedSubview:icon];
+    [NSLayoutConstraint activateConstraints:@[
+        [icon.widthAnchor constraintEqualToConstant:76.0],
+        [icon.heightAnchor constraintEqualToConstant:76.0]
+    ]];
+    UILabel *title = [self labelWithText:@"BarCraft" size:32.0 bold:YES];
+    title.textAlignment = NSTextAlignmentCenter;
+    [header addArrangedSubview:title];
+    [content addArrangedSubview:header];
+    [content setCustomSpacing:56.0 afterView:header];
+
+    NSRegularExpression *expression = [NSRegularExpression
+        regularExpressionWithPattern:@"(?m)^([0-9]+\\.[0-9]+\\.[0-9]+)[ \\t]+" options:0 error:NULL];
+    NSArray<NSTextCheckingResult *> *matches = [expression matchesInString:self.releaseText
+        options:0 range:NSMakeRange(0, self.releaseText.length)];
+    for (NSUInteger index = 0; index < matches.count; index++) {
+        NSTextCheckingResult *match = matches[index];
+        NSUInteger start = NSMaxRange(match.range);
+        NSUInteger end = index + 1 < matches.count ? matches[index + 1].range.location : self.releaseText.length;
+        NSString *version = [self.releaseText substringWithRange:[match rangeAtIndex:1]];
+        NSString *body = [[self.releaseText substringWithRange:NSMakeRange(start, end - start)]
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        // Existing history wraps lines with spaces; reflow prose on each device.
+        body = [body stringByReplacingOccurrencesOfString:@"\n       " withString:@""];
+        UIStackView *row = [[UIStackView alloc] init];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.alignment = UIStackViewAlignmentCenter;
+        row.spacing = 14.0;
+        UIImageView *clip = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"paperclip"]];
+        clip.tintColor = UIColor.systemBlueColor;
+        clip.contentMode = UIViewContentModeScaleAspectFit;
+        [NSLayoutConstraint activateConstraints:@[
+            [clip.widthAnchor constraintEqualToConstant:30.0],
+            [clip.heightAnchor constraintEqualToConstant:38.0]
+        ]];
+        UIStackView *text = [[UIStackView alloc] init];
+        text.axis = UILayoutConstraintAxisVertical;
+        text.spacing = 3.0;
+        [text addArrangedSubview:[self labelWithText:version size:15.0 bold:YES]];
+        [text addArrangedSubview:[self labelWithText:body size:14.0 bold:NO]];
+        [row addArrangedSubview:clip];
+        [row addArrangedSubview:text];
+        [content addArrangedSubview:row];
+    }
+}
+- (void)closeTapped {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
+
+@interface BCMultiValueListController : UITableViewController
+@property (nonatomic, copy) NSArray<NSString *> *optionTitles;
+@property (nonatomic, copy) NSArray *optionValues;
+@property (nonatomic, assign) NSInteger selectedIndex;
+@property (nonatomic, copy) void (^selectionHandler)(id value);
+- (instancetype)initWithTitle:(NSString *)title
+                       titles:(NSArray<NSString *> *)titles
+                       values:(NSArray *)values
+                selectedIndex:(NSInteger)selectedIndex
+             selectionHandler:(void (^)(id value))handler;
+@end
+
+@implementation BCMultiValueListController
+- (instancetype)initWithTitle:(NSString *)title
+                       titles:(NSArray<NSString *> *)titles
+                       values:(NSArray *)values
+                selectedIndex:(NSInteger)selectedIndex
+             selectionHandler:(void (^)(id value))handler {
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    if (self) {
+        _optionTitles = [titles copy] ?: @[];
+        _optionValues = [values copy] ?: @[];
+        _selectedIndex = selectedIndex;
+        _selectionHandler = [handler copy];
+        self.title = title;
+    }
+    return self;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.tableView.rowHeight = 52.0;
+    self.tableView.separatorInset = UIEdgeInsetsMake(0.0, 16.0, 0.0, 16.0);
+    self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.optionTitles.count;
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    static NSString *identifier = @"BCMultiValueOptionCell";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
+    if (cell == nil) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+    cell.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    cell.textLabel.text = self.optionTitles[indexPath.row];
+    cell.textLabel.font = [UIFont systemFontOfSize:17.0];
+    cell.textLabel.textColor = UIColor.labelColor;
+    cell.accessoryType = indexPath.row == self.selectedIndex ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.tintColor = UIColor.systemBlueColor;
+    return cell;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    self.selectedIndex = indexPath.row;
+    id value = indexPath.row < (NSInteger)self.optionValues.count ? self.optionValues[indexPath.row] : @(indexPath.row);
+    if (self.selectionHandler) self.selectionHandler(value);
+    if (self.navigationController.viewControllers.count > 1) {
+        [self.navigationController popViewControllerAnimated:YES];
+    } else {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    }
+}
+@end
+
+@interface BCAppWhitelistController : UITableViewController
+@property (nonatomic, copy) NSArray<NSDictionary *> *applications;
+@property (nonatomic, strong) NSMutableSet<NSString *> *selectedBundleIDs;
+@property (nonatomic, copy) NSString *preferenceKey;
+@property (nonatomic, copy) NSString *preferenceSuite;
+- (instancetype)initWithPreferenceKey:(NSString *)key suite:(NSString *)suite;
+@end
+
+@implementation BCAppWhitelistController
+- (instancetype)initWithPreferenceKey:(NSString *)key suite:(NSString *)suite {
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
+    if (!self) return nil;
+    _preferenceKey = [key copy];
+    _preferenceSuite = [suite copy];
+    NSUserDefaults *defaults = suite.length > 0 ? [[NSUserDefaults alloc] initWithSuiteName:suite] : NSUserDefaults.standardUserDefaults;
+    NSArray *saved = [defaults objectForKey:key];
+    _selectedBundleIDs = [NSMutableSet set];
+    if ([saved isKindOfClass:NSArray.class]) {
+        for (id value in saved) if ([value isKindOfClass:NSString.class]) [_selectedBundleIDs addObject:value];
+    }
+    _applications = [self installedApplications];
+    self.title = @"需排除的应用";
+    return self;
+}
+- (NSArray<NSDictionary *> *)installedApplications {
+    Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+    SEL sharedSelector = NSSelectorFromString(@"defaultWorkspace");
+    SEL allSelector = NSSelectorFromString(@"allInstalledApplications");
+    if (workspaceClass == Nil || ![workspaceClass respondsToSelector:sharedSelector]) return @[];
+    id workspace = ((id (*)(id, SEL))objc_msgSend)(workspaceClass, sharedSelector);
+    if (![workspace respondsToSelector:allSelector]) return @[];
+    id result = ((id (*)(id, SEL))objc_msgSend)(workspace, allSelector);
+    if (![result isKindOfClass:NSArray.class]) return @[];
+    NSMutableArray *items = [NSMutableArray array];
+    for (id proxy in (NSArray *)result) {
+        NSString *bundleID = nil;
+        NSString *name = nil;
+        @try {
+            if ([proxy respondsToSelector:NSSelectorFromString(@"bundleIdentifier")])
+                bundleID = ((id (*)(id, SEL))objc_msgSend)(proxy, NSSelectorFromString(@"bundleIdentifier"));
+            if ([proxy respondsToSelector:NSSelectorFromString(@"localizedName")])
+                name = ((id (*)(id, SEL))objc_msgSend)(proxy, NSSelectorFromString(@"localizedName"));
+        } @catch (__unused NSException *exception) { continue; }
+        if (bundleID.length == 0) continue;
+        [items addObject:@{@"bundleID": bundleID, @"name": name.length ? name : bundleID}];
+    }
+    [items sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];
+    }];
+    return items;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.tableView.rowHeight = 52.0;
+    self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
+    if (self.navigationController.viewControllers.count == 1 && self.presentingViewController != nil) {
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
+            initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closePicker)];
+    }
+}
+- (void)closePicker { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.applications.count; }
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    static NSString *identifier = @"BCAppWhitelistCell";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
+    if (cell == nil) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
+    NSDictionary *app = self.applications[indexPath.row];
+    cell.textLabel.text = app[@"name"];
+    cell.detailTextLabel.text = app[@"bundleID"];
+    cell.textLabel.font = [UIFont systemFontOfSize:16.0];
+    cell.detailTextLabel.font = [UIFont systemFontOfSize:11.0];
+    cell.accessoryType = [self.selectedBundleIDs containsObject:app[@"bundleID"]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    return cell;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSString *bundleID = self.applications[indexPath.row][@"bundleID"];
+    if ([self.selectedBundleIDs containsObject:bundleID]) [self.selectedBundleIDs removeObject:bundleID];
+    else [self.selectedBundleIDs addObject:bundleID];
+    NSArray *sorted = [[self.selectedBundleIDs allObjects] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    NSUserDefaults *defaults = self.preferenceSuite.length > 0 ? [[NSUserDefaults alloc] initWithSuiteName:self.preferenceSuite] : NSUserDefaults.standardUserDefaults;
+    [defaults setObject:sorted forKey:self.preferenceKey];
+    [defaults synchronize];
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+}
+@end
+
+@interface BCBaseListController () <UITextFieldDelegate, UIDocumentPickerDelegate, UIPopoverPresentationControllerDelegate>
 
 @property (nonatomic, copy) NSArray<BCPaneSection *> *paneSections;
 @property (nonatomic, strong) UITableView *paneTable;
 @property (nonatomic, strong) NSBundle *paneBundle;
+/// 导入配置时持有文件选择器，避免被释放后 delegate 回调丢失
+@property (nonatomic, strong) UIDocumentPickerViewController *importPicker;
 @property (nonatomic, assign) BOOL rootPane;
 
 @end
@@ -124,6 +550,9 @@ static NSInteger const BCTagBase = 700000;
     } else {
         table.dataSource = self;
         table.delegate = self;
+        // 系统在 viewWillAppear 里可能把 separatorStyle 复原，
+        // 再关一次，避免原生深灰线和自绘淡线错位成两段灰。
+        table.separatorStyle = UITableViewCellSeparatorStyleNone;
     }
 
     // 子页面返回时刷新开关 / 输入框的显示值
@@ -283,12 +712,11 @@ static NSInteger const BCTagBase = 700000;
 
 - (void)installNavigationItem {
     if (self.rootPane) {
-        UIBarButtonItem *menu =
-            [[UIBarButtonItem alloc] initWithTitle:@"菜单"
-                                             style:UIBarButtonItemStylePlain
-                                            target:self
-                                            action:@selector(showPaneMenu)];
-        self.navigationItem.rightBarButtonItem = menu;
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        [button setTitle:@"菜单" forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:17.0];
+        [button addTarget:self action:@selector(showPaneMenu) forControlEvents:UIControlEventTouchUpInside];
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:button];
         return;
     }
 
@@ -302,41 +730,31 @@ static NSInteger const BCTagBase = 700000;
         [[UIBarButtonItem alloc] initWithTitle:@"生效"
                                          style:UIBarButtonItemStylePlain
                                         target:self
-                                        action:@selector(applyAndRespring)];
-    self.navigationItem.rightBarButtonItems = @[archive, apply];
+                                        action:@selector(applySettings)];
+    // 「导出」放最右：把全部 BarCraft 偏好导出成 plist 文件，供备份 / 迁移。
+    UIBarButtonItem *export =
+        [[UIBarButtonItem alloc] initWithTitle:@"导出"
+                                         style:UIBarButtonItemStylePlain
+                                        target:self
+                                        action:@selector(exportArchive)];
+    self.navigationItem.rightBarButtonItems = @[export, archive, apply];
 }
 
 - (void)showPaneMenu {
-    UIAlertController *sheet =
-        [UIAlertController alertControllerWithTitle:@"BarCraft"
-                                            message:BC_VERSION_STRING
-                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    if (self.presentedViewController) return;
+    UIView *anchor = self.navigationItem.rightBarButtonItem.customView;
+    UIWindow *window = anchor.window ?: self.view.window;
+    if (window == nil || [window viewWithTag:91452] != nil) return;
 
+    CGRect anchorRect = [anchor convertRect:anchor.bounds toView:window];
+    BCCompactMenuView *menu = [[BCCompactMenuView alloc] initWithAnchorRect:anchorRect];
+    menu.tag = 91452;
     __weak __typeof(self) weakSelf = self;
-    [sheet addAction:[UIAlertAction actionWithTitle:@"重启 SpringBoard 生效"
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [weakSelf respring];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"关于 BarCraft"
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [weakSelf showAbout];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
-                                              style:UIAlertActionStyleCancel
-                                            handler:nil]];
-
-    UIPopoverPresentationController *popover = self.popoverPresentationController;
-    if (popover != nil) {
-        popover.sourceView = self.view;
-        popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
-                                         CGRectGetMaxY(self.view.bounds) - 40.0,
-                                         1.0, 1.0);
-        popover.permittedArrowDirections = 0;
-    }
-
-    [self presentViewController:sheet animated:YES completion:nil];
+    menu.selectionHandler = ^(NSInteger index) {
+        if (index == 0) [weakSelf respring];
+        else if (index == 1) [weakSelf showChangelog];
+    };
+    [window addSubview:menu];
 }
 
 #pragma mark - 运行时诊断
@@ -441,6 +859,10 @@ static NSInteger const BCTagBase = 700000;
 
 - (NSInteger)indexForRow:(BCPaneRow *)row {
     id value = [self storedValueForRow:row];
+    if (row.values.count > 0) {
+        NSUInteger found = [row.values indexOfObject:value ?: [NSNull null]];
+        if (found != NSNotFound) return (NSInteger)found;
+    }
     if ([value isKindOfClass:[NSNumber class]]) return [(NSNumber *)value integerValue];
     return 0;
 }
@@ -696,14 +1118,14 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
                         action:@selector(sliderCellChanged:)
                            tag:[self tagForIndexPath:indexPath]];
 
-        // 7 个滑块行连成一张卡片：首尾圆角衔接，行间细分隔线由 plist 的
-        // separator 字段决定（参考图里只有后半段有分隔线）。
+        // 7 个滑块行连成一张卡片：首尾圆角衔接。
+        // 全局统一：每个非末行之间都画一条淡灰细线（和图二参考线一致），
+        // 不再按 plist 的 separator 字段挑着画，避免有的行有线有的行没线。
         BCPaneSection *sliderSection = [self sectionAtIndex:indexPath.section];
         BOOL first = (indexPath.row == 0);
         BOOL last = (sliderSection == nil) || (indexPath.row >= (NSInteger)sliderSection.rows.count - 1);
         [sliderCell setCardRoundsTop:first bottom:last];
-        BOOL showsSep = [row.extras[@"separator"] boolValue];
-        [sliderCell setShowsSeparator:showsSep && !last];
+        [sliderCell setShowsSeparator:!last];
         return sliderCell;
     }
 
@@ -760,11 +1182,18 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     UIImage *rowIcon = self.rootPane ? [self iconForRow:row] : nil;
     NSString *rowEmoji = self.rootPane ? row.emoji : nil;
 
+    // 图二：3 项以上的多值行显示「当前值 >」，所以值按钮与箭头同时出现。
+    // 开关 / 分段 / 输入框行不显示箭头，避免和附件重叠。
+    BOOL wantsChevron = row.childController.length > 0 || [row.extras[@"bcAppPicker"] boolValue];
+    if ([row.cellName isEqualToString:@"PSMultiValueSpecifier"] &&
+        (row.titles.count > 2 || row.pushesMultiValuePage)) {
+        wantsChevron = YES;
+    }
     [cell applyIcon:rowIcon
               emoji:rowEmoji
               title:[self resolveVersionPlaceholder:row.label]
            subtitle:detail
-            chevron:(row.childController.length > 0)
+            chevron:wantsChevron
       accessoryView:[self accessoryViewForRow:row indexPath:indexPath]];
 
     return cell;
@@ -803,9 +1232,22 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         return field;
     }
 
+    if ([row.extras[@"bcAppPicker"] boolValue]) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        NSArray *selected = [[self defaultsForRow:row] objectForKey:row.key];
+        NSString *value = [NSString stringWithFormat:@"%lu 个", (unsigned long)([selected isKindOfClass:NSArray.class] ? selected.count : 0)];
+        [button setTitle:value forState:UIControlStateNormal];
+        [button setTitleColor:UIColor.secondaryLabelColor forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:15.0];
+        button.tag = [self tagForIndexPath:indexPath];
+        [button addTarget:self action:@selector(appPickerTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [button sizeToFit];
+        return button;
+    }
+
     if ([cellName isEqualToString:@"PSMultiValueSpecifier"] ||
         [cellName isEqualToString:@"PSSegmentCell"]) {
-        if (row.titles.count == 2) {
+        if (row.titles.count == 2 && !row.pushesMultiValuePage) {
             UISegmentedControl *segment = [[UISegmentedControl alloc] initWithItems:row.titles];
             segment.tag = [self tagForIndexPath:indexPath];
             NSInteger index = [self indexForRow:row];
@@ -816,12 +1258,18 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
             return segment;
         }
 
-        UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
-        label.text = [self titleForRow:row];
-        label.font = [UIFont systemFontOfSize:15.0];
-        label.textColor = [UIColor secondaryLabelColor];
-        label.textAlignment = NSTextAlignmentRight;
-        return label;
+        // 3 项以上的多值行不能用静态 Label：点击必须能弹出选项，
+        // 否则用户看到当前值却永远改不了（旧版「命令属性/常用颜色」就是这个 bug）。
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        [button setTitle:[self titleForRow:row] forState:UIControlStateNormal];
+        [button setTitleColor:[UIColor secondaryLabelColor] forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:15.0];
+        button.tag = [self tagForIndexPath:indexPath];
+        [button addTarget:self
+                   action:@selector(multiValueTapped:)
+         forControlEvents:UIControlEventTouchUpInside];
+        [button sizeToFit];
+        return button;
     }
 
     return nil;
@@ -845,6 +1293,86 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
     [[self defaultsForRow:row] setObject:@(sender.selectedSegmentIndex) forKey:row.key];
+}
+
+- (void)pushAppWhitelistPageForRow:(BCPaneRow *)row {
+    if (row == nil || row.key.length == 0) return;
+    BCAppWhitelistController *picker = [[BCAppWhitelistController alloc]
+        initWithPreferenceKey:row.key suite:row.suite];
+    UINavigationController *host = [self navigationHost];
+    if (host != nil) [host pushViewController:picker animated:YES];
+    else {
+        UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:picker];
+        [self presentViewController:navigation animated:YES completion:nil];
+    }
+}
+
+- (void)appPickerTapped:(UIButton *)sender {
+    BCPaneRow *row = [self rowForTag:sender.tag];
+    if ([row.extras[@"bcAppPicker"] boolValue]) [self pushAppWhitelistPageForRow:row];
+}
+
+/// 根据 plist 元数据进入二级选项页，选择后写入映射值并返回。
+- (void)pushMultiValuePageForRow:(BCPaneRow *)row {
+    if (row == nil || row.key.length == 0 || row.titles.count == 0) return;
+    NSMutableArray<NSString *> *titles = [NSMutableArray arrayWithCapacity:row.titles.count];
+    for (id title in row.titles) [titles addObject:[title description] ?: @""];
+    NSInteger selected = [self indexForRow:row];
+    if (selected < 0 || selected >= (NSInteger)titles.count) selected = 0;
+
+    __weak typeof(self) weakSelf = self;
+    NSArray *values = row.values.count == titles.count ? row.values : @[];
+    BCMultiValueListController *picker = [[BCMultiValueListController alloc]
+        initWithTitle:row.label
+               titles:titles
+               values:values
+        selectedIndex:selected
+     selectionHandler:^(id value) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf == nil) return;
+        [[strongSelf defaultsForRow:row] setObject:value forKey:row.key];
+        [strongSelf.paneTable reloadData];
+    }];
+
+    UINavigationController *host = [self navigationHost];
+    if (host != nil) {
+        [host pushViewController:picker animated:YES];
+    } else {
+        UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:picker];
+        [self presentViewController:navigation animated:YES completion:nil];
+    }
+}
+
+/// 多值行：标记了 bcPushesMultiValuePage 的进入二级页，其余使用底部 action sheet。
+- (void)multiValueTapped:(UIButton *)sender {
+    BCPaneRow *row = [self rowForTag:sender.tag];
+    if (row == nil || row.key.length == 0 || row.titles.count == 0) return;
+    if (row.pushesMultiValuePage) {
+        [self pushMultiValuePageForRow:row];
+        return;
+    }
+
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:row.label
+                                            message:nil
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSInteger i = 0; i < (NSInteger)row.titles.count; i++) {
+        NSInteger index = i;
+        NSString *title = [row.titles[i] description] ?: @"";
+        UIAlertAction *action = [UIAlertAction actionWithTitle:title
+                                                         style:UIAlertActionStyleDefault
+                                                       handler:^(UIAlertAction *_) {
+            [[self defaultsForRow:row] setObject:@(index) forKey:row.key];
+            [self.paneTable reloadData];
+        }];
+        [sheet addAction:action];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+    sheet.popoverPresentationController.sourceView = sender;
+    sheet.popoverPresentationController.sourceRect = sender.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
@@ -898,6 +1426,16 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 
     if (row.childController.length > 0) {
         [self pushChildControllerNamed:row.childController];
+        return;
+    }
+
+    if ([row.extras[@"bcAppPicker"] boolValue]) {
+        [self pushAppWhitelistPageForRow:row];
+        return;
+    }
+
+    if ([row.cellName isEqualToString:@"PSMultiValueSpecifier"] && row.pushesMultiValuePage) {
+        [self pushMultiValuePageForRow:row];
         return;
     }
 
@@ -976,23 +1514,166 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     [self showMessageWithTitle:@"通用图标" message:@"可在 text 里直接写 SF Symbols 名称，例如 moon.fill、sun.fill。"];
 }
 
-/// 导航栏「存档」：把本页所有值写入偏好并提示
+/// 导航栏「存档」：按用户要求弹出选项菜单，含「导出配置」与「导入配置」两项。
 - (void)archivePage {
+    UIAlertController *sheet =
+        [UIAlertController alertControllerWithTitle:@"存档"
+                                            message:@"选择导出当前配置或导入已有配置"
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak __typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"导出配置"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [weakSelf exportArchive];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"导入配置"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [weakSelf importArchive];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+
+    UIPopoverPresentationController *popover = sheet.popoverPresentationController;
+    if (popover != nil) {
+        popover.sourceView = self.view;
+        popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+                                        CGRectGetMaxY(self.view.bounds) - 40.0, 1.0, 1.0);
+        popover.permittedArrowDirections = 0;
+    }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+/// 实际落盘：把本页所有值写入偏好并通知 Hook（供「生效」调用）。
+- (void)saveCurrentPage {
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
     for (BCPaneSection *section in self.paneSections) {
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             NSUserDefaults *defaults = [self defaultsForRow:row];
             id value = [self storedValueForRow:row];
-            if (value != nil) [defaults setObject:value forKey:row.key];
+            if (value != nil) {
+                [defaults setObject:value forKey:row.key];
+                // 兜底：时间页的键再同步进固定 suite，保证 Hook 侧一定读得到
+                if ([row.key hasPrefix:@"time"]) [suite setObject:value forKey:row.key];
+            }
         }
     }
-    [self showMessageWithTitle:@"存档" message:@"已保存本页所有设置。"];
+    [suite synchronize];
+    BCPostPrefsChanged();
 }
 
-/// 导航栏「生效」：重启 SpringBoard 让设置生效
-- (void)applyAndRespring {
-    [self archivePage];
-    [self respring];
+/// 导航栏「生效」：把改好的设置落盘并立即让 Hook 应用。
+/// 不再 respring —— Hook 监听 Darwin 通知即时重绘，重启只会拖慢并可能进安全模式。
+- (void)applySettings {
+    [self saveCurrentPage];
+    [self showMessageWithTitle:@"生效" message:@"设置已保存并即时生效。"];
+}
+
+/// 导航栏「导出」：把全部 BarCraft 偏好导出成 plist 文件并调起系统分享。
+- (void)exportArchive {
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
+    NSMutableDictionary *archive = [NSMutableDictionary dictionary];
+    NSDictionary *all = [suite dictionaryRepresentation];
+    for (NSString *key in all) {
+        // 只导出 BarCraft 自己的键，避免把 NSUserDefaults 的系统内部键一起带出去。
+        if ([key hasPrefix:@"time"] || [key hasPrefix:@"bc"] ||
+            [key rangeOfString:@"barcraft" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            archive[key] = all[key];
+        }
+    }
+
+    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+    [fmt setDateFormat:@"yyyyMMdd-HHmmss"];
+    NSString *name = [NSString stringWithFormat:@"BarCraft-%@-%@.plist",
+                      BC_VERSION_STRING, [fmt stringFromDate:[NSDate date]]];
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+
+    NSError *error = nil;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:archive
+                                                             format:NSPropertyListXMLFormat_v1_0
+                                                            options:0
+                                                              error:&error];
+    if (data == nil || ![data writeToFile:path atomically:YES]) {
+        [self showMessageWithTitle:@"导出失败"
+                           message:error.localizedDescription ?: @"无法写入临时文件。"];
+        return;
+    }
+
+    NSURL *url = [NSURL fileURLWithPath:path];
+    UIActivityViewController *activity =
+        [[UIActivityViewController alloc] initWithActivityItems:@[url]
+                                          applicationActivities:nil];
+    UIPopoverPresentationController *popover = activity.popoverPresentationController;
+    if (popover != nil) {
+        popover.sourceView = self.view;
+        popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+                                        CGRectGetMaxY(self.view.bounds) - 40.0, 1.0, 1.0);
+        popover.permittedArrowDirections = 0;
+    }
+    [self presentViewController:activity animated:YES completion:nil];
+}
+
+/// 「导入配置」：调起系统文件选择器，选之前导出的 plist，读回偏好并刷新 Hook。
+- (void)importArchive {
+    if (@available(iOS 14.0, *)) {
+        UIDocumentPickerViewController *picker =
+            [[UIDocumentPickerViewController alloc]
+                initWithDocumentTypes:@[@"com.apple.property-list"]
+                               inMode:UIDocumentPickerModeImport];
+        picker.delegate = self;
+        picker.allowsMultipleSelection = NO;
+        self.importPicker = picker;
+        [self presentViewController:picker animated:YES completion:nil];
+    } else {
+        [self showMessageWithTitle:@"导入配置"
+                           message:@"需要 iOS 14 或更高版本。"];
+    }
+}
+
+#pragma mark - UIDocumentPickerDelegate
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller
+ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    self.importPicker = nil;
+    if (urls.count == 0) return;
+    NSURL *url = urls[0];
+    BOOL accessing = [url startAccessingSecurityScopedResource];
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    NSError *error = nil;
+    NSDictionary *dict = nil;
+    if (data != nil) {
+        dict = [NSPropertyListSerialization propertyListWithData:data
+                                                         options:NSPropertyListImmutable
+                                                          format:NULL
+                                                           error:&error];
+    }
+    if (accessing) [url stopAccessingSecurityScopedResource];
+
+    if (![dict isKindOfClass:[NSDictionary class]]) {
+        [self showMessageWithTitle:@"导入失败"
+                           message:error.localizedDescription ?: @"文件不是有效的配置。"];
+        return;
+    }
+
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
+    for (NSString *key in dict) {
+        if ([key hasPrefix:@"time"] || [key hasPrefix:@"bc"] ||
+            [key rangeOfString:@"barcraft" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            [suite setObject:dict[key] forKey:key];
+        }
+    }
+    [suite synchronize];
+    BCPostPrefsChanged();
+    [self.paneTable reloadData];
+    [self showMessageWithTitle:@"导入配置"
+                       message:[NSString stringWithFormat:@"已导入 %lu 项设置，状态栏已刷新。",
+                                (unsigned long)dict.count]];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    self.importPicker = nil;
 }
 
 - (void)resetPage {
@@ -1039,10 +1720,10 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 }
 
 - (void)respring {
-    const char *argv[] = { "killall", "-9", "SpringBoard", NULL };
-    pid_t pid = 0;
-    posix_spawn(&pid, "/usr/bin/killall", NULL, NULL,
-                (char *const *)argv, NULL);
+    [self.view endEditing:YES];
+    if (notify_post("com.research.barcraft/logout") != NOTIFY_STATUS_OK) {
+        [self showMessageWithTitle:@"安全注销未执行" message:@"发送注销通知失败。"];
+    }
 }
 
 #pragma mark - 弹窗
@@ -1051,7 +1732,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
                                    "原创 iOS 状态栏定制 Tweak，零第三方依赖。\n"
-                                   "当前为纯面板版本：设置项全部可读写，状态栏 Hook 尚未启用。",
+                                   "时间显示设置已接入 SpringBoard 真实 Hook，改好点「生效」即时刷新。",
                                    BC_VERSION_STRING];
     [self showMessageWithTitle:@"关于 BarCraft" message:message];
 }
@@ -1059,6 +1740,31 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.3.5  按 NiceBarX 原包二进制实测常量重做菜单：字号16、边距12、圆角6、箭头10x6、内边距20。\n"
+                                   "1.3.4  菜单右移贴近按钮、上移、字号16。\n"
+                                   "1.3.3  菜单字号恢复20、每行48、文字居中，对齐 NiceBarX 参考图大字排版。\n"
+                                   "1.3.2  菜单对齐参考图下方尺寸：宽100、每行34、圆角8、字号12、箭头10x7。\n"
+                                   "1.3.1  菜单按参考图红框重排：宽120、每行40、圆角10、字号14，文字左对齐。\n"
+                                   "1.3.0  菜单改为紧凑浮层：小圆角、小箭头、字号对齐参考图，去掉系统弹窗的大圆角。\n"
+                                   "1.2.9  缩小安全注销、更新日志菜单：宽124点、每行52点、字号16点。\n"
+                                   "1.2.8  菜单改为右上角深灰箭头浮窗；更新日志改为版本分组滚动页面，底部固定关闭按钮；移除卡片行间阴影带，统一淡灰细分隔线。\n"
+                                   "1.2.7  菜单仅保留安全注销和更新日志，移除强制终止进程。\n"
+                                   "1.2.6  按 NiceBarX 反编译对齐 hook 链：\n"
+                                   "       updatedDisplayItemsWithData / applyUpdate:toDisplayItem，\n"
+                                   "       用 shortTimeDisplayIdentifier 精确定位时间项；\n"
+                                   "       存档改为弹出「导出配置 / 导入配置」两个选项\n"
+                                   "1.2.5  修复安装后电池图标消失（不再误隐藏系统图标）；\n"
+                                   "       时间默认字号改 14pt、不再强制撑大 label；\n"
+                                   "       「生效/存档」写入即通知 Hook 即时刷新，无需 respring；\n"
+                                   "       新增「导出」按钮导出全部偏好为 plist\n"
+                                   "1.2.4  时间页全部 21 项真实 Hook：锁屏 / 铃铛 / 活动视图 /\n"
+                                   "       系统图标 / 农历 / 语言 / 字体全部生效\n"
+                                   "1.2.3  时间显示设置真实 Hook：状态栏时间按代码 / 位置 /\n"
+                                   "       字体 / 颜色 / 每秒刷新全部生效\n"
+                                   "1.1.3  隐藏系统原生满宽分隔线，全局只保留自绘淡灰细线\n"
+                                   "1.1.2  全局分隔线统一：所有滑块行都显示淡灰细线\n"
+                                   "1.1.1  分隔线统一为参考图细淡发丝线：1 物理像素、\n"
+                                   "       左右对称贯通，关闭系统原生分隔线避免双线灰段\n"
                                    "1.1.0  分隔线贯通整行并调淡；滑块行连成一张卡片\n"
                                    "        （首尾圆角衔接、行间细线）\n"
                                    "1.0.9  时间设置页 1:1 重排：滑块行 / 代码框 /\n"
@@ -1080,7 +1786,14 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
                                    "1.0.1  设置面板按 NiceBarX 卡片样式 1:1 重绘\n"
                                    "1.0.0  首个可运行版本",
                                    BC_VERSION_STRING];
-    [self showMessageWithTitle:@"更新日志" message:message];
+    BCChangelogController *controller = [[BCChangelogController alloc] initWithReleaseText:message];
+    controller.modalPresentationStyle = UIModalPresentationPageSheet;
+    if (@available(iOS 15.0, *)) {
+        controller.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent largeDetent]];
+        controller.sheetPresentationController.prefersGrabberVisible = NO;
+        controller.sheetPresentationController.preferredCornerRadius = 12.0;
+    }
+    [self presentViewController:controller animated:YES completion:nil];
 }
 
 - (void)showMessageWithTitle:(NSString *)title message:(NSString *)message {

@@ -67,6 +67,8 @@
 			</array>
 			<key>detail</key>
 			<string>可选择一种自动打开或关闭低电量模式的方式</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -81,6 +83,7 @@
 			<string>低电锁屏时间</string>
 			<key>titles</key>
 			<array>
+				<string>不使用</string>
 				<string>30秒</string>
 				<string>1分钟</string>
 				<string>2分钟</string>
@@ -98,9 +101,12 @@
 				<integer>4</integer>
 				<integer>5</integer>
 				<integer>6</integer>
+				<integer>7</integer>
 			</array>
 			<key>detail</key>
 			<string>开启低电模式后自定义系统锁屏时间</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -131,6 +137,8 @@
 			</array>
 			<key>detail</key>
 			<string>隐藏左上角时间底下的绿色或蓝色活动视图</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -159,6 +167,8 @@
 			</array>
 			<key>detail</key>
 			<string>禁止下拉打开搜索界面</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -574,6 +584,12 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>清理后台应用</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<false/>
@@ -598,6 +614,7 @@
 			<key>titles</key>
 			<array>
 				<string>按纽</string>
+				<string>下拉和按纽</string>
 				<string>下拉</string>
 				<string>屏幕锁定后</string>
 				<string>锁屏后延时</string>
@@ -608,19 +625,22 @@
 				<integer>1</integer>
 				<integer>2</integer>
 				<integer>3</integer>
+				<integer>4</integer>
 			</array>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
+			<string>PSLinkCell</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>whitelist</string>
 			<key>label</key>
 			<string>需排除的应用</string>
+			<key>bcAppPicker</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -681,6 +701,8 @@
 			</array>
 			<key>detail</key>
 			<string>在这些状态下禁用这组手势</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -703,6 +725,8 @@
 				<integer>0</integer>
 				<integer>1</integer>
 			</array>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -984,6 +1008,8 @@
 			</array>
 			<key>detail</key>
 			<string>可选择一种自动打开或关闭低电量模式的方式</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -998,6 +1024,7 @@
 			<string>低电锁屏时间</string>
 			<key>titles</key>
 			<array>
+				<string>不使用</string>
 				<string>30秒</string>
 				<string>1分钟</string>
 				<string>2分钟</string>
@@ -1015,9 +1042,12 @@
 				<integer>4</integer>
 				<integer>5</integer>
 				<integer>6</integer>
+				<integer>7</integer>
 			</array>
 			<key>detail</key>
 			<string>开启低电模式后自定义系统锁屏时间</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1048,6 +1078,8 @@
 			</array>
 			<key>detail</key>
 			<string>隐藏左上角时间底下的绿色或蓝色活动视图</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1076,6 +1108,8 @@
 			</array>
 			<key>detail</key>
 			<string>禁止下拉打开搜索界面</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1491,6 +1525,12 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>清理后台应用</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<false/>
@@ -1515,6 +1555,7 @@
 			<key>titles</key>
 			<array>
 				<string>按纽</string>
+				<string>下拉和按纽</string>
 				<string>下拉</string>
 				<string>屏幕锁定后</string>
 				<string>锁屏后延时</string>
@@ -1525,19 +1566,22 @@
 				<integer>1</integer>
 				<integer>2</integer>
 				<integer>3</integer>
+				<integer>4</integer>
 			</array>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
+			<string>PSLinkCell</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>whitelist</string>
 			<key>label</key>
 			<string>需排除的应用</string>
+			<key>bcAppPicker</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1598,6 +1642,8 @@
 			</array>
 			<key>detail</key>
 			<string>在这些状态下禁用这组手势</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1620,6 +1666,8 @@
 				<integer>0</integer>
 				<integer>1</integer>
 			</array>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>

@@ -40,6 +40,7 @@
     row.emoji = dict[@"bcEmoji"];
     row.titles = dict[@"titles"];
     row.values = dict[@"values"];
+    row.pushesMultiValuePage = [dict[@"bcPushesMultiValuePage"] boolValue];
     row.rowStyle = [self rowStyleFromDictionary:dict];
 
     NSMutableDictionary *extras = [NSMutableDictionary dictionary];
