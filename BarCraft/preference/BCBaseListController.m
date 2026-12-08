@@ -80,6 +80,82 @@ static void BCPostPrefsChanged(void) {
 }
 @end
 
+// Compact custom menu matching the reference: small radius, small arrow, no system popover chrome.
+@interface BCCompactMenuView : UIView
+@property (nonatomic, copy) void (^selectionHandler)(NSInteger index);
+@property (nonatomic, strong) UIView *panel;
+@end
+
+@implementation BCCompactMenuView
+- (instancetype)initWithAnchorRect:(CGRect)anchorRect {
+    self = [super initWithFrame:[UIScreen mainScreen].bounds];
+    if (self == nil) return nil;
+    self.backgroundColor = [UIColor clearColor];
+    UIColor *bg = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
+
+    CGFloat panelW = 160.0, rowH = 52.0, radius = 12.0;
+    CGFloat x = CGRectGetMaxX(anchorRect) - panelW + 6.0;
+    x = MIN(MAX(x, 8.0), CGRectGetWidth(self.bounds) - panelW - 8.0);
+    CGFloat y = CGRectGetMaxY(anchorRect) + 20.0;
+    if (y + rowH * 2.0 > CGRectGetHeight(self.bounds) - 8.0) {
+        y = CGRectGetMinY(anchorRect) - rowH * 2.0 - 20.0;
+    }
+
+    _panel = [[UIView alloc] initWithFrame:CGRectMake(x, y, panelW, rowH * 2.0)];
+    _panel.backgroundColor = bg;
+    _panel.layer.cornerRadius = radius;
+    [self addSubview:_panel];
+
+    CGFloat tw = 14.0, th = 10.0;
+    CGFloat tx = CGRectGetMidX(anchorRect) - x - tw / 2.0;
+    tx = MIN(MAX(tx, 16.0), panelW - tw - 16.0);
+    UIBezierPath *triangle = [UIBezierPath bezierPath];
+    [triangle moveToPoint:CGPointMake(0.0, th)];
+    [triangle addLineToPoint:CGPointMake(tw / 2.0, 0.0)];
+    [triangle addLineToPoint:CGPointMake(tw, th)];
+    [triangle closePath];
+    CAShapeLayer *arrow = [CAShapeLayer layer];
+    arrow.path = triangle.CGPath;
+    arrow.fillColor = bg.CGColor;
+    arrow.frame = CGRectMake(tx, -th, tw, th);
+    [_panel.layer addSublayer:arrow];
+
+    NSArray<NSString *> *titles = @[@"安全注销", @"更新日志"];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        button.frame = CGRectMake(0.0, i * rowH, panelW, rowH);
+        [button setTitle:titles[i] forState:UIControlStateNormal];
+        [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:18.0];
+        button.tag = i;
+        [button addTarget:self action:@selector(itemTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [_panel addSubview:button];
+    }
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0.0, rowH, panelW, 1.0 / [UIScreen mainScreen].scale)];
+    line.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.24];
+    [_panel addSubview:line];
+
+    UITapGestureRecognizer *outside = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(outsideTapped:)];
+    outside.cancelsTouchesInView = NO;
+    [self addGestureRecognizer:outside];
+    return self;
+}
+- (void)itemTapped:(UIButton *)button {
+    NSInteger index = button.tag;
+    void (^handler)(NSInteger) = self.selectionHandler;
+    [self dismiss];
+    if (handler) handler(index);
+}
+- (void)outsideTapped:(UITapGestureRecognizer *)gesture {
+    CGPoint point = [gesture locationInView:self];
+    if (!CGRectContainsPoint(self.panel.frame, point)) [self dismiss];
+}
+- (void)dismiss {
+    [UIView animateWithDuration:0.12 animations:^{ self.alpha = 0.0; }
+        completion:^(BOOL finished) { [self removeFromSuperview]; }];
+}
+@end
+
 // Scrollable release notes with a fixed bottom close bar, like the reference.
 @interface BCChangelogController : UIViewController
 @property (nonatomic, copy) NSString *releaseText;
@@ -476,12 +552,11 @@ static void BCPostPrefsChanged(void) {
 
 - (void)installNavigationItem {
     if (self.rootPane) {
-        UIBarButtonItem *menu =
-            [[UIBarButtonItem alloc] initWithTitle:@"菜单"
-                                             style:UIBarButtonItemStylePlain
-                                            target:self
-                                            action:@selector(showPaneMenu)];
-        self.navigationItem.rightBarButtonItem = menu;
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        [button setTitle:@"菜单" forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:17.0];
+        [button addTarget:self action:@selector(showPaneMenu) forControlEvents:UIControlEventTouchUpInside];
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:button];
         return;
     }
 
@@ -507,31 +582,19 @@ static void BCPostPrefsChanged(void) {
 
 - (void)showPaneMenu {
     if (self.presentedViewController) return;
-    BCCompactMenuController *menu = [[BCCompactMenuController alloc] init];
-    menu.modalPresentationStyle = UIModalPresentationPopover;
-    menu.preferredContentSize = CGSizeMake(124.0, 104.0);
+    UIView *anchor = self.navigationItem.rightBarButtonItem.customView;
+    UIWindow *window = anchor.window ?: self.view.window;
+    if (window == nil || [window viewWithTag:91452] != nil) return;
+
+    CGRect anchorRect = [anchor convertRect:anchor.bounds toView:window];
+    BCCompactMenuView *menu = [[BCCompactMenuView alloc] initWithAnchorRect:anchorRect];
+    menu.tag = 91452;
     __weak __typeof(self) weakSelf = self;
     menu.selectionHandler = ^(NSInteger index) {
         if (index == 0) [weakSelf respring];
         else if (index == 1) [weakSelf showChangelog];
     };
-    UIPopoverPresentationController *popover = menu.popoverPresentationController;
-    popover.barButtonItem = self.navigationItem.rightBarButtonItem;
-    popover.permittedArrowDirections = UIPopoverArrowDirectionUp;
-    popover.backgroundColor = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
-    // Keep the compact reference geometry on iPhone instead of expanding into a sheet.
-    menu.view.bounds = CGRectMake(0.0, 0.0, 124.0, 104.0);
-    popover.delegate = self;
-    [self presentViewController:menu animated:YES completion:nil];
-}
-
-- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller {
-    return UIModalPresentationNone;
-}
-
-- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller
-                                                              traitCollection:(UITraitCollection *)traits {
-    return UIModalPresentationNone;
+    [window addSubview:menu];
 }
 
 #pragma mark - 运行时诊断
@@ -1397,6 +1460,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.3.0  菜单改为紧凑浮层：小圆角、小箭头、字号对齐参考图，去掉系统弹窗的大圆角。\n"
                                    "1.2.9  缩小安全注销、更新日志菜单：宽124点、每行52点、字号16点。\n"
                                    "1.2.8  菜单改为右上角深灰箭头浮窗；更新日志改为版本分组滚动页面，底部固定关闭按钮；移除卡片行间阴影带，统一淡灰细分隔线。\n"
                                    "1.2.7  菜单仅保留安全注销和更新日志，移除强制终止进程。\n"
