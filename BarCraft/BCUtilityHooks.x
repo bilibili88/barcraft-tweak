@@ -58,7 +58,7 @@ static BOOL BCUFlag(NSString *key) {
 %hook SBTodayViewController
 - (void)viewDidLoad {
     %orig;
-    if (BCUFlag(@"disabletodayView") && [self isKindOfClass:[UIView class]]) {
+    if (BCUFlag(@"disabletodayView") && [(id)self isKindOfClass:[UIView class]]) {
         ((UIView *)self).hidden = YES;
     }
 }
@@ -67,7 +67,7 @@ static BOOL BCUFlag(NSString *key) {
 %hook SBHLibraryOverscrollViewController
 - (void)viewDidLoad {
     %orig;
-    if (BCUFlag(@"disableapplibrary") && [self isKindOfClass:[UIView class]]) {
+    if (BCUFlag(@"disableapplibrary") && [(id)self isKindOfClass:[UIView class]]) {
         ((UIView *)self).hidden = YES;
     }
 }
