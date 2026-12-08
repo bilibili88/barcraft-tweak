@@ -74,9 +74,11 @@
     // 这里直接去掉 borderWidth，只保留柔和投影来把卡片和灰底分开。
     _cardView.layer.borderWidth = 0.0;
     _cardView.layer.shadowColor = [UIColor blackColor].CGColor;
-    _cardView.layer.shadowOpacity = 0.08;
-    _cardView.layer.shadowRadius = 5.0;
-    _cardView.layer.shadowOffset = CGSizeMake(0.0, 1.0);
+    // Each cell draws one slice of a continuous card. Per-row shadows spill
+    // over the next slice and create thick grey bands instead of separators.
+    _cardView.layer.shadowOpacity = 0.0;
+    _cardView.layer.shadowRadius = 0.0;
+    _cardView.layer.shadowOffset = CGSizeZero;
     [self.contentView addSubview:_cardView];
 
     _iconView = [[UIImageView alloc] initWithFrame:CGRectZero];

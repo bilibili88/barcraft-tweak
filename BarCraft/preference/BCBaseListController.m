@@ -31,7 +31,182 @@ static void BCPostPrefsChanged(void) {
         NULL, NULL, YES);
 }
 
-@interface BCBaseListController () <UITextFieldDelegate, UIDocumentPickerDelegate>
+// Native anchored popover, including on iPhone (no bottom action sheet).
+@interface BCCompactMenuController : UIViewController
+@property (nonatomic, copy) void (^selectionHandler)(NSInteger index);
+@end
+
+@implementation BCCompactMenuController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    UIColor *background = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
+    self.view.backgroundColor = background;
+    self.preferredContentSize = CGSizeMake(164.0, 128.0);
+    NSArray<NSString *> *titles = @[@"安全注销", @"更新日志"];
+    for (NSUInteger index = 0; index < titles.count; index++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.translatesAutoresizingMaskIntoConstraints = NO;
+        [button setTitle:titles[index] forState:UIControlStateNormal];
+        [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:22.0];
+        button.tag = index;
+        [button addTarget:self action:@selector(selectItem:) forControlEvents:UIControlEventTouchUpInside];
+        [self.view addSubview:button];
+        [NSLayoutConstraint activateConstraints:@[
+            [button.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+            [button.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+            [button.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:index * 64.0],
+            [button.heightAnchor constraintEqualToConstant:64.0]
+        ]];
+    }
+    UIView *line = [[UIView alloc] init];
+    line.translatesAutoresizingMaskIntoConstraints = NO;
+    line.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.24];
+    [self.view addSubview:line];
+    [NSLayoutConstraint activateConstraints:@[
+        [line.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [line.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [line.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:64.0],
+        [line.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale]
+    ]];
+}
+- (void)selectItem:(UIButton *)sender {
+    NSInteger index = sender.tag;
+    void (^handler)(NSInteger) = self.selectionHandler;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (handler) handler(index);
+    }];
+}
+@end
+
+// Scrollable release notes with a fixed bottom close bar, like the reference.
+@interface BCChangelogController : UIViewController
+@property (nonatomic, copy) NSString *releaseText;
+- (instancetype)initWithReleaseText:(NSString *)text;
+@end
+
+@implementation BCChangelogController
+- (instancetype)initWithReleaseText:(NSString *)text {
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) _releaseText = [text copy];
+    return self;
+}
+- (UILabel *)labelWithText:(NSString *)text size:(CGFloat)size bold:(BOOL)bold {
+    UILabel *label = [[UILabel alloc] init];
+    label.text = text;
+    label.numberOfLines = 0;
+    label.font = [UIFont systemFontOfSize:size weight:bold ? UIFontWeightBold : UIFontWeightRegular];
+    label.textColor = bold ? UIColor.labelColor : UIColor.secondaryLabelColor;
+    return label;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.alwaysBounceVertical = YES;
+    [self.view addSubview:scroll];
+
+    UIVisualEffectView *closeBar = [[UIVisualEffectView alloc]
+        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+    closeBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:closeBar];
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    close.titleLabel.font = [UIFont systemFontOfSize:18.0];
+    [close setTitle:@"关闭" forState:UIControlStateNormal];
+    [close setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+    [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [closeBar.contentView addSubview:close];
+    [NSLayoutConstraint activateConstraints:@[
+        [closeBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [closeBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [closeBar.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [closeBar.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-64.0],
+        [close.leadingAnchor constraintEqualToAnchor:closeBar.contentView.leadingAnchor],
+        [close.trailingAnchor constraintEqualToAnchor:closeBar.contentView.trailingAnchor],
+        [close.topAnchor constraintEqualToAnchor:closeBar.contentView.topAnchor],
+        [close.heightAnchor constraintEqualToConstant:64.0],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:closeBar.topAnchor]
+    ]];
+
+    UIStackView *content = [[UIStackView alloc] init];
+    content.axis = UILayoutConstraintAxisVertical;
+    content.alignment = UIStackViewAlignmentFill;
+    content.spacing = 34.0;
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:64.0],
+        [content.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-32.0],
+        [content.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:32.0],
+        [content.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-32.0],
+        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-64.0]
+    ]];
+    UIStackView *header = [[UIStackView alloc] init];
+    header.axis = UILayoutConstraintAxisVertical;
+    header.alignment = UIStackViewAlignmentCenter;
+    header.spacing = 18.0;
+    NSBundle *bundle = [NSBundle bundleForClass:BCChangelogController.class];
+    UIImage *image = [UIImage imageNamed:@"bc_entry" inBundle:bundle compatibleWithTraitCollection:nil];
+    UIImageView *icon = [[UIImageView alloc] initWithImage:image];
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.layer.cornerRadius = 18.0;
+    icon.clipsToBounds = YES;
+    [header addArrangedSubview:icon];
+    [NSLayoutConstraint activateConstraints:@[
+        [icon.widthAnchor constraintEqualToConstant:76.0],
+        [icon.heightAnchor constraintEqualToConstant:76.0]
+    ]];
+    UILabel *title = [self labelWithText:@"BarCraft" size:32.0 bold:YES];
+    title.textAlignment = NSTextAlignmentCenter;
+    [header addArrangedSubview:title];
+    [content addArrangedSubview:header];
+    [content setCustomSpacing:56.0 afterView:header];
+
+    NSRegularExpression *expression = [NSRegularExpression
+        regularExpressionWithPattern:@"(?m)^([0-9]+\\.[0-9]+\\.[0-9]+)[ \\t]+" options:0 error:NULL];
+    NSArray<NSTextCheckingResult *> *matches = [expression matchesInString:self.releaseText
+        options:0 range:NSMakeRange(0, self.releaseText.length)];
+    for (NSUInteger index = 0; index < matches.count; index++) {
+        NSTextCheckingResult *match = matches[index];
+        NSUInteger start = NSMaxRange(match.range);
+        NSUInteger end = index + 1 < matches.count ? matches[index + 1].range.location : self.releaseText.length;
+        NSString *version = [self.releaseText substringWithRange:[match rangeAtIndex:1]];
+        NSString *body = [[self.releaseText substringWithRange:NSMakeRange(start, end - start)]
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        // Existing history wraps lines with spaces; reflow prose on each device.
+        body = [body stringByReplacingOccurrencesOfString:@"\n       " withString:@""];
+        UIStackView *row = [[UIStackView alloc] init];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.alignment = UIStackViewAlignmentCenter;
+        row.spacing = 14.0;
+        UIImageView *clip = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"paperclip"]];
+        clip.tintColor = UIColor.systemBlueColor;
+        clip.contentMode = UIViewContentModeScaleAspectFit;
+        [NSLayoutConstraint activateConstraints:@[
+            [clip.widthAnchor constraintEqualToConstant:30.0],
+            [clip.heightAnchor constraintEqualToConstant:38.0]
+        ]];
+        UIStackView *text = [[UIStackView alloc] init];
+        text.axis = UILayoutConstraintAxisVertical;
+        text.spacing = 3.0;
+        [text addArrangedSubview:[self labelWithText:version size:15.0 bold:YES]];
+        [text addArrangedSubview:[self labelWithText:body size:14.0 bold:NO]];
+        [row addArrangedSubview:clip];
+        [row addArrangedSubview:text];
+        [content addArrangedSubview:row];
+    }
+}
+- (void)closeTapped {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
+
+@interface BCBaseListController () <UITextFieldDelegate, UIDocumentPickerDelegate, UIPopoverPresentationControllerDelegate>
 
 @property (nonatomic, copy) NSArray<BCPaneSection *> *paneSections;
 @property (nonatomic, strong) UITableView *paneTable;
@@ -330,36 +505,30 @@ static void BCPostPrefsChanged(void) {
 }
 
 - (void)showPaneMenu {
-    UIAlertController *sheet =
-        [UIAlertController alertControllerWithTitle:@"BarCraft"
-                                            message:BC_VERSION_STRING
-                                     preferredStyle:UIAlertControllerStyleActionSheet];
-
+    if (self.presentedViewController) return;
+    BCCompactMenuController *menu = [[BCCompactMenuController alloc] init];
+    menu.modalPresentationStyle = UIModalPresentationPopover;
+    menu.preferredContentSize = CGSizeMake(164.0, 128.0);
     __weak __typeof(self) weakSelf = self;
-    [sheet addAction:[UIAlertAction actionWithTitle:@"安全注销"
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [weakSelf respring];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"更新日志"
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [weakSelf showChangelog];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
-                                              style:UIAlertActionStyleCancel
-                                            handler:nil]];
+    menu.selectionHandler = ^(NSInteger index) {
+        if (index == 0) [weakSelf respring];
+        else if (index == 1) [weakSelf showChangelog];
+    };
+    UIPopoverPresentationController *popover = menu.popoverPresentationController;
+    popover.barButtonItem = self.navigationItem.rightBarButtonItem;
+    popover.permittedArrowDirections = UIPopoverArrowDirectionUp;
+    popover.backgroundColor = [UIColor colorWithRed:0.263 green:0.302 blue:0.329 alpha:1.0];
+    popover.delegate = self;
+    [self presentViewController:menu animated:YES completion:nil];
+}
 
-    UIPopoverPresentationController *popover = sheet.popoverPresentationController;
-    if (popover != nil) {
-        popover.sourceView = self.view;
-        popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
-                                         CGRectGetMaxY(self.view.bounds) - 40.0,
-                                         1.0, 1.0);
-        popover.permittedArrowDirections = 0;
-    }
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller {
+    return UIModalPresentationNone;
+}
 
-    [self presentViewController:sheet animated:YES completion:nil];
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller
+                                                              traitCollection:(UITraitCollection *)traits {
+    return UIModalPresentationNone;
 }
 
 #pragma mark - 运行时诊断
@@ -1225,6 +1394,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.2.8  菜单改为右上角深灰箭头浮窗；更新日志改为版本分组滚动页面，底部固定关闭按钮；移除卡片行间阴影带，统一淡灰细分隔线。\n"
                                    "1.2.7  菜单仅保留安全注销和更新日志，移除强制终止进程。\n"
                                    "1.2.6  按 NiceBarX 反编译对齐 hook 链：\n"
                                    "       updatedDisplayItemsWithData / applyUpdate:toDisplayItem，\n"
@@ -1263,7 +1433,14 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
                                    "1.0.1  设置面板按 NiceBarX 卡片样式 1:1 重绘\n"
                                    "1.0.0  首个可运行版本",
                                    BC_VERSION_STRING];
-    [self showMessageWithTitle:@"更新日志" message:message];
+    BCChangelogController *controller = [[BCChangelogController alloc] initWithReleaseText:message];
+    controller.modalPresentationStyle = UIModalPresentationPageSheet;
+    if (@available(iOS 15.0, *)) {
+        controller.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent largeDetent]];
+        controller.sheetPresentationController.prefersGrabberVisible = NO;
+        controller.sheetPresentationController.preferredCornerRadius = @12.0;
+    }
+    [self presentViewController:controller animated:YES completion:nil];
 }
 
 - (void)showMessageWithTitle:(NSString *)title message:(NSString *)message {
