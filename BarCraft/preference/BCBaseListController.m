@@ -399,7 +399,23 @@ static void BCPostPrefsChanged(void) {
                 name = ((id (*)(id, SEL))objc_msgSend)(proxy, NSSelectorFromString(@"localizedName"));
         } @catch (__unused NSException *exception) { continue; }
         if (bundleID.length == 0) continue;
-        [items addObject:@{@"bundleID": bundleID, @"name": name.length ? name : bundleID}];
+        NSData *iconData = nil;
+        SEL iconSelector = NSSelectorFromString(@"iconDataForVariant:");
+        if ([proxy respondsToSelector:iconSelector]) {
+            for (NSNumber *variantNumber in @[@2, @1, @0]) {
+                @try {
+                    NSData *candidate = ((id (*)(id, SEL, NSInteger))objc_msgSend)(proxy, iconSelector, variantNumber.integerValue);
+                    if ([candidate isKindOfClass:NSData.class] && candidate.length > 0) {
+                        iconData = candidate;
+                        break;
+                    }
+                } @catch (__unused NSException *exception) { }
+            }
+        }
+        NSMutableDictionary *entry = [@{@"bundleID": bundleID,
+                                        @"name": name.length ? name : bundleID} mutableCopy];
+        if (iconData != nil) entry[@"icon"] = iconData;
+        [items addObject:entry];
     }
     [items sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];
@@ -427,6 +443,15 @@ static void BCPostPrefsChanged(void) {
     cell.detailTextLabel.text = app[@"bundleID"];
     cell.textLabel.font = [UIFont systemFontOfSize:16.0];
     cell.detailTextLabel.font = [UIFont systemFontOfSize:11.0];
+    NSData *iconData = app[@"icon"];
+    UIImage *icon = [iconData isKindOfClass:NSData.class] ? [UIImage imageWithData:iconData] : nil;
+    if (icon == nil) {
+        if (@available(iOS 13.0, *)) icon = [UIImage systemImageNamed:@"app.fill"];
+    }
+    cell.imageView.image = icon;
+    cell.imageView.tintColor = UIColor.secondaryLabelColor;
+    cell.imageView.layer.cornerRadius = 8.0;
+    cell.imageView.layer.masksToBounds = YES;
     cell.accessoryType = [self.selectedBundleIDs containsObject:app[@"bundleID"]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
     return cell;
 }
@@ -445,6 +470,7 @@ static void BCPostPrefsChanged(void) {
 
 @interface BCBaseListController () <UITextFieldDelegate, UIDocumentPickerDelegate, UIPopoverPresentationControllerDelegate>
 
+@property (nonatomic, copy) NSArray<BCPaneSection *> *allPaneSections;
 @property (nonatomic, copy) NSArray<BCPaneSection *> *paneSections;
 @property (nonatomic, strong) UITableView *paneTable;
 @property (nonatomic, strong) NSBundle *paneBundle;
@@ -507,8 +533,9 @@ static void BCPostPrefsChanged(void) {
     [self specifiers];
 
     self.paneBundle = [NSBundle bundleForClass:[self class]];
-    self.paneSections = [BCPaneModel sectionsFromPlistName:self.paneName bundle:self.paneBundle];
+    self.allPaneSections = [BCPaneModel sectionsFromPlistName:self.paneName bundle:self.paneBundle];
     self.rootPane = [self.paneName isEqualToString:@"Root"];
+    self.paneSections = [self filteredSectionsFromSections:self.allPaneSections];
     self.title = self.paneTitle;
 
     // 页面配置没读到时给一行提示，避免出现「进得去但整页空白」这种情况
@@ -555,8 +582,8 @@ static void BCPostPrefsChanged(void) {
         table.separatorStyle = UITableViewCellSeparatorStyleNone;
     }
 
-    // 子页面返回时刷新开关 / 输入框的显示值
-    [table reloadData];
+    // 子页面返回时刷新开关 / 输入框的显示值，并重算依赖开关控制的条件行。
+    [self refreshVisibleRows];
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
@@ -720,7 +747,7 @@ static void BCPostPrefsChanged(void) {
         return;
     }
 
-    // 子页面（对齐 NiceBarX 时间设置页）：右侧「存档」「生效」两个按钮
+    // 与原包一致：导航栏只保留「存档」「生效」，存档内提供保存/读取/删除。
     UIBarButtonItem *archive =
         [[UIBarButtonItem alloc] initWithTitle:@"存档"
                                          style:UIBarButtonItemStylePlain
@@ -731,13 +758,7 @@ static void BCPostPrefsChanged(void) {
                                          style:UIBarButtonItemStylePlain
                                         target:self
                                         action:@selector(applySettings)];
-    // 「导出」放最右：把全部 BarCraft 偏好导出成 plist 文件，供备份 / 迁移。
-    UIBarButtonItem *export =
-        [[UIBarButtonItem alloc] initWithTitle:@"导出"
-                                         style:UIBarButtonItemStylePlain
-                                        target:self
-                                        action:@selector(exportArchive)];
-    self.navigationItem.rightBarButtonItems = @[export, archive, apply];
+    self.navigationItem.rightBarButtonItems = @[apply, archive];
 }
 
 - (void)showPaneMenu {
@@ -826,6 +847,37 @@ static void BCPostPrefsChanged(void) {
     NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(offset % 1000)
                                                 inSection:(offset / 1000)];
     return [self rowAtIndexPath:indexPath];
+}
+
+/// 按依赖开关过滤条件行。全部模型保存在 allPaneSections，过滤只影响显示，
+/// 因此关闭父开关后不会丢失子项值，也不会影响存档、重置和恢复。
+- (NSArray<BCPaneSection *> *)filteredSectionsFromSections:(NSArray<BCPaneSection *> *)sections {
+    NSMutableArray<BCPaneSection *> *visibleSections = [NSMutableArray array];
+    for (BCPaneSection *source in sections) {
+        NSMutableArray<BCPaneRow *> *visibleRows = [NSMutableArray array];
+        for (BCPaneRow *row in source.rows) {
+            NSString *dependencyKey = row.extras[@"bcVisibleWhenKey"];
+            if (dependencyKey.length > 0) {
+                id actual = [[[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite] objectForKey:dependencyKey];
+                if (actual == nil) actual = @NO;
+                id expected = row.extras[@"bcVisibleWhenValue"] ?: @YES;
+                if (![actual isEqual:expected]) continue;
+            }
+            [visibleRows addObject:row];
+        }
+        if (visibleRows.count == 0) continue;
+        BCPaneSection *visible = [[BCPaneSection alloc] init];
+        visible.header = source.header ?: @"";
+        visible.footer = source.footer ?: @"";
+        visible.rows = visibleRows;
+        [visibleSections addObject:visible];
+    }
+    return visibleSections;
+}
+
+- (void)refreshVisibleRows {
+    self.paneSections = [self filteredSectionsFromSections:self.allPaneSections ?: @[]];
+    [self.paneTable reloadData];
 }
 
 /// plist 里用 @VERSION@ 占位，运行时替换成真实版本号
@@ -1281,6 +1333,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
     [[self defaultsForRow:row] setBool:sender.isOn forKey:row.key];
+    [self refreshVisibleRows];
 }
 
 - (void)textFieldChanged:(UITextField *)sender {
@@ -1514,41 +1567,102 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     [self showMessageWithTitle:@"通用图标" message:@"可在 text 里直接写 SF Symbols 名称，例如 moon.fill、sun.fill。"];
 }
 
-/// 导航栏「存档」：按用户要求弹出选项菜单，含「导出配置」与「导入配置」两项。
+/// 导航栏「存档」：对应参考插件的保存/读取/删除存档操作表。
 - (void)archivePage {
     UIAlertController *sheet =
-        [UIAlertController alertControllerWithTitle:@"存档"
-                                            message:@"选择导出当前配置或导入已有配置"
+        [UIAlertController alertControllerWithTitle:@"菜单选择"
+                                            message:nil
                                      preferredStyle:UIAlertControllerStyleActionSheet];
     __weak __typeof(self) weakSelf = self;
-    [sheet addAction:[UIAlertAction actionWithTitle:@"导出配置"
+    [sheet addAction:[UIAlertAction actionWithTitle:@"保存存档"
                                               style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [weakSelf exportArchive];
+                                            handler:^(__unused UIAlertAction *action) {
+        [weakSelf saveArchiveSnapshot];
     }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"导入配置"
+    [sheet addAction:[UIAlertAction actionWithTitle:@"读取存档"
                                               style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [weakSelf importArchive];
+                                            handler:^(__unused UIAlertAction *action) {
+        [weakSelf loadArchiveSnapshot];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"删除存档"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) {
+        [weakSelf deleteArchiveSnapshot];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
-
     UIPopoverPresentationController *popover = sheet.popoverPresentationController;
     if (popover != nil) {
-        popover.sourceView = self.view;
-        popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
-                                        CGRectGetMaxY(self.view.bounds) - 40.0, 1.0, 1.0);
-        popover.permittedArrowDirections = 0;
+        UIBarButtonItem *archiveButton = self.navigationItem.rightBarButtonItems.lastObject;
+        popover.barButtonItem = archiveButton;
+        popover.permittedArrowDirections = UIPopoverArrowDirectionUp;
     }
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (NSDictionary<NSString *, id> *)currentPageSnapshot {
+    NSMutableDictionary *snapshot = [NSMutableDictionary dictionary];
+    for (BCPaneSection *section in self.allPaneSections) {
+        for (BCPaneRow *row in section.rows) {
+            if (row.key.length == 0) continue;
+            id value = [self storedValueForRow:row];
+            if (value != nil && value != [NSNull null]) snapshot[row.key] = value;
+        }
+    }
+    return snapshot;
+}
+
+- (void)saveArchiveSnapshot {
+    NSDictionary *snapshot = [self currentPageSnapshot];
+    if (snapshot.count == 0) {
+        [self showMessageWithTitle:@"存档" message:@"当前没有可保存的设置。"];
+        return;
+    }
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
+    [defaults setObject:snapshot forKey:@"bc.utility.savedArchive"];
+    [defaults synchronize];
+    [self showMessageWithTitle:@"存档" message:@"当前实用功能设置已保存。"];
+}
+
+- (void)loadArchiveSnapshot {
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
+    NSDictionary *snapshot = [defaults dictionaryForKey:@"bc.utility.savedArchive"];
+    if (![snapshot isKindOfClass:NSDictionary.class] || snapshot.count == 0) {
+        [self showMessageWithTitle:@"存档" message:@"没有已保存的实用功能存档。"];
+        return;
+    }
+    NSMutableSet<NSString *> *allowedKeys = [NSMutableSet set];
+    for (BCPaneSection *section in self.allPaneSections) {
+        for (BCPaneRow *row in section.rows) if (row.key.length > 0) [allowedKeys addObject:row.key];
+    }
+    NSUInteger restored = 0;
+    for (NSString *key in snapshot) {
+        if (![allowedKeys containsObject:key]) continue;
+        [defaults setObject:snapshot[key] forKey:key];
+        restored++;
+    }
+    [defaults synchronize];
+    BCPostPrefsChanged();
+    [self refreshVisibleRows];
+    [self showMessageWithTitle:@"存档" message:[NSString stringWithFormat:@"已读取 %lu 项实用功能设置。", (unsigned long)restored]];
+}
+
+- (void)deleteArchiveSnapshot {
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
+    if ([defaults objectForKey:@"bc.utility.savedArchive"] == nil) {
+        [self showMessageWithTitle:@"存档" message:@"没有可删除的实用功能存档。"];
+        return;
+    }
+    [defaults removeObjectForKey:@"bc.utility.savedArchive"];
+    [defaults synchronize];
+    [self showMessageWithTitle:@"存档" message:@"实用功能存档已删除。"];
 }
 
 /// 实际落盘：把本页所有值写入偏好并通知 Hook（供「生效」调用）。
 - (void)saveCurrentPage {
     NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
-    for (BCPaneSection *section in self.paneSections) {
+    for (BCPaneSection *section in self.allPaneSections ?: self.paneSections) {
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             NSUserDefaults *defaults = [self defaultsForRow:row];
@@ -1677,7 +1791,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 }
 
 - (void)resetPage {
-    for (BCPaneSection *section in self.paneSections) {
+    for (BCPaneSection *section in self.allPaneSections ?: self.paneSections) {
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             if (row.defaultValue != nil) {
@@ -1687,7 +1801,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
             }
         }
     }
-    [self.paneTable reloadData];
+    [self refreshVisibleRows];
+    BCPostPrefsChanged();
 }
 
 - (void)resetGesture        { [self resetPage]; }

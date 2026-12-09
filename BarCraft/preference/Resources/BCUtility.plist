@@ -574,18 +574,6 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>CGTIME_OFFSETY</string>
-			<key>label</key>
-			<string>模块上下位移</string>
-		</dict>
-		<dict>
-			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>清理后台应用</string>
@@ -615,21 +603,21 @@
 			<string>清理触发方式</string>
 			<key>titles</key>
 			<array>
-				<string>按纽</string>
-				<string>下拉和按纽</string>
+				<string>按钮</string>
 				<string>下拉</string>
 				<string>屏幕锁定后</string>
-				<string>锁屏后延时</string>
 			</array>
 			<key>values</key>
 			<array>
 				<integer>0</integer>
 				<integer>1</integer>
 				<integer>2</integer>
-				<integer>3</integer>
-				<integer>4</integer>
 			</array>
 			<key>bcPushesMultiValuePage</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>cleanrecentlyapp</string>
+			<key>bcVisibleWhenValue</key>
 			<true/>
 		</dict>
 		<dict>
@@ -748,7 +736,7 @@
 			<key>label</key>
 			<string>iPadDock样式</string>
 			<key>detail</key>
-			<string>开启该功能可能会导致安全模式</string>
+			<string>开启后显示 Dock 自定义选项</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -761,18 +749,22 @@
 			<string>DOCK_RECENT_NUMS</string>
 			<key>label</key>
 			<string>最近打开应用</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSMultiValueSpecifier</string>
 			<key>default</key>
-			<integer>0</integer>
+			<integer>4</integer>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>DOCK_ICONS_NUMS</string>
 			<key>label</key>
-			<string>Dock 应用数量</string>
+			<string>Dock应用数量</string>
 			<key>titles</key>
 			<array>
 				<string>4</string>
@@ -788,17 +780,23 @@
 			</array>
 			<key>values</key>
 			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-				<integer>3</integer>
 				<integer>4</integer>
 				<integer>5</integer>
 				<integer>6</integer>
 				<integer>7</integer>
 				<integer>8</integer>
 				<integer>9</integer>
+				<integer>10</integer>
+				<integer>11</integer>
+				<integer>12</integer>
+				<integer>13</integer>
 			</array>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -811,6 +809,10 @@
 			<string>USE_DOCK_SQUARE</string>
 			<key>label</key>
 			<string>使用方形 Dock</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -823,6 +825,10 @@
 			<string>DOCK_APP_SHOW_NAME</string>
 			<key>label</key>
 			<string>开启名字显示</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -835,6 +841,10 @@
 			<string>ntl_dockalphazero</string>
 			<key>label</key>
 			<string>开启DOCK透明</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -847,6 +857,14 @@
 			<string>HIDE_DOCK_LIBRARY</string>
 			<key>label</key>
 			<string>隐藏资源库</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1517,18 +1535,6 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>CGTIME_OFFSETY</string>
-			<key>label</key>
-			<string>模块上下位移</string>
-		</dict>
-		<dict>
-			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>清理后台应用</string>
@@ -1558,21 +1564,21 @@
 			<string>清理触发方式</string>
 			<key>titles</key>
 			<array>
-				<string>按纽</string>
-				<string>下拉和按纽</string>
+				<string>按钮</string>
 				<string>下拉</string>
 				<string>屏幕锁定后</string>
-				<string>锁屏后延时</string>
 			</array>
 			<key>values</key>
 			<array>
 				<integer>0</integer>
 				<integer>1</integer>
 				<integer>2</integer>
-				<integer>3</integer>
-				<integer>4</integer>
 			</array>
 			<key>bcPushesMultiValuePage</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>cleanrecentlyapp</string>
+			<key>bcVisibleWhenValue</key>
 			<true/>
 		</dict>
 		<dict>
@@ -1691,7 +1697,7 @@
 			<key>label</key>
 			<string>iPadDock样式</string>
 			<key>detail</key>
-			<string>开启该功能可能会导致安全模式</string>
+			<string>开启后显示 Dock 自定义选项</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1704,18 +1710,22 @@
 			<string>DOCK_RECENT_NUMS</string>
 			<key>label</key>
 			<string>最近打开应用</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSMultiValueSpecifier</string>
 			<key>default</key>
-			<integer>0</integer>
+			<integer>4</integer>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>DOCK_ICONS_NUMS</string>
 			<key>label</key>
-			<string>Dock 应用数量</string>
+			<string>Dock应用数量</string>
 			<key>titles</key>
 			<array>
 				<string>4</string>
@@ -1731,17 +1741,23 @@
 			</array>
 			<key>values</key>
 			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-				<integer>3</integer>
 				<integer>4</integer>
 				<integer>5</integer>
 				<integer>6</integer>
 				<integer>7</integer>
 				<integer>8</integer>
 				<integer>9</integer>
+				<integer>10</integer>
+				<integer>11</integer>
+				<integer>12</integer>
+				<integer>13</integer>
 			</array>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1754,6 +1770,10 @@
 			<string>USE_DOCK_SQUARE</string>
 			<key>label</key>
 			<string>使用方形 Dock</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1766,6 +1786,10 @@
 			<string>DOCK_APP_SHOW_NAME</string>
 			<key>label</key>
 			<string>开启名字显示</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1778,6 +1802,10 @@
 			<string>ntl_dockalphazero</string>
 			<key>label</key>
 			<string>开启DOCK透明</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1790,6 +1818,14 @@
 			<string>HIDE_DOCK_LIBRARY</string>
 			<key>label</key>
 			<string>隐藏资源库</string>
+			<key>bcVisibleWhenKey</key>
+			<string>USE_IPAD_DOCK</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
 		</dict>
 		<dict>
 			<key>cell</key>
