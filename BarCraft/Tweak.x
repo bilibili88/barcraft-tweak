@@ -534,6 +534,156 @@ static void BCRegisterStatusBar(id sb) {
 
 @end
 
+#pragma mark - 充电小窗提示（对齐 NiceBarX Toast view）
+
+/// 原包 NiceBarX：POWER_CONNECTED_TOAST 开关打开时，连接充电器弹一个
+/// Toast 小窗（截图：状态栏下方深色圆角卡片 + 电池图标 + 「充电中」/「80% 剩余电量」）。
+/// 原包 hook SBLowPowerAlertItem 接管系统弹窗；这里用独立 window + 电池通知实现，
+/// 不依赖 SpringBoard 私有类，零头文件。
+@interface BCPowerToastWindow : UIWindow
+@end
+
+@implementation BCPowerToastWindow
+// Toast 只覆盖一小块区域，其余位置让触摸穿透到下面的界面
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return (hit == self || hit == self.rootViewController.view) ? nil : hit;
+}
+@end
+
+static BCPowerToastWindow *BCPowerToastSharedWindow = nil;
+static NSInteger BCPowerToastHideToken = 0;
+
+static void BCPowerToastHide(void) {
+    if (BCPowerToastSharedWindow == nil) return;
+    UIView *card = [BCPowerToastSharedWindow viewWithTag:7788];
+    [UIView animateWithDuration:0.25 animations:^{
+        card.alpha = 0.0;
+        card.transform = CGAffineTransformMakeScale(0.92, 0.92);
+    } completion:^(BOOL finished) {
+        [BCPowerToastSharedWindow setHidden:YES];
+    }];
+}
+
+/// 构建并显示 Toast。title/message 与本地化一致：充电中 / "80% 剩余电量"。
+static void BCPowerToastShow(NSString *title, NSString *message, UIImage *batteryIcon) {
+    if (BCPowerToastSharedWindow == nil) {
+        BCPowerToastSharedWindow = [[BCPowerToastWindow alloc]
+            initWithFrame:[UIScreen mainScreen].bounds];
+        BCPowerToastSharedWindow.windowLevel = UIWindowLevelStatusBar + 1.0;
+        BCPowerToastSharedWindow.backgroundColor = UIColor.clearColor;
+        UIViewController *root = [[UIViewController alloc] init];
+        root.view.backgroundColor = UIColor.clearColor;
+        BCPowerToastSharedWindow.rootViewController = root;
+    }
+    UIView *root = BCPowerToastSharedWindow.rootViewController.view;
+
+    // 清掉旧卡片
+    UIView *old = [root viewWithTag:7788];
+    if (old != nil) [old removeFromSuperview];
+
+    // 卡片：状态栏下方居中，深色圆角，宽度贴合内容
+    UIView *card = [[UIView alloc] init];
+    card.tag = 7788;
+    card.backgroundColor = [UIColor colorWithWhite:0.16 alpha:0.94];
+    card.layer.cornerRadius = 12.0;
+    card.layer.masksToBounds = YES;
+    card.alpha = 0.0;
+    card.transform = CGAffineTransformMakeScale(0.92, 0.92);
+
+    UIImageView *iconView = [[UIImageView alloc] initWithFrame:CGRectMake(12, 8, 30, 30)];
+    iconView.contentMode = UIViewContentModeScaleAspectFit;
+    iconView.tintColor = UIColor.greenColor;
+    iconView.image = batteryIcon;
+    [card addSubview:iconView];
+
+    UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.text = title;
+    titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
+    titleLabel.textColor = UIColor.whiteColor;
+    [card addSubview:titleLabel];
+
+    UILabel *msgLabel = [[UILabel alloc] init];
+    msgLabel.text = message;
+    msgLabel.font = [UIFont systemFontOfSize:12.0];
+    msgLabel.textColor = [UIColor colorWithWhite:0.75 alpha:1.0];
+    [card addSubview:msgLabel];
+
+    CGSize ts = [titleLabel sizeThatFits:CGSizeMake(260, 20)];
+    CGSize ms = [msgLabel sizeThatFits:CGSizeMake(260, 20)];
+    CGFloat textW = MAX(ts.width, ms.width);
+    CGFloat cardW = 12 + 30 + 8 + textW + 14;
+    card.frame = CGRectMake((root.bounds.size.width - cardW) / 2.0, 44.0, cardW, 46.0);
+    titleLabel.frame = CGRectMake(50, 6, textW, 18);
+    msgLabel.frame = CGRectMake(50, 24, textW, 16);
+    [root addSubview:card];
+
+    [BCPowerToastSharedWindow setHidden:NO];
+    [UIView animateWithDuration:0.25 animations:^{
+        card.alpha = 1.0;
+        card.transform = CGAffineTransformIdentity;
+    }];
+    // token 保证只隐藏最新一次弹出的卡片，避免快速插拔时旧定时器误关新窗
+    NSInteger token = ++BCPowerToastHideToken;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (token == BCPowerToastHideToken) BCPowerToastHide();
+    });
+}
+
+/// 电池状态/电量变化回调：仅在「从未充电 -> 充电」时弹一次，避免电量刷新反复弹。
+static UIDeviceBatteryState BCPowerToastLastState = UIDeviceBatteryStateUnknown;
+
+static void BCPowerToastBatteryChanged(NSNotification *note) {
+    if (!BCBool(@"POWER_CONNECTED_TOAST", NO)) return;
+    UIDevice *device = UIDevice.currentDevice;
+    UIDeviceBatteryState state = device.batteryState;
+    BOOL nowCharging = (state == UIDeviceBatteryStateCharging ||
+                        state == UIDeviceBatteryStateFull);
+    BOOL wasCharging = (BCPowerToastLastState == UIDeviceBatteryStateCharging ||
+                        BCPowerToastLastState == UIDeviceBatteryStateFull);
+    BCPowerToastLastState = state;
+    if (!nowCharging || wasCharging) return;   // 只响应「刚插上充电器」
+
+    NSInteger pct = 0;
+    if (device.batteryLevel >= 0) pct = (NSInteger)(device.batteryLevel * 100);
+    NSString *msg = [NSString stringWithFormat:@"%ld%% 剩余电量", (long)pct];
+
+    // 电池图标：优先系统 SF Symbol，iOS 13 以下用画一个简易电池
+    UIImage *icon = nil;
+    if (@available(iOS 13.0, *)) {
+        icon = [UIImage systemImageNamed:@"battery.100.bolt.charge"];
+        if (icon == nil) icon = [UIImage systemImageNamed:@"battery.100"];
+    }
+    if (icon == nil) {
+        UIGraphicsImageRenderer *renderer =
+            [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(28, 14)];
+        icon = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            CGRect body = CGRectMake(0.5, 0.5, 22, 13);
+            [[UIColor greenColor] setStroke];
+            [[UIColor greenColor] setFill];
+            UIBezierPath *p = [UIBezierPath bezierPathWithRoundedRect:body cornerRadius:3];
+            [p setLineWidth:1.2]; [p stroke];
+            [p addClip];
+            UIRectFill(CGRectMake(1, 1, 21 * (pct / 100.0), 12));
+            [[UIColor greenColor] setFill];
+            UIRectFill(CGRectMake(23, 4, 2, 6));
+        }];
+    }
+    BCPowerToastShow(@"充电中", msg, icon);
+}
+
+static void BCPowerToastInit(void) {
+    UIDevice *device = UIDevice.currentDevice;
+    // 原包也是打开 batteryMonitoring 才能拿到 level/state
+    device.batteryMonitoringEnabled = YES;
+    BCPowerToastLastState = device.batteryState;
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceBatteryStateDidChangeNotification
+        object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
+            BCPowerToastBatteryChanged(n);
+        }];
+}
+
 #pragma mark - 偏好变化通知
 
 static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observer,
@@ -556,4 +706,7 @@ static void BCRegisterPrefsObserver(void) {
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
     BCLog("BCTimeManager started");
+    // 充电小窗提示：注册电池通知（内部立即读取当前状态作为基线）
+    BCPowerToastInit();
+    BCLog("power toast observer started");
 }

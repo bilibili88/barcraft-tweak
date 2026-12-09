@@ -453,6 +453,46 @@ static void BCPostPrefsChanged(void) {
                 name = ((id (*)(id, SEL))objc_msgSend)(proxy, NSSelectorFromString(@"localizedName"));
         } @catch (__unused NSException *exception) { continue; }
         if (bundleID.length == 0) continue;
+
+        // 对齐原包：它用 SBApplicationController.allApplications + isHidden 只列可见 App，
+        // 这里在偏好进程用 LSApplicationProxy 的等价信号过滤掉系统服务/后台组件：
+        // DDActionsService、Print-Center、VSVViewService、AAUIViewService、AirDropUI 等。
+        BOOL hidden = NO;
+        @try {
+            SEL isHidden = NSSelectorFromString(@"isHidden");
+            if ([proxy respondsToSelector:isHidden]) {
+                hidden = ((BOOL (*)(id, SEL))objc_msgSend)(proxy, isHidden);
+            }
+            SEL appType = NSSelectorFromString(@"applicationType");
+            if (!hidden && [proxy respondsToSelector:appType]) {
+                // LSApplicationProxy.applicationType: 1 = User（可见 App），其它多为系统服务
+                NSInteger type = ((NSInteger (*)(id, SEL))objc_msgSend)(proxy, appType);
+                if (type != 1 && type != 0) hidden = YES;
+            }
+        } @catch (__unused NSException *exception) { }
+        if (hidden) continue;
+        // 兜底：已知的隐藏服务 bundleID，用精确全等/后缀匹配，避免误伤正经 App
+        static NSArray *hiddenIDs = nil;
+        static NSArray *hiddenEndings = nil;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            hiddenIDs = @[@"com.apple.datadetectors.DDActionsService",
+                @"com.apple.PrintKit.Print-Center", @"com.apple.VSVViewService",
+                @"com.apple.AAUIViewService", @"com.apple.AccountAuthenticationDialog",
+                @"com.apple.AirDropUI", @"com.apple.CoreAuthUI",
+                @"com.apple.MailCompositionService", @"com.apple.ProtectedCloudStorageUI",
+                @"com.apple.SharingUI", @"com.apple.SiriUI"];
+            hiddenEndings = @[@".DDActionsService", @".Print-Center", @".VSVViewService",
+                @".AAUIViewService", @"AirDropUI", @".MailCompositionService"];
+        });
+        BOOL suffixHidden = [hiddenIDs containsObject:bundleID];
+        if (!suffixHidden) {
+            for (NSString *ending in hiddenEndings) {
+                if ([bundleID hasSuffix:ending]) { suffixHidden = YES; break; }
+            }
+        }
+        if (suffixHidden) continue;
+
         NSMutableDictionary *entry = [@{@"bundleID": bundleID,
                                         @"name": name.length ? name : bundleID} mutableCopy];
 
@@ -2015,6 +2055,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.4.7  排除应用按原包 isHidden 规则过滤系统服务；移植充电小窗提示 Toast。\n"
                                    "1.4.6  排除应用图标改用原包私有 API 按 bundleID 取图（灰占位修复）；\n"
                                    "       「最近打开应用」改为 0/1/2/3 四段控件。\n"
                                    "1.4.5  点击 iPadDock 弹出原包安全模式提示（标题「提示」/单按钮「确定」）；\n"
