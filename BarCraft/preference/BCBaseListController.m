@@ -355,12 +355,54 @@ static void BCPostPrefsChanged(void) {
 }
 @end
 
-@interface BCAppWhitelistController : UITableViewController
+/// 原包 AppShortCutItemsSelectViewController 的应用选择 cell：
+/// 左图标（圆角 8）+ 名称 + bundleID 两行，1:1 复刻截图一。
+@interface BCAppPickerCell : UITableViewCell
+@property (nonatomic, strong) UIImageView *appIconView;
+@property (nonatomic, strong) UILabel *appNameLabel;
+@property (nonatomic, strong) UILabel *appBundleLabel;
+@end
+
+@interface BCAppWhitelistController : UITableViewController <UISearchResultsUpdating>
 @property (nonatomic, copy) NSArray<NSDictionary *> *applications;
+@property (nonatomic, copy) NSArray<NSDictionary *> *filteredApplications;
 @property (nonatomic, strong) NSMutableSet<NSString *> *selectedBundleIDs;
 @property (nonatomic, copy) NSString *preferenceKey;
 @property (nonatomic, copy) NSString *preferenceSuite;
+@property (nonatomic, strong) UISearchController *appSearchController;
 - (instancetype)initWithPreferenceKey:(NSString *)key suite:(NSString *)suite;
+@end
+
+@implementation BCAppPickerCell
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (!self) return nil;
+    // 图标：44x44 圆角，对齐截图一里列表图标尺寸
+    UIImageView *iconView = [[UIImageView alloc] initWithFrame:CGRectMake(16, 10, 44, 44)];
+    iconView.contentMode = UIViewContentModeScaleAspectFill;
+    iconView.layer.cornerRadius = 9.0;
+    iconView.layer.masksToBounds = YES;
+    iconView.tintColor = UIColor.secondaryLabelColor;
+    [self.contentView addSubview:iconView];
+    self.appIconView = iconView;
+
+    UILabel *nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(72, 12, 260, 22)];
+    nameLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightRegular];
+    nameLabel.textColor = UIColor.labelColor;
+    [self.contentView addSubview:nameLabel];
+    self.appNameLabel = nameLabel;
+
+    UILabel *bundleLabel = [[UILabel alloc] initWithFrame:CGRectMake(72, 36, 280, 16)];
+    bundleLabel.font = [UIFont systemFontOfSize:11.0];
+    bundleLabel.textColor = UIColor.secondaryLabelColor;
+    [self.contentView addSubview:bundleLabel];
+    self.appBundleLabel = bundleLabel;
+    return self;
+}
+- (void)prepareForReuse {
+    [super prepareForReuse];
+    self.appIconView.image = nil;
+}
 @end
 
 @implementation BCAppWhitelistController
@@ -376,7 +418,19 @@ static void BCPostPrefsChanged(void) {
         for (id value in saved) if ([value isKindOfClass:NSString.class]) [_selectedBundleIDs addObject:value];
     }
     _applications = [self installedApplications];
-    self.title = @"需排除的应用";
+    _filteredApplications = _applications;
+    // 截图一：顶部中间无标题，左侧返回文字来自父页，右侧「全不选」
+    self.title = @"";
+
+    // 原包 AppShortCutItemsSelectViewController：搜索框 + 右上角「全不选」。
+    UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
+    search.searchResultsUpdater = self;
+    search.obscuresBackgroundDuringPresentation = NO;
+    search.searchBar.placeholder = @"搜索";
+    if (@available(iOS 13.0, *)) self.navigationItem.searchController = search;
+    else self.tableView.tableHeaderView = search.searchBar;
+    self.definesPresentationContext = YES;
+    _appSearchController = search;
     return self;
 }
 - (NSArray<NSDictionary *> *)installedApplications {
@@ -425,46 +479,100 @@ static void BCPostPrefsChanged(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
-    self.tableView.rowHeight = 52.0;
+    self.tableView.rowHeight = 64.0;
     self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
-    if (self.navigationController.viewControllers.count == 1 && self.presentingViewController != nil) {
+    [self.tableView registerClass:[BCAppPickerCell class] forCellReuseIdentifier:@"BCAppPickerCell"];
+
+    // 原包右上角「全不选」：一键清空已排除列表
+    UIBarButtonItem *deselect = [[UIBarButtonItem alloc]
+        initWithTitle:@"全不选" style:UIBarButtonItemStylePlain
+               target:self action:@selector(deselectAll)];
+    if (self.navigationController.viewControllers.count > 1) {
+        self.navigationItem.rightBarButtonItem = deselect;
+    } else if (self.presentingViewController != nil) {
+        // 模态包裹时左侧 Done，右侧依然给「全不选」
         self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
             initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closePicker)];
+        self.navigationItem.rightBarButtonItem = deselect;
+    } else {
+        self.navigationItem.rightBarButtonItem = deselect;
     }
 }
-- (void)closePicker { [self dismissViewControllerAnimated:YES completion:nil]; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.applications.count; }
+- (void)closePicker {
+    if (self.navigationController.viewControllers.count > 1)
+        [self.navigationController popViewControllerAnimated:YES];
+    else
+        [self dismissViewControllerAnimated:YES completion:nil];
+}
+- (void)deselectAll {
+    [self.selectedBundleIDs removeAllObjects];
+    [self persistSelection];
+    [self.tableView reloadData];
+}
+
+#pragma mark - 搜索（对齐 AppShortCutItemsSelectViewController updateSearchResultsForSearchController:）
+- (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
+    NSString *query = searchController.searchBar.text;
+    if (query.length == 0) {
+        self.filteredApplications = self.applications;
+    } else {
+        NSMutableArray *result = [NSMutableArray array];
+        for (NSDictionary *app in self.applications) {
+            NSString *name = app[@"name"] ?: @"";
+            NSString *bundle = app[@"bundleID"] ?: @"";
+            if ([name localizedCaseInsensitiveContainsString:query] ||
+                [bundle localizedCaseInsensitiveContainsString:query]) {
+                [result addObject:app];
+            }
+        }
+        self.filteredApplications = result;
+    }
+    [self.tableView reloadData];
+}
+
+- (NSArray<NSDictionary *> *)visibleApplications {
+    return self.filteredApplications ?: self.applications;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return [self visibleApplications].count;
+}
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    static NSString *identifier = @"BCAppWhitelistCell";
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
-    if (cell == nil) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
-    NSDictionary *app = self.applications[indexPath.row];
-    cell.textLabel.text = app[@"name"];
-    cell.detailTextLabel.text = app[@"bundleID"];
-    cell.textLabel.font = [UIFont systemFontOfSize:16.0];
-    cell.detailTextLabel.font = [UIFont systemFontOfSize:11.0];
+    BCAppPickerCell *cell = [tableView dequeueReusableCellWithIdentifier:@"BCAppPickerCell"
+                                                            forIndexPath:indexPath];
+    NSDictionary *app = [self visibleApplications][indexPath.row];
+
+    // 图标：优先用 LSApplicationProxy iconDataForVariant: 拿到的真实图标，
+    // 失败时退回 SF Symbol，避免截图一那种「图标位空白」。
     NSData *iconData = app[@"icon"];
     UIImage *icon = [iconData isKindOfClass:NSData.class] ? [UIImage imageWithData:iconData] : nil;
     if (icon == nil) {
         if (@available(iOS 13.0, *)) icon = [UIImage systemImageNamed:@"app.fill"];
     }
-    cell.imageView.image = icon;
-    cell.imageView.tintColor = UIColor.secondaryLabelColor;
-    cell.imageView.layer.cornerRadius = 8.0;
-    cell.imageView.layer.masksToBounds = YES;
-    cell.accessoryType = [self.selectedBundleIDs containsObject:app[@"bundleID"]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.appIconView.image = icon;
+    cell.appNameLabel.text = app[@"name"];
+    cell.appBundleLabel.text = app[@"bundleID"];
+    cell.accessoryType = [self.selectedBundleIDs containsObject:app[@"bundleID"]]
+        ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.tintColor = UIColor.systemBlueColor;
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    NSString *bundleID = self.applications[indexPath.row][@"bundleID"];
+    NSString *bundleID = [self visibleApplications][indexPath.row][@"bundleID"];
     if ([self.selectedBundleIDs containsObject:bundleID]) [self.selectedBundleIDs removeObject:bundleID];
     else [self.selectedBundleIDs addObject:bundleID];
-    NSArray *sorted = [[self.selectedBundleIDs allObjects] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
-    NSUserDefaults *defaults = self.preferenceSuite.length > 0 ? [[NSUserDefaults alloc] initWithSuiteName:self.preferenceSuite] : NSUserDefaults.standardUserDefaults;
+    [self persistSelection];
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+}
+- (void)persistSelection {
+    NSArray *sorted = [[self.selectedBundleIDs allObjects]
+        sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    NSUserDefaults *defaults = self.preferenceSuite.length > 0
+        ? [[NSUserDefaults alloc] initWithSuiteName:self.preferenceSuite]
+        : NSUserDefaults.standardUserDefaults;
     [defaults setObject:sorted forKey:self.preferenceKey];
     [defaults synchronize];
-    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 }
 @end
 
@@ -1334,6 +1442,23 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (row == nil || row.key.length == 0) return;
     [[self defaultsForRow:row] setBool:sender.isOn forKey:row.key];
     [self refreshVisibleRows];
+
+    // 原包 NiceBarX：开启 iPadDock 时弹安全模式提醒（USE_IPAD_DOCK_DETAIL_MORE）。
+    // 截图二确认是系统 Alert：标题「提示」+ 单按钮「确定」，开关保持打开。
+    if (sender.isOn && [row.key isEqualToString:@"USE_IPAD_DOCK"]) {
+        NSString *message = @"如果开启该功能导致安全模式,可以尝试关闭接力(设置-通用-隔空播放与接力-接力)功能";
+        UIAlertController *alert =
+            [UIAlertController alertControllerWithTitle:@"提示"
+                                                message:message
+                                         preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"确定"
+                                                 style:UIAlertActionStyleDefault
+                                               handler:nil]];
+        // reloadData 与 present 放同一帧会互相打断，下一轮主队列再弹保证稳定出现
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self presentViewController:alert animated:YES completion:nil];
+        });
+    }
 }
 
 - (void)textFieldChanged:(UITextField *)sender {
@@ -1855,6 +1980,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.4.5  点击 iPadDock 弹出原包安全模式提示（标题「提示」/单按钮「确定」）；\n"
+                                   "       排除应用页 1:1 复刻原包：搜索框 + 右上角「全不选」+ 圆角应用图标 cell。\n"
                                    "1.3.5  按 NiceBarX 原包二进制实测常量重做菜单：字号16、边距12、圆角6、箭头10x6、内边距20。\n"
                                    "1.3.4  菜单右移贴近按钮、上移、字号16。\n"
                                    "1.3.3  菜单字号恢复20、每行48、文字居中，对齐 NiceBarX 参考图大字排版。\n"
