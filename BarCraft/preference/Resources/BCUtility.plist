@@ -916,20 +916,6 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>ENABLE_LC_OFFSETY</string>
-			<key>label</key>
-			<string>固定纵向坐标</string>
-			<key>detail</key>
-			<string>某些图标可能出现上下位移的情况,使用此功能固定图标的垂直位置</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
 			<string>ENABLE_LC_OFFSETX</string>
 			<key>label</key>
 			<string>横向坐标位移</string>
@@ -1868,20 +1854,6 @@
 			<string>CUSTOM_TM_INDICATOR</string>
 			<key>label</key>
 			<string>自定系统图标</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>ENABLE_LC_OFFSETY</string>
-			<key>label</key>
-			<string>固定纵向坐标</string>
-			<key>detail</key>
-			<string>某些图标可能出现上下位移的情况,使用此功能固定图标的垂直位置</string>
 		</dict>
 		<dict>
 			<key>cell</key>
