@@ -560,12 +560,31 @@ static void BCGenerateAppList(void) {
     }
     if (![apps isKindOfClass:NSArray.class]) { BCLog("applist: no allApplications"); return; }
 
-    Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
-    id workspace = nil;
-    if (workspaceClass != Nil) {
-        SEL defSel = NSSelectorFromString(@"defaultWorkspace");
-        if ([workspaceClass respondsToSelector:defSel])
-            workspace = ((id (*)(id, SEL))objc_msgSend)(workspaceClass, defSel);
+    // applicationProxyForIdentifier: 是 LSApplicationProxy 的类方法，
+    // 不是 LSApplicationWorkspace 的实例方法。旧代码的过滤从未执行。
+    id workspace = NSClassFromString(@"LSApplicationProxy");
+    NSMutableSet *visibleIDs = nil;
+    @try {
+        Class iconClass = NSClassFromString(@"SBIconController");
+        id iconController = nil;
+        if ([iconClass respondsToSelector:sharedSel])
+            iconController = ((id (*)(id, SEL))objc_msgSend)(iconClass, sharedSel);
+        SEL modelSel = NSSelectorFromString(@"model");
+        id model = [iconController respondsToSelector:modelSel]
+            ? ((id (*)(id, SEL))objc_msgSend)(iconController, modelSel) : nil;
+        SEL visibleSel = NSSelectorFromString(@"visibleIconIdentifiers");
+        id identifiers = [model respondsToSelector:visibleSel]
+            ? ((id (*)(id, SEL))objc_msgSend)(model, visibleSel) : nil;
+        if ([identifiers respondsToSelector:@selector(count)] && [identifiers count] > 0) {
+            visibleIDs = [NSMutableSet set];
+            for (id identifier in identifiers)
+                if ([identifier isKindOfClass:NSString.class]) [visibleIDs addObject:identifier];
+        }
+        BCLog([[NSString stringWithFormat:@"applist: iconModel=%@ visibleIDs=%lu proxyClass=%@",
+            model ? NSStringFromClass([model class]) : @"nil",
+            (unsigned long)visibleIDs.count, workspace ? NSStringFromClass(workspace) : @"nil"] UTF8String]);
+    } @catch (NSException *e) {
+        BCLog([[NSString stringWithFormat:@"applist: icon model exception %@", e.reason] UTF8String]);
     }
     SEL proxySel = NSSelectorFromString(@"applicationProxyForIdentifier:");
     SEL hiddenSel = NSSelectorFromString(@"isHidden");
@@ -579,6 +598,7 @@ static void BCGenerateAppList(void) {
                 bundleID = ((id (*)(id, SEL))objc_msgSend)(app, bundleSel);
         } @catch (NSException *e) { continue; }
         if (bundleID.length == 0) continue;
+        if (visibleIDs != nil && ![visibleIDs containsObject:bundleID]) continue;
 
         // 原包：经 applicationProxyForIdentifier: 拿 proxy 再判 isHidden
         BOOL hidden = NO;
@@ -595,19 +615,20 @@ static void BCGenerateAppList(void) {
 
     // 保护：过滤后列表异常小说明 isHidden 判错了（像偏好进程那样），不写文件，
     // 让偏好面板退回图标过滤，避免整个列表空掉。
-    if (bundleIDs.count < 10) {
-        BCLog("applist: too few apps, skip write");
+    if (bundleIDs.count == 0) {
+        BCLog("applist: zero visible apps, preserving previous list");
         return;
     }
     NSArray *sorted = [bundleIDs sortedArrayUsingSelector:@selector(compare:)];
     BOOL ok = [sorted writeToFile:BCAppListPath atomically:YES];
-    BCLog(ok ? "applist: written" : "applist: write failed");
+    BCLog([[NSString stringWithFormat:@"applist: write=%d source=%lu visible=%lu iconFilter=%d",
+        ok, (unsigned long)apps.count, (unsigned long)sorted.count, visibleIDs != nil] UTF8String]);
 }
 
 static void BCGenerateAppListDelayed(void) {
     // SpringBoard 启动后等 2 秒再枚举，避免 early launch 时应用还没加载完
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
-                   dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                   dispatch_get_main_queue(), ^{
         BCGenerateAppList();
     });
 }
@@ -652,7 +673,16 @@ static void BCPowerToastShow(NSString *title, NSString *message, UIImage *batter
     if (BCPowerToastSharedWindow == nil) {
         BCPowerToastSharedWindow = [[BCPowerToastWindow alloc]
             initWithFrame:[UIScreen mainScreen].bounds];
-        BCPowerToastSharedWindow.windowLevel = UIWindowLevelStatusBar + 1.0;
+        if (@available(iOS 13.0, *)) {
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                if ([scene isKindOfClass:UIWindowScene.class] &&
+                    scene.activationState == UISceneActivationStateForegroundActive) {
+                    BCPowerToastSharedWindow.windowScene = (UIWindowScene *)scene;
+                    break;
+                }
+            }
+        }
+        BCPowerToastSharedWindow.windowLevel = UIWindowLevelAlert + 100.0;
         BCPowerToastSharedWindow.backgroundColor = UIColor.clearColor;
         UIViewController *root = [[UIViewController alloc] init];
         root.view.backgroundColor = UIColor.clearColor;
@@ -701,13 +731,16 @@ static void BCPowerToastShow(NSString *title, NSString *message, UIImage *batter
     [root addSubview:card];
 
     [BCPowerToastSharedWindow setHidden:NO];
+    BCLog([[NSString stringWithFormat:@"power: show window hidden=%d bounds=%@ scene=%@ card=%@",
+        BCPowerToastSharedWindow.hidden, NSStringFromCGRect(BCPowerToastSharedWindow.bounds),
+        BCPowerToastSharedWindow.windowScene, NSStringFromCGRect(card.frame)] UTF8String]);
     [UIView animateWithDuration:0.25 animations:^{
         card.alpha = 1.0;
         card.transform = CGAffineTransformIdentity;
     }];
     // token 保证只隐藏最新一次弹出的卡片，避免快速插拔时旧定时器误关新窗
     NSInteger token = ++BCPowerToastHideToken;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         if (token == BCPowerToastHideToken) BCPowerToastHide();
     });
@@ -744,7 +777,7 @@ static BOOL BCPowerToastIsCharging(id controller, NSInteger *pctOut) {
     if (pct < 0 || !on) {
         UIApplication *app = UIApplication.sharedApplication;
         SEL onAC = NSSelectorFromString(@"isOnAC");
-        if (on && [app respondsToSelector:onAC]) {
+        if (controller == nil && [app respondsToSelector:onAC]) {
             on = ((BOOL (*)(id, SEL))objc_msgSend)(app, onAC);
         }
         SEL cap = NSSelectorFromString(@"batteryCapacityAsPercentage");
@@ -776,10 +809,18 @@ static NSString *BCPowerLocalized(NSString *key) {
     return key;
 }
 
-static void BCPowerToastFire(void) {
-    if (!BCBool(@"acconnectedtoast", NO)) return;
+static void BCPowerToastFire(id controller) {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ BCPowerToastFire(controller); });
+        return;
+    }
+    BOOL enabled = BCBool(@"acconnectedtoast", NO);
     NSInteger pct = -1;
-    if (!BCPowerToastIsCharging(BCSBUIController(), &pct)) return;
+    BOOL charging = BCPowerToastIsCharging(controller, &pct);
+    BCLog([[NSString stringWithFormat:@"power: enabled=%d controller=%@ charging=%d percent=%ld main=%d",
+        enabled, controller ? NSStringFromClass([controller class]) : @"nil",
+        charging, (long)pct, [NSThread isMainThread]] UTF8String]);
+    if (!enabled || !charging) return;
     if (pct < 0) pct = 100;
     NSString *chargingText = BCPowerLocalized(@"CHARGING");
     NSString *leftText = BCPowerLocalized(@"LEFT_CAPACITY");
@@ -812,15 +853,16 @@ static void BCPowerToastFire(void) {
 /// 原包触发点：%hook SBUIController - (void)ACPowerChanged。
 /// 每次电源变化都会调用，原包在 %orig 之后无条件走 0x5c410 的判断逻辑。
 /// 加 1 秒去重，避免 ACPowerChanged 在插电瞬间连续触发弹多个窗。
-static NSInteger BCPowerToastLastFireTime = 0;
+static NSTimeInterval BCPowerToastLastFireTime = 0;
 
 static void BCPowerToastOnACChanged(id self) {
-    (void)self;
-    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-    if (now - BCPowerToastLastFireTime < 1.0) return;
-    BCPowerToastLastFireTime = (NSInteger)now;
-    BCPowerToastFire();
-    BCLog("ACPowerChanged -> power toast fired");
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+        if (now - BCPowerToastLastFireTime < 1.0) return;
+        BCPowerToastLastFireTime = now;
+        BCLog("power: ACPowerChanged received");
+        BCPowerToastFire(self);
+    });
 }
 
 /// 保留偏好变化补弹：开关打开时若正在充电，立即弹一次（原包重载偏好后首次插电也会弹）。
@@ -829,7 +871,7 @@ static void BCPowerToastInit(void) {
         object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
             NSInteger p = -1;
             BOOL charging = BCPowerToastIsCharging(BCSBUIController(), &p);
-            if (charging && BCBool(@"acconnectedtoast", NO)) BCPowerToastFire();
+            if (charging && BCBool(@"acconnectedtoast", NO)) BCPowerToastFire(BCSBUIController());
         }];
 }
 
