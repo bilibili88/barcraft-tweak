@@ -454,24 +454,9 @@ static void BCPostPrefsChanged(void) {
         } @catch (__unused NSException *exception) { continue; }
         if (bundleID.length == 0) continue;
 
-        // 对齐原包：它用 SBApplicationController.allApplications + isHidden 只列可见 App，
-        // 这里在偏好进程用 LSApplicationProxy 的等价信号过滤掉系统服务/后台组件：
-        // DDActionsService、Print-Center、VSVViewService、AAUIViewService、AirDropUI 等。
-        BOOL hidden = NO;
-        @try {
-            SEL isHidden = NSSelectorFromString(@"isHidden");
-            if ([proxy respondsToSelector:isHidden]) {
-                hidden = ((BOOL (*)(id, SEL))objc_msgSend)(proxy, isHidden);
-            }
-            SEL appType = NSSelectorFromString(@"applicationType");
-            if (!hidden && [proxy respondsToSelector:appType]) {
-                // LSApplicationProxy.applicationType: 1 = User（可见 App），其它多为系统服务
-                NSInteger type = ((NSInteger (*)(id, SEL))objc_msgSend)(proxy, appType);
-                if (type != 1 && type != 0) hidden = YES;
-            }
-        } @catch (__unused NSException *exception) { }
-        if (hidden) continue;
-        // 兜底：已知的隐藏服务 bundleID，用精确全等/后缀匹配，避免误伤正经 App
+        // 已知隐藏服务 bundleID 精确黑名单（isHidden/applicationType 在偏好进程
+        // 会把所有 App 都判成隐藏，实测导致列表全空，已弃用这两个信号）。
+        // 真正可靠的过滤在下面：拿不到真实图标的条目直接跳过。
         static NSArray *hiddenIDs = nil;
         static NSArray *hiddenEndings = nil;
         static dispatch_once_t onceToken;
@@ -534,10 +519,28 @@ static void BCPostPrefsChanged(void) {
         if (iconImage != nil) entry[@"iconImage"] = iconImage;
         [items addObject:entry];
     }
-    [items sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+
+    // 对齐原包 SBApplicationController.allApplications 的效果：只保留有真实图标的
+    // 可见 App，系统服务（拿不到图标）自动剔除。
+    // 降级保护：若图标 API 在当前进程全部失效（有图标数为 0），则不过滤，
+    // 避免像 isHidden 那样把整个列表清空。
+    NSUInteger iconCount = 0;
+    for (NSDictionary *entry in items) {
+        if (entry[@"iconImage"] != nil) iconCount++;
+    }
+    NSArray *result = items;
+    if (iconCount > 0 && iconCount < items.count) {
+        NSMutableArray *visible = [NSMutableArray arrayWithCapacity:iconCount];
+        for (NSDictionary *entry in items) {
+            if (entry[@"iconImage"] != nil) [visible addObject:entry];
+        }
+        result = visible;
+    }
+
+    NSArray *sorted = [result sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];
     }];
-    return items;
+    return sorted;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -2055,6 +2058,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.4.8  修复排除应用列表全空：改用图标可用性过滤 + 降级保护。\n"
                                    "1.4.7  排除应用按原包 isHidden 规则过滤系统服务；移植充电小窗提示 Toast。\n"
                                    "1.4.6  排除应用图标改用原包私有 API 按 bundleID 取图（灰占位修复）；\n"
                                    "       「最近打开应用」改为 0/1/2/3 四段控件。\n"
