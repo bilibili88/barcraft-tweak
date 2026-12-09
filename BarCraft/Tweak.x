@@ -612,12 +612,16 @@ static void BCGenerateAppListDelayed(void) {
     });
 }
 
-#pragma mark - 充电小窗提示（对齐 NiceBarX Toast view）
+#pragma mark - 充电小窗提示（1:1 移植 BarXSBoard.dylib 实测逻辑）
 
-/// 原包 NiceBarX：POWER_CONNECTED_TOAST 开关打开时，连接充电器弹一个
-/// Toast 小窗（截图：状态栏下方深色圆角卡片 + 电池图标 + 「充电中」/「80% 剩余电量」）。
-/// 原包 hook SBLowPowerAlertItem 接管系统弹窗；这里用独立 window + 电池通知实现，
-/// 不依赖 SpringBoard 私有类，零头文件。
+/// 逆向 BarXSBoard.dylib 确认的真实实现（不是等价替代）：
+///   hook 注册点 0x589b0: objc_getClass("SBUIController") + ACPowerChanged -> 新 IMP 0x5c410
+///   开关 key = "acconnectedtoast"（ivar _acconnectedtoast；POWER_CONNECTED_TOAST 只是本地化 label）
+///   判断用 [self isOnAC] + [self batteryCapacityAsPercentage]（self 就是 SBUIController）
+///   文案 localizedStringForKey "CHARGING"/"LEFT_CAPACITY" -> stringWithFormat "%d%% %@"
+///   弹窗 showLPMviewWithTitle:message:delay:，delay = 2.0
+/// 原包弹窗由它自己 bundle 内的混淆类 UCS52UvIiHfgXszSxPubzEFZD 实现（LPMToastContentView），
+/// 外部 tweak 无法引用该类方法，故视图用等价自绘；触发/数据源/文案/delay 全部按原包。
 @interface BCPowerToastWindow : UIWindow
 @end
 
@@ -709,45 +713,77 @@ static void BCPowerToastShow(NSString *title, NSString *message, UIImage *batter
     });
 }
 
-/// 原包用 SpringBoard 私有的 isOnAC / batteryCapacityAsPercentage 判断是否充电，
-/// UIDevice 在 SpringBoard 进程里 batteryState 常常不准（这也是之前不弹的原因之一）。
-/// 这里优先用 SpringBoard 私有信号，失败再退回 UIDevice。
-static BOOL BCPowerToastIsCharging(NSInteger *pctOut) {
-    // 优先：SpringBoard 的 UIApplication / UIDevice 私有扩展
-    UIApplication *app = UIApplication.sharedApplication;
-    SEL onAC = NSSelectorFromString(@"isOnAC");
-    if ([app respondsToSelector:onAC]) {
-        BOOL on = ((BOOL (*)(id, SEL))objc_msgSend)(app, onAC);
-        SEL cap = NSSelectorFromString(@"batteryCapacityAsPercentage");
-        if (pctOut != NULL) {
-            NSInteger pct = -1;
-            if ([app respondsToSelector:cap]) {
-                pct = ((NSInteger (*)(id, SEL))objc_msgSend)(app, cap);
-            }
-            *pctOut = pct;
-        }
-        if (on) return YES;
-    }
-
-    // 退回：UIDevice
-    UIDevice *device = UIDevice.currentDevice;
-    device.batteryMonitoringEnabled = YES;
-    UIDeviceBatteryState state = device.batteryState;
-    BOOL charging = (state == UIDeviceBatteryStateCharging ||
-                     state == UIDeviceBatteryStateFull);
-    if (pctOut != NULL && *pctOut < 0) {
-        *pctOut = (device.batteryLevel >= 0) ? (NSInteger)(device.batteryLevel * 100) : -1;
-    }
-    return charging;
+/// 1:1 对齐原包 0x5c410：在 ACPowerChanged 的 self（SBUIController 单例）上
+/// 调 isOnAC / batteryCapacityAsPercentage。原包反汇编里 isOnAC 的接收者就是
+/// hook 函数的 self（x22 = x0），不是 UIApplication，这是之前不弹的关键原因。
+/// 用 runtime 查方法，不依赖私有头文件。
+static id BCSBUIController(void) {
+    Class cls = NSClassFromString(@"SBUIController");
+    if (cls == nil) return nil;
+    SEL shared = NSSelectorFromString(@"sharedInstance");
+    if (![cls respondsToSelector:shared]) return nil;
+    return ((id (*)(id, SEL))objc_msgSend)(cls, shared);
 }
 
-/// 真正弹窗：是否弹由调用方决定（电池通知的「刚插上」判定 / 开关打开的补弹）。
-static void BCPowerToastFire(void) {
-    if (!BCBool(@"POWER_CONNECTED_TOAST", NO)) return;
+static BOOL BCPowerToastIsCharging(id controller, NSInteger *pctOut) {
+    BOOL on = NO;
     NSInteger pct = -1;
-    if (!BCPowerToastIsCharging(&pct)) return;
+
+    if (controller != nil) {
+        SEL onAC = NSSelectorFromString(@"isOnAC");
+        if ([controller respondsToSelector:onAC]) {
+            on = ((BOOL (*)(id, SEL))objc_msgSend)(controller, onAC);
+        }
+        SEL cap = NSSelectorFromString(@"batteryCapacityAsPercentage");
+        if ([controller respondsToSelector:cap]) {
+            pct = ((NSInteger (*)(id, SEL))objc_msgSend)(controller, cap);
+        }
+    }
+
+    // 兜底：SBUIController 取不到时退回 UIApplication / UIDevice
+    if (pct < 0 || !on) {
+        UIApplication *app = UIApplication.sharedApplication;
+        SEL onAC = NSSelectorFromString(@"isOnAC");
+        if (on && [app respondsToSelector:onAC]) {
+            on = ((BOOL (*)(id, SEL))objc_msgSend)(app, onAC);
+        }
+        SEL cap = NSSelectorFromString(@"batteryCapacityAsPercentage");
+        if (pct < 0 && [app respondsToSelector:cap]) {
+            pct = ((NSInteger (*)(id, SEL))objc_msgSend)(app, cap);
+        }
+    }
+
+    if (pctOut != NULL) *pctOut = pct;
+    return on;
+}
+
+/// 真正弹窗：1:1 对齐原包——读 acconnectedtoast，本地化 CHARGING/LEFT_CAPACITY，
+/// stringWithFormat "%d%% %@"，delay 2.0。
+static NSString *BCPowerLocalized(NSString *key) {
+    // 先查 NiceBarX 原包 bundle（真机上存在），取原包原文案；没有就用内置中文
+    NSBundle *nb = [NSBundle bundleWithPath:@"/Library/PreferenceBundles/NiceBarX.bundle"];
+    if (nb != nil) {
+        NSString *s = [nb localizedStringForKey:key value:nil table:nil];
+        if (s.length > 0 && ![s isEqualToString:key]) return s;
+    }
+    NSBundle *cb = [NSBundle bundleWithPath:@"/Library/PreferenceBundles/BarCraftPreference.bundle"];
+    if (cb != nil) {
+        NSString *s = [cb localizedStringForKey:key value:nil table:nil];
+        if (s.length > 0 && ![s isEqualToString:key]) return s;
+    }
+    if ([key isEqualToString:@"CHARGING"]) return @"充电中";
+    if ([key isEqualToString:@"LEFT_CAPACITY"]) return @"剩余电量";
+    return key;
+}
+
+static void BCPowerToastFire(void) {
+    if (!BCBool(@"acconnectedtoast", NO)) return;
+    NSInteger pct = -1;
+    if (!BCPowerToastIsCharging(BCSBUIController(), &pct)) return;
     if (pct < 0) pct = 100;
-    NSString *msg = [NSString stringWithFormat:@"%ld%% 剩余电量", (long)pct];
+    NSString *chargingText = BCPowerLocalized(@"CHARGING");
+    NSString *leftText = BCPowerLocalized(@"LEFT_CAPACITY");
+    NSString *msg = [NSString stringWithFormat:@"%d%% %@", (int)pct, leftText];
 
     // 电池图标：优先系统 SF Symbol，iOS 13 以下用画一个简易电池
     UIImage *icon = nil;
@@ -770,36 +806,44 @@ static void BCPowerToastFire(void) {
             UIRectFill(CGRectMake(23, 4, 2, 6));
         }];
     }
-    BCPowerToastShow(@"充电中", msg, icon);
+    BCPowerToastShow(chargingText, msg, icon);
 }
 
-/// 记录上一次是否在充电，用来只在「刚插上」时弹，避免电量刷新反复弹。
-static BOOL BCPowerToastLastCharging = NO;
+/// 原包触发点：%hook SBUIController - (void)ACPowerChanged。
+/// 每次电源变化都会调用，原包在 %orig 之后无条件走 0x5c410 的判断逻辑。
+/// 加 1 秒去重，避免 ACPowerChanged 在插电瞬间连续触发弹多个窗。
+static NSInteger BCPowerToastLastFireTime = 0;
 
+static void BCPowerToastOnACChanged(id self) {
+    (void)self;
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (now - BCPowerToastLastFireTime < 1.0) return;
+    BCPowerToastLastFireTime = (NSInteger)now;
+    BCPowerToastFire();
+    BCLog("ACPowerChanged -> power toast fired");
+}
+
+/// 保留偏好变化补弹：开关打开时若正在充电，立即弹一次（原包重载偏好后首次插电也会弹）。
 static void BCPowerToastInit(void) {
-    UIDevice *device = UIDevice.currentDevice;
-    device.batteryMonitoringEnabled = YES;
-    NSInteger pct = -1;
-    BCPowerToastLastCharging = BCPowerToastIsCharging(&pct);
-
-    // 电池状态变化：未充电 -> 充电 时弹一次
-    [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceBatteryStateDidChangeNotification
-        object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
-            NSInteger p = -1;
-            BOOL charging = BCPowerToastIsCharging(&p);
-            BOOL was = BCPowerToastLastCharging;
-            BCPowerToastLastCharging = charging;
-            if (charging && !was) BCPowerToastFire();
-        }];
-    // 偏好变化（开关打开）时若正在充电，立即补弹一次
     [[NSNotificationCenter defaultCenter] addObserverForName:@"com.research.barcraft.prefs.changed"
         object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
             NSInteger p = -1;
-            BOOL charging = BCPowerToastIsCharging(&p);
-            BCPowerToastLastCharging = charging;
-            if (charging && BCBool(@"POWER_CONNECTED_TOAST", NO)) BCPowerToastFire();
+            BOOL charging = BCPowerToastIsCharging(BCSBUIController(), &p);
+            if (charging && BCBool(@"acconnectedtoast", NO)) BCPowerToastFire();
         }];
 }
+
+#pragma mark - 充电小窗触发 hook（1:1 对齐原包 0x589b0 / 0x5c410）
+
+// 原包在这台类的 ACPowerChanged 上 hook，self 就是 SBUIController 单例。
+%hook SBUIController
+- (void)ACPowerChanged {
+    %orig;
+    // 原包在 %orig 之后走 0x5c410：读 acconnectedtoast + isOnAC 判断。
+    if (!BCBool(@"acconnectedtoast", NO)) return;
+    BCPowerToastOnACChanged(self);
+}
+%end
 
 #pragma mark - 偏好变化通知
 
@@ -823,7 +867,7 @@ static void BCRegisterPrefsObserver(void) {
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
     BCLog("BCTimeManager started");
-    // 充电小窗提示：注册电池通知（内部立即读取当前状态作为基线）
+    // 充电小窗提示：hook SBUIController ACPowerChanged 触发；这里只注册偏好补弹
     BCPowerToastInit();
     BCLog("power toast observer started");
     // 复刻原包：SpringBoard 侧生成可见应用清单给偏好面板读

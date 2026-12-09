@@ -200,7 +200,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>POWER_CONNECTED_TOAST</string>
+			<string>acconnectedtoast</string>
 			<key>label</key>
 			<string>充电小窗提示</string>
 			<key>detail</key>
@@ -1161,7 +1161,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>POWER_CONNECTED_TOAST</string>
+			<string>acconnectedtoast</string>
 			<key>label</key>
 			<string>充电小窗提示</string>
 			<key>detail</key>
