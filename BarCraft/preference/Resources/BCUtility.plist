@@ -35,6 +35,8 @@
 			</array>
 			<key>detail</key>
 			<string>可同时选择多种锁屏方式</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -976,6 +978,8 @@
 			</array>
 			<key>detail</key>
 			<string>可同时选择多种锁屏方式</string>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
