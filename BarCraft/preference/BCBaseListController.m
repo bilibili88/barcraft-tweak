@@ -453,22 +453,45 @@ static void BCPostPrefsChanged(void) {
                 name = ((id (*)(id, SEL))objc_msgSend)(proxy, NSSelectorFromString(@"localizedName"));
         } @catch (__unused NSException *exception) { continue; }
         if (bundleID.length == 0) continue;
-        NSData *iconData = nil;
-        SEL iconSelector = NSSelectorFromString(@"iconDataForVariant:");
-        if ([proxy respondsToSelector:iconSelector]) {
-            for (NSNumber *variantNumber in @[@2, @1, @0]) {
+        NSMutableDictionary *entry = [@{@"bundleID": bundleID,
+                                        @"name": name.length ? name : bundleID} mutableCopy];
+
+        // 原包 NiceBarX 用的是 UIImage 私有类方法
+        // +_applicationIconImageForBundleIdentifier:format:scale:，按 bundleID 直接取图标。
+        // iconDataForVariant: 在当前环境常返回 nil（截图里全是灰块），只能当兜底。
+        UIImage *iconImage = nil;
+        SEL iconForID = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
+        if ([UIImage respondsToSelector:iconForID]) {
+            CGFloat scale = UIScreen.mainScreen.scale;
+            for (NSNumber *fmt in @[@0, @2]) {
                 @try {
-                    NSData *candidate = ((id (*)(id, SEL, NSInteger))objc_msgSend)(proxy, iconSelector, variantNumber.integerValue);
-                    if ([candidate isKindOfClass:NSData.class] && candidate.length > 0) {
-                        iconData = candidate;
+                    // 前两个参数是对象与 SEL，format 为 int，scale 为 CGFloat
+                    UIImage *candidate =
+                        ((UIImage *(*)(id, SEL, NSString *, int, CGFloat))objc_msgSend)(
+                            [UIImage class], iconForID, bundleID, fmt.intValue, scale);
+                    if ([candidate isKindOfClass:UIImage.class]) {
+                        iconImage = candidate;
                         break;
                     }
                 } @catch (__unused NSException *exception) { }
             }
         }
-        NSMutableDictionary *entry = [@{@"bundleID": bundleID,
-                                        @"name": name.length ? name : bundleID} mutableCopy];
-        if (iconData != nil) entry[@"icon"] = iconData;
+        if (iconImage == nil) {
+            // 兜底：LSApplicationProxy 的 iconDataForVariant:
+            SEL iconSelector = NSSelectorFromString(@"iconDataForVariant:");
+            if ([proxy respondsToSelector:iconSelector]) {
+                for (NSNumber *variantNumber in @[@2, @1, @0]) {
+                    @try {
+                        NSData *candidate = ((id (*)(id, SEL, NSInteger))objc_msgSend)(proxy, iconSelector, variantNumber.integerValue);
+                        if ([candidate isKindOfClass:NSData.class] && candidate.length > 0) {
+                            UIImage *decoded = [UIImage imageWithData:candidate];
+                            if (decoded != nil) { iconImage = decoded; break; }
+                        }
+                    } @catch (__unused NSException *exception) { }
+                }
+            }
+        }
+        if (iconImage != nil) entry[@"iconImage"] = iconImage;
         [items addObject:entry];
     }
     [items sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
@@ -542,10 +565,9 @@ static void BCPostPrefsChanged(void) {
                                                             forIndexPath:indexPath];
     NSDictionary *app = [self visibleApplications][indexPath.row];
 
-    // 图标：优先用 LSApplicationProxy iconDataForVariant: 拿到的真实图标，
-    // 失败时退回 SF Symbol，避免截图一那种「图标位空白」。
-    NSData *iconData = app[@"icon"];
-    UIImage *icon = [iconData isKindOfClass:NSData.class] ? [UIImage imageWithData:iconData] : nil;
+    // 图标：installedApplications 已按原包私有 API 取好 UIImage（含兜底），这里直接用。
+    UIImage *icon = app[@"iconImage"];
+    if (![icon isKindOfClass:UIImage.class]) icon = nil;
     if (icon == nil) {
         if (@available(iOS 13.0, *)) icon = [UIImage systemImageNamed:@"app.fill"];
     }
@@ -1405,8 +1427,21 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         return button;
     }
 
-    if ([cellName isEqualToString:@"PSMultiValueSpecifier"] ||
-        [cellName isEqualToString:@"PSSegmentCell"]) {
+    // PSSegmentCell 一律渲染成真正的分段控件（原包「最近打开应用」是 0/1/2/3 四段），
+    // 只有普通多值行才走「当前值 >」按钮/二级页。
+    if ([cellName isEqualToString:@"PSSegmentCell"]) {
+        UISegmentedControl *segment = [[UISegmentedControl alloc] initWithItems:row.titles];
+        segment.tag = [self tagForIndexPath:indexPath];
+        NSInteger index = [self indexForRow:row];
+        if (index < 0 || index >= (NSInteger)row.titles.count) index = 0;
+        segment.selectedSegmentIndex = index;
+        [segment addTarget:self
+                    action:@selector(segmentChanged:)
+          forControlEvents:UIControlEventValueChanged];
+        return segment;
+    }
+
+    if ([cellName isEqualToString:@"PSMultiValueSpecifier"]) {
         if (row.titles.count == 2 && !row.pushesMultiValuePage) {
             UISegmentedControl *segment = [[UISegmentedControl alloc] initWithItems:row.titles];
             segment.tag = [self tagForIndexPath:indexPath];
@@ -1980,6 +2015,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.4.6  排除应用图标改用原包私有 API 按 bundleID 取图（灰占位修复）；\n"
+                                   "       「最近打开应用」改为 0/1/2/3 四段控件。\n"
                                    "1.4.5  点击 iPadDock 弹出原包安全模式提示（标题「提示」/单按钮「确定」）；\n"
                                    "       排除应用页 1:1 复刻原包：搜索框 + 右上角「全不选」+ 圆角应用图标 cell。\n"
                                    "1.3.5  按 NiceBarX 原包二进制实测常量重做菜单：字号16、边距12、圆角6、箭头10x6、内边距20。\n"

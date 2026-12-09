@@ -740,15 +740,29 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
+			<string>PSSegmentCell</string>
 			<key>default</key>
-			<false/>
+			<integer>3</integer>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>DOCK_RECENT_NUMS</string>
 			<key>label</key>
 			<string>最近打开应用</string>
+			<key>titles</key>
+			<array>
+				<string>0</string>
+				<string>1</string>
+				<string>2</string>
+				<string>3</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+			</array>
 			<key>bcVisibleWhenKey</key>
 			<string>USE_IPAD_DOCK</string>
 			<key>bcVisibleWhenValue</key>
@@ -1687,15 +1701,29 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
+			<string>PSSegmentCell</string>
 			<key>default</key>
-			<false/>
+			<integer>3</integer>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
 			<string>DOCK_RECENT_NUMS</string>
 			<key>label</key>
 			<string>最近打开应用</string>
+			<key>titles</key>
+			<array>
+				<string>0</string>
+				<string>1</string>
+				<string>2</string>
+				<string>3</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+			</array>
 			<key>bcVisibleWhenKey</key>
 			<string>USE_IPAD_DOCK</string>
 			<key>bcVisibleWhenValue</key>
