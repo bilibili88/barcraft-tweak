@@ -660,11 +660,12 @@ static NSInteger BCPowerToastHideToken = 0;
 static void BCPowerToastHide(void) {
     if (BCPowerToastSharedWindow == nil) return;
     UIView *card = [BCPowerToastSharedWindow viewWithTag:7788];
-    [UIView animateWithDuration:0.25 animations:^{
-        card.alpha = 0.0;
-        card.transform = CGAffineTransformMakeScale(0.92, 0.92);
+    NSInteger hideToken = BCPowerToastHideToken;
+    [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        card.center = CGPointMake(card.center.x, -CGRectGetHeight(card.bounds));
     } completion:^(BOOL finished) {
-        [BCPowerToastSharedWindow setHidden:YES];
+        if (hideToken == BCPowerToastHideToken && [BCPowerToastSharedWindow viewWithTag:7788] == card)
+            [BCPowerToastSharedWindow setHidden:YES];
     }];
 }
 
@@ -697,11 +698,11 @@ static void BCPowerToastShow(NSString *title, NSString *message, NSInteger perce
     // 卡片：状态栏下方居中，深色圆角，宽度贴合内容
     UIView *card = [[UIView alloc] init];
     card.tag = 7788;
-    card.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.98];
+    card.backgroundColor = [UIColor colorWithWhite:0.12 alpha:1.0];
     card.layer.cornerRadius = 25.0;
     card.layer.masksToBounds = YES;
-    card.alpha = 0.0;
-    card.transform = CGAffineTransformMakeScale(0.92, 0.92);
+    card.alpha = 1.0;
+    card.transform = CGAffineTransformIdentity;
 
     // 原包 headview：当前设备的 batteryWidgetGlyph，而非电池 SF Symbol。
     UIImageView *iconView = [[UIImageView alloc] initWithFrame:CGRectMake(10, 10, 35, 30)];
@@ -797,10 +798,11 @@ static void BCPowerToastShow(NSString *title, NSString *message, NSInteger perce
     BCLog([[NSString stringWithFormat:@"power: show window hidden=%d bounds=%@ scene=%@ card=%@",
         BCPowerToastSharedWindow.hidden, NSStringFromCGRect(BCPowerToastSharedWindow.bounds),
         BCPowerToastSharedWindow.windowScene, NSStringFromCGRect(card.frame)] UTF8String]);
-    [UIView animateWithDuration:0.25 animations:^{
-        card.alpha = 1.0;
-        card.transform = CGAffineTransformIdentity;
-    }];
+    // 原包 updatecenter:0 位于屏幕上方，updatecenter:1 的纵向中心为45pt。
+    card.center = CGPointMake(CGRectGetMidX(root.bounds), -CGRectGetHeight(card.bounds));
+    [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        card.center = CGPointMake(CGRectGetMidX(root.bounds), 45.0);
+    } completion:nil];
     // token 保证只隐藏最新一次弹出的卡片，避免快速插拔时旧定时器误关新窗
     NSInteger token = ++BCPowerToastHideToken;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
