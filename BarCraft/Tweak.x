@@ -534,6 +534,84 @@ static void BCRegisterStatusBar(id sb) {
 
 @end
 
+#pragma mark - 应用清单生成（1:1 复刻 NiceBarX SpringBoard 侧 installed.txt）
+
+/// 原包机制：SpringBoard 侧用 SBApplicationController 的
+/// allApplicationsForIconModel: 枚举可见 App，逐个经 applicationProxyForIdentifier:
+/// 拿 LSApplicationProxy，用 isHidden 过滤掉后台服务，写入 installed.txt；
+/// 偏好面板读这份清单。isHidden 在 SpringBoard 进程才准确（偏好进程里恒为 YES，
+/// 之前在偏好进程调用导致列表全空），所以清单必须在这里生成、写文件给面板读。
+static NSString *const BCAppListPath = @"/var/mobile/Library/Preferences/com.research.barcraft.applist.plist";
+
+static void BCGenerateAppList(void) {
+    Class ctrlClass = NSClassFromString(@"SBApplicationController");
+    if (ctrlClass == Nil) { BCLog("applist: no SBApplicationController"); return; }
+    SEL sharedSel = NSSelectorFromString(@"sharedInstance");
+    if (![ctrlClass respondsToSelector:sharedSel]) { BCLog("applist: no sharedInstance"); return; }
+    id controller = ((id (*)(id, SEL))objc_msgSend)(ctrlClass, sharedSel);
+
+    // 原包用 SBApplicationController 的 allApplications 拿全部应用，
+    // 再逐个用 LSApplicationProxy.isHidden 过滤（SpringBoard 进程里这个信号才准）。
+    SEL plainSel = NSSelectorFromString(@"allApplications");
+    NSArray *apps = nil;
+    if ([controller respondsToSelector:plainSel]) {
+        @try { apps = ((id (*)(id, SEL))objc_msgSend)(controller, plainSel); }
+        @catch (NSException *e) { apps = nil; }
+    }
+    if (![apps isKindOfClass:NSArray.class]) { BCLog("applist: no allApplications"); return; }
+
+    Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+    id workspace = nil;
+    if (workspaceClass != Nil) {
+        SEL defSel = NSSelectorFromString(@"defaultWorkspace");
+        if ([workspaceClass respondsToSelector:defSel])
+            workspace = ((id (*)(id, SEL))objc_msgSend)(workspaceClass, defSel);
+    }
+    SEL proxySel = NSSelectorFromString(@"applicationProxyForIdentifier:");
+    SEL hiddenSel = NSSelectorFromString(@"isHidden");
+    SEL bundleSel = NSSelectorFromString(@"bundleIdentifier");
+
+    NSMutableArray *bundleIDs = [NSMutableArray arrayWithCapacity:apps.count];
+    for (id app in apps) {
+        NSString *bundleID = nil;
+        @try {
+            if ([app respondsToSelector:bundleSel])
+                bundleID = ((id (*)(id, SEL))objc_msgSend)(app, bundleSel);
+        } @catch (NSException *e) { continue; }
+        if (bundleID.length == 0) continue;
+
+        // 原包：经 applicationProxyForIdentifier: 拿 proxy 再判 isHidden
+        BOOL hidden = NO;
+        if (workspace != nil && [workspace respondsToSelector:proxySel]) {
+            @try {
+                id proxy = ((id (*)(id, SEL, id))objc_msgSend)(workspace, proxySel, bundleID);
+                if (proxy != nil && [proxy respondsToSelector:hiddenSel])
+                    hidden = ((BOOL (*)(id, SEL))objc_msgSend)(proxy, hiddenSel);
+            } @catch (NSException *e) { hidden = NO; }
+        }
+        if (hidden) continue;
+        [bundleIDs addObject:bundleID];
+    }
+
+    // 保护：过滤后列表异常小说明 isHidden 判错了（像偏好进程那样），不写文件，
+    // 让偏好面板退回图标过滤，避免整个列表空掉。
+    if (bundleIDs.count < 10) {
+        BCLog("applist: too few apps, skip write");
+        return;
+    }
+    NSArray *sorted = [bundleIDs sortedArrayUsingSelector:@selector(compare:)];
+    BOOL ok = [sorted writeToFile:BCAppListPath atomically:YES];
+    BCLog(ok ? "applist: written" : "applist: write failed");
+}
+
+static void BCGenerateAppListDelayed(void) {
+    // SpringBoard 启动后等 2 秒再枚举，避免 early launch 时应用还没加载完
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        BCGenerateAppList();
+    });
+}
+
 #pragma mark - 充电小窗提示（对齐 NiceBarX Toast view）
 
 /// 原包 NiceBarX：POWER_CONNECTED_TOAST 开关打开时，连接充电器弹一个
@@ -748,4 +826,7 @@ static void BCRegisterPrefsObserver(void) {
     // 充电小窗提示：注册电池通知（内部立即读取当前状态作为基线）
     BCPowerToastInit();
     BCLog("power toast observer started");
+    // 复刻原包：SpringBoard 侧生成可见应用清单给偏好面板读
+    BCGenerateAppListDelayed();
+    BCLog("applist generation scheduled");
 }

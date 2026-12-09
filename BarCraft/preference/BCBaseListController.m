@@ -442,6 +442,15 @@ static void BCPostPrefsChanged(void) {
     if (![workspace respondsToSelector:allSelector]) return @[];
     id result = ((id (*)(id, SEL))objc_msgSend)(workspace, allSelector);
     if (![result isKindOfClass:NSArray.class]) return @[];
+
+    // 1:1 复刻原包：SpringBoard 侧用 allApplicationsForIconModel: + isHidden
+    // 生成可见 App 清单写到这个文件，偏好面板只读清单里的 bundleID。
+    // 清单不存在时退回图标过滤（见方法末尾），保证列表不会空。
+    NSString *appListPath = @"/var/mobile/Library/Preferences/com.research.barcraft.applist.plist";
+    NSArray *visibleList = [NSArray arrayWithContentsOfFile:appListPath];
+    NSSet *visibleSet = ([visibleList isKindOfClass:NSArray.class] && visibleList.count > 0)
+        ? [NSSet setWithArray:visibleList] : nil;
+
     NSMutableArray *items = [NSMutableArray array];
     for (id proxy in (NSArray *)result) {
         NSString *bundleID = nil;
@@ -453,6 +462,9 @@ static void BCPostPrefsChanged(void) {
                 name = ((id (*)(id, SEL))objc_msgSend)(proxy, NSSelectorFromString(@"localizedName"));
         } @catch (__unused NSException *exception) { continue; }
         if (bundleID.length == 0) continue;
+
+        // 有 SpringBoard 生成的清单时，只保留清单内的 App（原包机制）
+        if (visibleSet != nil && ![visibleSet containsObject:bundleID]) continue;
 
         // 已知隐藏服务 bundleID 精确黑名单（isHidden/applicationType 在偏好进程
         // 会把所有 App 都判成隐藏，实测导致列表全空，已弃用这两个信号）。
@@ -520,21 +532,21 @@ static void BCPostPrefsChanged(void) {
         [items addObject:entry];
     }
 
-    // 对齐原包 SBApplicationController.allApplications 的效果：只保留有真实图标的
-    // 可见 App，系统服务（拿不到图标）自动剔除。
-    // 降级保护：若图标 API 在当前进程全部失效（有图标数为 0），则不过滤，
-    // 避免像 isHidden 那样把整个列表清空。
-    NSUInteger iconCount = 0;
-    for (NSDictionary *entry in items) {
-        if (entry[@"iconImage"] != nil) iconCount++;
-    }
+    // 有 SpringBoard 清单时：清单已按 isHidden 精确过滤，直接用，不再按图标筛
+    // （系统服务有白色占位图，图标可用性拦不住）。没有清单时才退回图标过滤降级。
     NSArray *finalItems = items;
-    if (iconCount > 0 && iconCount < items.count) {
-        NSMutableArray *visible = [NSMutableArray arrayWithCapacity:iconCount];
+    if (visibleSet == nil) {
+        NSUInteger iconCount = 0;
         for (NSDictionary *entry in items) {
-            if (entry[@"iconImage"] != nil) [visible addObject:entry];
+            if (entry[@"iconImage"] != nil) iconCount++;
         }
-        finalItems = visible;
+        if (iconCount > 0 && iconCount < items.count) {
+            NSMutableArray *visible = [NSMutableArray arrayWithCapacity:iconCount];
+            for (NSDictionary *entry in items) {
+                if (entry[@"iconImage"] != nil) [visible addObject:entry];
+            }
+            finalItems = visible;
+        }
     }
 
     NSArray *sorted = [finalItems sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
@@ -2058,6 +2070,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.5.0  排除应用 1:1 复刻原包：SpringBoard 侧 isHidden 生成可见 App 清单，\n"
+                                   "       面板只读清单，杜绝白色占位图标的系统服务。\n"
                                    "1.4.9  充电小窗按原包 isOnAC 信号判定，开关打开即补弹。\n"
                                    "1.4.8  修复排除应用列表全空：改用图标可用性过滤 + 降级保护。\n"
                                    "1.4.7  排除应用按原包 isHidden 规则过滤系统服务；移植充电小窗提示 Toast。\n"
