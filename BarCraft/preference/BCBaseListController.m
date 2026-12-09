@@ -528,16 +528,16 @@ static void BCPostPrefsChanged(void) {
     for (NSDictionary *entry in items) {
         if (entry[@"iconImage"] != nil) iconCount++;
     }
-    NSArray *result = items;
+    NSArray *finalItems = items;
     if (iconCount > 0 && iconCount < items.count) {
         NSMutableArray *visible = [NSMutableArray arrayWithCapacity:iconCount];
         for (NSDictionary *entry in items) {
             if (entry[@"iconImage"] != nil) [visible addObject:entry];
         }
-        result = visible;
+        finalItems = visible;
     }
 
-    NSArray *sorted = [result sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+    NSArray *sorted = [finalItems sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];
     }];
     return sorted;
