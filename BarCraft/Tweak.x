@@ -798,10 +798,11 @@ static void BCPowerToastShow(NSString *title, NSString *message, NSInteger perce
     BCLog([[NSString stringWithFormat:@"power: show window hidden=%d bounds=%@ scene=%@ card=%@",
         BCPowerToastSharedWindow.hidden, NSStringFromCGRect(BCPowerToastSharedWindow.bounds),
         BCPowerToastSharedWindow.windowScene, NSStringFromCGRect(card.frame)] UTF8String]);
-    // 原包 updatecenter:0 位于屏幕上方，updatecenter:1 的纵向中心为45pt。
+    // 真机截图校准：目标在导航按钮一行。恢复原先顶部44pt的50pt胶囊，中心69pt。
+    // 原包45pt中心基于其宿主坐标；独立全屏window不可直接套用该局部坐标。
     card.center = CGPointMake(CGRectGetMidX(root.bounds), -CGRectGetHeight(card.bounds));
     [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
-        card.center = CGPointMake(CGRectGetMidX(root.bounds), 45.0);
+        card.center = CGPointMake(CGRectGetMidX(root.bounds), 69.0);
     } completion:nil];
     // token 保证只隐藏最新一次弹出的卡片，避免快速插拔时旧定时器误关新窗
     NSInteger token = ++BCPowerToastHideToken;
