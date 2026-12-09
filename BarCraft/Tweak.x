@@ -669,7 +669,7 @@ static void BCPowerToastHide(void) {
 }
 
 /// 构建并显示 Toast。title/message 与本地化一致：充电中 / "80% 剩余电量"。
-static void BCPowerToastShow(NSString *title, NSString *message, UIImage *batteryIcon) {
+static void BCPowerToastShow(NSString *title, NSString *message, NSInteger percentage) {
     if (BCPowerToastSharedWindow == nil) {
         BCPowerToastSharedWindow = [[BCPowerToastWindow alloc]
             initWithFrame:[UIScreen mainScreen].bounds];
@@ -697,16 +697,34 @@ static void BCPowerToastShow(NSString *title, NSString *message, UIImage *batter
     // 卡片：状态栏下方居中，深色圆角，宽度贴合内容
     UIView *card = [[UIView alloc] init];
     card.tag = 7788;
-    card.backgroundColor = [UIColor colorWithWhite:0.16 alpha:0.94];
-    card.layer.cornerRadius = 12.0;
+    card.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.98];
+    card.layer.cornerRadius = 25.0;
     card.layer.masksToBounds = YES;
     card.alpha = 0.0;
     card.transform = CGAffineTransformMakeScale(0.92, 0.92);
 
-    UIImageView *iconView = [[UIImageView alloc] initWithFrame:CGRectMake(12, 8, 30, 30)];
+    // 原包 headview：当前设备的 batteryWidgetGlyph，而非电池 SF Symbol。
+    UIImageView *iconView = [[UIImageView alloc] initWithFrame:CGRectMake(10, 10, 35, 30)];
     iconView.contentMode = UIViewContentModeScaleAspectFit;
-    iconView.tintColor = UIColor.greenColor;
-    iconView.image = batteryIcon;
+    iconView.tintColor = UIColor.whiteColor;
+    @try {
+        Class deviceClass = NSClassFromString(@"BCBatteryDeviceController");
+        SEL shared = NSSelectorFromString(@"_sharedPowerSourceController");
+        id deviceController = [deviceClass respondsToSelector:shared]
+            ? ((id (*)(id, SEL))objc_msgSend)(deviceClass, shared) : nil;
+        SEL devicesSel = NSSelectorFromString(@"connectedDevices");
+        id devices = [deviceController respondsToSelector:devicesSel]
+            ? ((id (*)(id, SEL))objc_msgSend)(deviceController, devicesSel) : nil;
+        id device = [devices respondsToSelector:@selector(count)] && [devices count] > 0
+            ? [devices objectAtIndex:0] : nil;
+        SEL glyphSel = NSSelectorFromString(@"batteryWidgetGlyph");
+        id glyph = [device respondsToSelector:glyphSel]
+            ? ((id (*)(id, SEL))objc_msgSend)(device, glyphSel) : nil;
+        if ([glyph isKindOfClass:UIImage.class]) iconView.image = glyph;
+    } @catch (NSException *e) {
+        BCLog([[NSString stringWithFormat:@"power: device glyph exception %@", e.reason] UTF8String]);
+    }
+    if (iconView.image == nil) iconView.image = [UIImage systemImageNamed:@"iphone"];
     [card addSubview:iconView];
 
     UILabel *titleLabel = [[UILabel alloc] init];
@@ -723,11 +741,56 @@ static void BCPowerToastShow(NSString *title, NSString *message, UIImage *batter
 
     CGSize ts = [titleLabel sizeThatFits:CGSizeMake(260, 20)];
     CGSize ms = [msgLabel sizeThatFits:CGSizeMake(260, 20)];
-    CGFloat textW = MAX(ts.width, ms.width);
-    CGFloat cardW = 12 + 30 + 8 + textW + 14;
-    card.frame = CGRectMake((root.bounds.size.width - cardW) / 2.0, 44.0, cardW, 46.0);
-    titleLabel.frame = CGRectMake(50, 6, textW, 18);
-    msgLabel.frame = CGRectMake(50, 24, textW, 16);
+    CGFloat textW = ceil(MAX(ts.width, ms.width));
+    // 原包 0x259678：max(titleWidth,messageWidth) + 101 + 10 + 20。
+    CGFloat cardW = MIN(textW + 131.0, root.bounds.size.width - 24.0);
+    card.frame = CGRectMake((root.bounds.size.width - cardW) / 2.0, 44.0, cardW, 50.0);
+    titleLabel.frame = CGRectMake(45, 10, cardW - 131, 15);
+    msgLabel.frame = CGRectMake(45, 25, cardW - 131, 15);
+
+    // 原包 batteryview：_UIBatteryView initWithSizeCategory:1，36x15 pt。
+    CGFloat fraction = MAX(0.0, MIN(1.0, percentage / 100.0));
+    UIView *batteryView = nil;
+    @try {
+        Class batteryClass = NSClassFromString(@"_UIBatteryView");
+        SEL initSel = NSSelectorFromString(@"initWithSizeCategory:");
+        if ([batteryClass instancesRespondToSelector:initSel]) {
+            id allocated = [batteryClass alloc];
+            batteryView = ((id (*)(id, SEL, NSInteger))objc_msgSend)(allocated, initSel, 1);
+        }
+        SEL chargeSel = NSSelectorFromString(@"setChargePercent:");
+        if (![batteryView respondsToSelector:chargeSel]) batteryView = nil;
+        if (batteryView != nil) {
+            ((void (*)(id, SEL, double))objc_msgSend)(batteryView, chargeSel, fraction);
+            SEL chargingSel = NSSelectorFromString(@"setChargingState:");
+            if ([batteryView respondsToSelector:chargingSel])
+                ((void (*)(id, SEL, NSInteger))objc_msgSend)(batteryView, chargingSel, 1);
+            SEL inlineSel = NSSelectorFromString(@"setShowsInlineChargingIndicator:");
+            if ([batteryView respondsToSelector:inlineSel])
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(batteryView, inlineSel, NO);
+        }
+    } @catch (NSException *e) {
+        batteryView = nil;
+        BCLog([[NSString stringWithFormat:@"power: native battery exception %@", e.reason] UTF8String]);
+    }
+    if (batteryView == nil) {
+        // 仅当系统移除私有类时，按同一比例绘制，不退回固定满格图标。
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(36, 15)];
+        UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            [[UIColor colorWithWhite:0.55 alpha:1] setStroke];
+            UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.75, 0.75, 32, 13.5) cornerRadius:4];
+            outline.lineWidth = 1.5; [outline stroke];
+            [[UIColor colorWithRed:0 green:0.8 blue:0.3 alpha:1] setFill];
+            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.5, 2.5, 28.5 * fraction, 10) cornerRadius:2] fill];
+            [[UIColor colorWithWhite:0.55 alpha:1] setFill];
+            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(34, 5, 2, 5) cornerRadius:1] fill];
+        }];
+        batteryView = [[UIImageView alloc] initWithImage:image];
+    }
+    batteryView.frame = CGRectMake(cardW - 56, 17.5, 36, 15);
+    [card addSubview:batteryView];
+    BCLog([[NSString stringWithFormat:@"power: visual card=%.1fx50 glyph=%d battery=%@ fraction=%.3f",
+        cardW, iconView.image != nil, NSStringFromClass(batteryView.class), fraction] UTF8String]);
     [root addSubview:card];
 
     [BCPowerToastSharedWindow setHidden:NO];
@@ -826,28 +889,7 @@ static void BCPowerToastFire(id controller) {
     NSString *leftText = BCPowerLocalized(@"LEFT_CAPACITY");
     NSString *msg = [NSString stringWithFormat:@"%d%% %@", (int)pct, leftText];
 
-    // 电池图标：优先系统 SF Symbol，iOS 13 以下用画一个简易电池
-    UIImage *icon = nil;
-    if (@available(iOS 13.0, *)) {
-        icon = [UIImage systemImageNamed:@"battery.100.bolt.charge"];
-        if (icon == nil) icon = [UIImage systemImageNamed:@"battery.100"];
-    }
-    if (icon == nil) {
-        UIGraphicsImageRenderer *renderer =
-            [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(28, 14)];
-        icon = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-            CGRect body = CGRectMake(0.5, 0.5, 22, 13);
-            [[UIColor greenColor] setStroke];
-            [[UIColor greenColor] setFill];
-            UIBezierPath *p = [UIBezierPath bezierPathWithRoundedRect:body cornerRadius:3];
-            [p setLineWidth:1.2]; [p stroke];
-            [p addClip];
-            UIRectFill(CGRectMake(1, 1, 21 * (pct / 100.0), 12));
-            [[UIColor greenColor] setFill];
-            UIRectFill(CGRectMake(23, 4, 2, 6));
-        }];
-    }
-    BCPowerToastShow(chargingText, msg, icon);
+    BCPowerToastShow(chargingText, msg, pct);
 }
 
 /// 原包触发点：%hook SBUIController - (void)ACPowerChanged。
