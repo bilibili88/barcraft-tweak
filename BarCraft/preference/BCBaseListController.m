@@ -2058,6 +2058,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)showChangelog {
     NSString *message =
         [NSString stringWithFormat:@"BarCraft %@\n\n"
+                                   "1.4.9  充电小窗按原包 isOnAC 信号判定，开关打开即补弹。\n"
                                    "1.4.8  修复排除应用列表全空：改用图标可用性过滤 + 降级保护。\n"
                                    "1.4.7  排除应用按原包 isHidden 规则过滤系统服务；移植充电小窗提示 Toast。\n"
                                    "1.4.6  排除应用图标改用原包私有 API 按 bundleID 取图（灰占位修复）；\n"

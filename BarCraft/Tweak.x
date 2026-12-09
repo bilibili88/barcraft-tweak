@@ -631,22 +631,44 @@ static void BCPowerToastShow(NSString *title, NSString *message, UIImage *batter
     });
 }
 
-/// 电池状态/电量变化回调：仅在「从未充电 -> 充电」时弹一次，避免电量刷新反复弹。
-static UIDeviceBatteryState BCPowerToastLastState = UIDeviceBatteryStateUnknown;
+/// 原包用 SpringBoard 私有的 isOnAC / batteryCapacityAsPercentage 判断是否充电，
+/// UIDevice 在 SpringBoard 进程里 batteryState 常常不准（这也是之前不弹的原因之一）。
+/// 这里优先用 SpringBoard 私有信号，失败再退回 UIDevice。
+static BOOL BCPowerToastIsCharging(NSInteger *pctOut) {
+    // 优先：SpringBoard 的 UIApplication / UIDevice 私有扩展
+    UIApplication *app = UIApplication.sharedApplication;
+    SEL onAC = NSSelectorFromString(@"isOnAC");
+    if ([app respondsToSelector:onAC]) {
+        BOOL on = ((BOOL (*)(id, SEL))objc_msgSend)(app, onAC);
+        SEL cap = NSSelectorFromString(@"batteryCapacityAsPercentage");
+        if (pctOut != NULL) {
+            NSInteger pct = -1;
+            if ([app respondsToSelector:cap]) {
+                pct = ((NSInteger (*)(id, SEL))objc_msgSend)(app, cap);
+            }
+            *pctOut = pct;
+        }
+        if (on) return YES;
+    }
 
-static void BCPowerToastBatteryChanged(NSNotification *note) {
-    if (!BCBool(@"POWER_CONNECTED_TOAST", NO)) return;
+    // 退回：UIDevice
     UIDevice *device = UIDevice.currentDevice;
+    device.batteryMonitoringEnabled = YES;
     UIDeviceBatteryState state = device.batteryState;
-    BOOL nowCharging = (state == UIDeviceBatteryStateCharging ||
-                        state == UIDeviceBatteryStateFull);
-    BOOL wasCharging = (BCPowerToastLastState == UIDeviceBatteryStateCharging ||
-                        BCPowerToastLastState == UIDeviceBatteryStateFull);
-    BCPowerToastLastState = state;
-    if (!nowCharging || wasCharging) return;   // 只响应「刚插上充电器」
+    BOOL charging = (state == UIDeviceBatteryStateCharging ||
+                     state == UIDeviceBatteryStateFull);
+    if (pctOut != NULL && *pctOut < 0) {
+        *pctOut = (device.batteryLevel >= 0) ? (NSInteger)(device.batteryLevel * 100) : -1;
+    }
+    return charging;
+}
 
-    NSInteger pct = 0;
-    if (device.batteryLevel >= 0) pct = (NSInteger)(device.batteryLevel * 100);
+/// 真正弹窗：是否弹由调用方决定（电池通知的「刚插上」判定 / 开关打开的补弹）。
+static void BCPowerToastFire(void) {
+    if (!BCBool(@"POWER_CONNECTED_TOAST", NO)) return;
+    NSInteger pct = -1;
+    if (!BCPowerToastIsCharging(&pct)) return;
+    if (pct < 0) pct = 100;
     NSString *msg = [NSString stringWithFormat:@"%ld%% 剩余电量", (long)pct];
 
     // 电池图标：优先系统 SF Symbol，iOS 13 以下用画一个简易电池
@@ -673,14 +695,31 @@ static void BCPowerToastBatteryChanged(NSNotification *note) {
     BCPowerToastShow(@"充电中", msg, icon);
 }
 
+/// 记录上一次是否在充电，用来只在「刚插上」时弹，避免电量刷新反复弹。
+static BOOL BCPowerToastLastCharging = NO;
+
 static void BCPowerToastInit(void) {
     UIDevice *device = UIDevice.currentDevice;
-    // 原包也是打开 batteryMonitoring 才能拿到 level/state
     device.batteryMonitoringEnabled = YES;
-    BCPowerToastLastState = device.batteryState;
+    NSInteger pct = -1;
+    BCPowerToastLastCharging = BCPowerToastIsCharging(&pct);
+
+    // 电池状态变化：未充电 -> 充电 时弹一次
     [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceBatteryStateDidChangeNotification
         object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
-            BCPowerToastBatteryChanged(n);
+            NSInteger p = -1;
+            BOOL charging = BCPowerToastIsCharging(&p);
+            BOOL was = BCPowerToastLastCharging;
+            BCPowerToastLastCharging = charging;
+            if (charging && !was) BCPowerToastFire();
+        }];
+    // 偏好变化（开关打开）时若正在充电，立即补弹一次
+    [[NSNotificationCenter defaultCenter] addObserverForName:@"com.research.barcraft.prefs.changed"
+        object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
+            NSInteger p = -1;
+            BOOL charging = BCPowerToastIsCharging(&p);
+            BCPowerToastLastCharging = charging;
+            if (charging && BCBool(@"POWER_CONNECTED_TOAST", NO)) BCPowerToastFire();
         }];
 }
 
