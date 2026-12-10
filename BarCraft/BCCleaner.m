@@ -148,6 +148,35 @@ static IMP BCInstallHook(Class cls, NSString *selectorName, IMP newIMP) {
 
 #pragma mark - 前台 app 判断（决定 X 显隐）
 
+/// 取前台 app 的 bundleIdentifier。
+/// 真机诊断：SBMainWorkspace/SBUIController 在该 iOS 上没有
+/// currentApplication/activeApplication/frontmostApplication 之类方法，
+/// 所以这里只作补充判定用，取不到就返回 nil。
+static NSString *BCFrontmostBid(void) {
+    NSArray *classes = @[@"SBMainWorkspace", @"SBWorkspace", @"SBUIController",
+                         @"SBMainSwitcherControllerCoordinator"];
+    NSArray *appSels = @[@"currentApplication", @"activeApplication", @"frontmostApplication",
+                         @"activatedApplication", @"_activeApplication", @"foregroundApplication"];
+    for (NSString *cn in classes) {
+        Class c = NSClassFromString(cn);
+        if (!c) continue;
+        id inst = BCCall(c, @"sharedApplicationWorkspace");
+        if (!inst) inst = BCCall(c, @"sharedInstance");
+        if (!inst) continue;
+        for (NSString *sel in appSels) {
+            if (!BCHas(inst, sel)) continue;
+            id app = BCCall(inst, sel);
+            if (!app) continue;
+            NSString *bid = BCCall(app, @"bundleIdentifier");
+            if ([bid isKindOfClass:[NSString class]] && [bid length]) {
+                BCCleanerLog(@"front: %@ -> %@", NSStringFromClass([inst class]), bid);
+                return bid;
+            }
+        }
+    }
+    return nil;
+}
+
 /// 当前是否停在桌面（SpringBoard 主屏）。
 /// 真机诊断结论：SBMainWorkspace/SBUIController 在 iOS 17 上没有
 /// currentApplication/activeApplication 之类方法（env: class ... has: 为空），
