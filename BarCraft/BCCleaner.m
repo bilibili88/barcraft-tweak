@@ -537,19 +537,30 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
             if ([bid isEqualToString:@"com.apple.springboard"]) continue; // 原包无 com.apple 过滤，仅保留 springboard 自身保护
             if ([white containsObject:bid]) continue;
             if (BCIsAudioProtected(bid)) continue;
-            // applicationState 过滤：hook11 证实该设备元素不响应此 selector（过滤失效），
-            // 保守起见仅跳过明确 NotRunning(0) 的
+            // 运行中过滤：applicationsWithIndicatedBackground 在这台设备返回全部已安装
+            // app（249 个），真正在跑的只有几个到十几个。探测常见 running 标记
+            // selector（不响应则保守保留该 bid）。
+            for (NSString *rn in @[@"isRunning", @"isActive", @"hasRunningProcess", @"isBackground"]) {
+                SEL rs = NSSelectorFromString(rn);
+                if ([app respondsToSelector:rs]) {
+                    BOOL running = ((BOOL (*)(id, SEL))objc_msgSend)(app, rs);
+                    if (!running) { BCCleanerLog(@"bid-skip %@ (%@=NO)", bid, rn); goto nextApp; }
+                    break;
+                }
+            }
             SEL stSel = NSSelectorFromString(@"applicationState");
             if ([app respondsToSelector:stSel]) {
                 uintptr_t st = (uintptr_t)((id (*)(id, SEL))objc_msgSend)(app, stSel);
                 if (st == 0) continue;
             }
             [bids addObject:bid];
+            nextApp:;
         }
         BCCleanerLog(@"bid-layer apps=%lu toDelete=%lu", (unsigned long)(apps ? apps.count : 0), (unsigned long)bids.count);
         // hook12 证实：异步分批删除期间 runloop 处理 switcher 转场会崩溃（v1.6.22
         // 安全模式）；v1.6.21 同步删除 249 个不崩（单 runloop 迭代内完成，无重入）。
-        // 恢复同步循环，与 v1.6.21 一致。
+        // 恢复同步循环，与 v1.6.21 一致。v1.6.25 起删除发生在 switcher 收起后。
+        double t0 = CFAbsoluteTimeGetCurrent();
         for (NSString *bid in bids) {
             @try {
                 ((void (*)(id, SEL, id))objc_msgSend)(coord, delBidSel, bid);
@@ -558,6 +569,7 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
                 BCCleanerLog(@"deleteBid exception %@: %@", bid, e.reason);
             }
         }
+        BCCleanerLog(@"bid-layer delete took %.2fs", CFAbsoluteTimeGetCurrent() - t0);
         deleted += bids.count; // 后续 fallback 层以"已执行删除"为准
     }
 
@@ -618,66 +630,76 @@ static void BCProbeSwitcherTree(void) {
     }
 }
 
-/// 关闭动画 v1.6.24（hook13 tree dump 定位真实卡片 = SBAppSwitcherPageView，
-/// 每页一张全屏 frame + 系统 transform scale 缩小显示）：
-///   - 逐页交错（每页 delay 0.05s）0.25s 左移 0.55 页宽 + 淡出 = 原版"逐个滑出"
-///   - 安全护栏：只对「系统未在动画它（layer.animationKeys 空）+ window 非空 +
-///     父视图不同类」的 page 动；不碰 header/accessory（系统正在动画，v1.6.22 崩因）
-///   - 0.35s 动画全部完成后才同步执行删除（删除单 runloop 迭代完成，无重入）
-static void BCAnimateCardsLeft(void) {
+/// 收起 switcher 回桌面（用户方案：点 X 直接复用"点击空白处返回桌面"的系统
+/// 收起动画——纯系统转场，零冲突、绝对流畅；收起完成后清除全部任务）。
+/// 收起方法无固定名，运行时探测一组候选 selector，命中即调（BOOL animate=YES）。
+static BOOL BCDismissSwitcherAnimated(void) {
     @try {
+        NSMutableArray *hosts = [NSMutableArray array];
         id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
-        if (!coord) return;
-        id swWindow = BCCall(coord, @"mainSwitcherWindow");
-        id root = swWindow ? BCCall(swWindow, @"rootViewController") : nil;
-        if (!root) return;
-        UIView *base = nil;
-        if ([root isKindOfClass:[UIView class]]) base = root;
-        else { id v = BCCall(root, @"view"); if ([v isKindOfClass:[UIView class]]) base = v; }
-        if (!base) return;
+        if (coord) [hosts addObject:coord];
+        id swWindow = coord ? BCCall(coord, @"mainSwitcherWindow") : nil;
+        id rootVC = swWindow ? BCCall(swWindow, @"rootViewController") : nil;
+        if (rootVC) [hosts addObject:rootVC];
+        id svc = NSClassFromString(@"SBMainSwitcherController");
+        id sctrl = svc ? BCCall(svc, @"sharedInstance") : nil;
+        if (sctrl) [hosts addObject:sctrl];
 
-        Class pageCls = NSClassFromString(@"SBAppSwitcherPageView");
-        if (!pageCls) { BCCleanerLog(@"cards-anim: SBAppSwitcherPageView missing"); return; }
-        NSMutableArray *pages = [NSMutableArray array];
-        NSMutableArray *stack = [NSMutableArray arrayWithObject:base];
-        while (stack.count) {
-            UIView *v = [stack lastObject];
-            [stack removeLastObject];
-            for (UIView *sub in v.subviews) {
-                if ([sub isKindOfClass:pageCls] && ![sub.superview isKindOfClass:pageCls]) {
-                    [pages addObject:sub];
+        // (id, SEL, long) 签名候选：animate=YES
+        NSArray *sel2 = @[@"finishMainSwitcherAnimated:",
+                          @"dismissMainSwitcherAnimated:",
+                          @"hideMainSwitcherAnimated:",
+                          @"closeMainSwitcherAnimated:",
+                          @"deactivateMainSwitcherAnimated:",
+                          @"dismissSwitcherAnimated:",
+                          @"finishSwitcherAnimated:",
+                          @"setMainSwitcherVisible:"];
+        for (id host in hosts) {
+            for (NSString *n in sel2) {
+                SEL s = NSSelectorFromString(n);
+                if (![host respondsToSelector:s]) continue;
+                BCCleanerLog(@"dismiss switcher via %@ on %@", n, NSStringFromClass([host class]));
+                if ([n isEqualToString:@"setMainSwitcherVisible:"]) {
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(host, s, NO);
+                } else {
+                    ((void (*)(id, SEL, long))objc_msgSend)(host, s, 1);
                 }
-                [stack addObject:sub];
+                return YES;
             }
         }
-        if (pages.count == 0) { BCCleanerLog(@"cards-anim: no pages found"); return; }
-        CGFloat pw = [UIScreen mainScreen].bounds.size.width;
-        CGFloat dx = -(pw * 0.55 + 40.0);
-        NSUInteger n = 0;
-        for (UIView *pg in pages) {
-            if (pg.window == nil) continue;
-            if (pg.layer.animationKeys.count > 0) continue; // 系统正在动画它，跳过
-            CGFloat delay = 0.05 * n++;
-            [UIView animateWithDuration:0.25
-                                  delay:delay
-                                options:(UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState)
-                             animations:^{
-                pg.transform = CGAffineTransformTranslate(pg.transform, dx, 0);
-                pg.alpha = 0.0;
-            } completion:nil];
+        // (id, SEL, long, id) 签名候选：animate=YES, completion=nil
+        NSArray *sel3 = @[@"finishMainSwitcherAnimated:withCompletionHandler:",
+                          @"dismissMainSwitcherAnimated:completion:",
+                          @"dismissMainSwitcherAnimated:withCompletion:",
+                          @"hideMainSwitcherAnimated:completion:"];
+        for (id host in hosts) {
+            for (NSString *n in sel3) {
+                SEL s = NSSelectorFromString(n);
+                if (![host respondsToSelector:s]) continue;
+                BCCleanerLog(@"dismiss switcher via %@ on %@", n, NSStringFromClass([host class]));
+                NSNull *nullObj = [NSNull null];
+                ((void (*)(id, SEL, long, id))objc_msgSend)(host, s, 1, nullObj);
+                return YES;
+            }
         }
-        BCCleanerLog(@"cards-anim: %lu pages slide left (of %lu)", (unsigned long)n, (unsigned long)pages.count);
+        BCCleanerLog(@"dismiss switcher: no selector hit");
+        return NO;
     } @catch (NSException *e) {
-        BCCleanerLog(@"cards-anim exception: %@", e.reason);
+        BCCleanerLog(@"dismiss switcher exception: %@", e.reason);
+        return NO;
     }
 }
 
 void BCCleanNow(void) {
     if (!BCCleanerEnabled() && !BCButtonWayEnabled() && !BCPulldownWayEnabled() && !BCLockWayEnabled()) return;
     @try {
-        BCAnimateCardsLeft();
-        // 动画最长 0.05*(n-1)+0.25s，0.4s 后同步删除（单 runloop 迭代完成，无重入）
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.40 * NSEC_PER_SEC)),
+        // v1.6.25（用户方案）：手动动画已全部移除（v1.6.24 逐页动画与原版差异大
+        // 且程序多时卡）。点 X = 系统收起动画回桌面（与"点击空白处返回桌面"同一
+        // 动画）→ 0.6s 收起完成后同步删除全部任务。删除时 switcher 已关闭，
+        // 与系统转场零冲突；未命中收起 selector 时退回 v1.6.21 直接删除行为。
+        BOOL dismissed = BCDismissSwitcherAnimated();
+        NSTimeInterval wait = dismissed ? 0.6 : 0.0;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
             @try { BCCleanNowInner(); }
             @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
