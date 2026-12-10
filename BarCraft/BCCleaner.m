@@ -981,6 +981,24 @@ static void BCPageViewTapHook(id self, SEL _cmd, id arg) {
     }
 }
 
+// ===== 原包 0x34d98：SBFluidSwitcherItemContainer.scrollViewWillEndDragging: hook =====
+// 原包"下拉"（inway[1]）：后台页面拖动结束时取 cleanbtn 调 X 的点击 action。
+// 等价实现：向下拖动（velocity.y > 0.5）触发清理，与点 X 同一入口（含 0.6s 节流）。
+static void (*bcOrigScrollDrag)(id, SEL, id, CGPoint, CGPoint *) = NULL;
+
+static void BCScrollWillEndDraggingHook(id self, SEL _cmd, id sv, CGPoint velocity, CGPoint *target) {
+    if (bcOrigScrollDrag) bcOrigScrollDrag(self, _cmd, sv, velocity, target);
+    @try {
+        if (!(BCCleanerEnabled() && BCPulldownWayEnabled())) return;
+        if (velocity.y > 0.5) {
+            BCCleanerLog(@"trigger: switcher drag down (vy=%.1f)", velocity.y);
+            [BCProxy() bcCleanTapped];
+        }
+    } @catch (NSException *e) {
+        BCCleanerLog(@"scroll drag exception: %@", e.reason);
+    }
+}
+
 static void BCInstallSwitcherHook(void) {
     // 与原包 ctor 0x2f898-0x2f8a8 完全一致的注册方式
     Class cls = objc_getClass("SBSwitcherAppSuggestionContentView");
@@ -1014,6 +1032,18 @@ static void BCInstallSwitcherHook(void) {
             BCCleanerLog(@"hooked SBFluidSwitcherItemContainer _handlePageViewTap: (1:1)");
         } else {
             BCCleanerLog(@"pageview tap hook: selector missing");
+        }
+        // 原包 0x2faa0：MSHookMessageEx(SBFluidSwitcherItemContainer,
+        //   scrollViewWillEndDragging:withVelocity:targetContentOffset:, 0x34d98)
+        // 原包"下拉"触发（逐指令核实读 inway[@(1)]）：后台页面拖动结束时取
+        // getDeviceDeckMvc -> appSuggestionController.view -> cleanbtn -> 调 X 的
+        // 点击 action（UCS77...）。等价实现：向下拖动（velocity.y > 0.5）触发清理。
+        SEL dragSel = NSSelectorFromString(@"scrollViewWillEndDragging:withVelocity:targetContentOffset:");
+        if ([pvCls instancesRespondToSelector:dragSel]) {
+            MSHookMessageEx(pvCls, dragSel, (IMP)BCScrollWillEndDraggingHook, (IMP *)&bcOrigScrollDrag);
+            BCCleanerLog(@"hooked SBFluidSwitcherItemContainer scrollViewWillEndDragging: (下拉 1:1)");
+        } else {
+            BCCleanerLog(@"scroll drag hook: selector missing");
         }
     } else {
         BCCleanerLog(@"pageview tap hook: class missing");
