@@ -293,6 +293,23 @@ static int BCAppPid(id app) {
     return 0;
 }
 
+/// 从 app layout 取 bundleIdentifier。
+/// 原包 killprocess:（0xec454）对 layout 直接取 bundleIdentifier；
+/// 不同 iOS 版本可能放在 application/app 上，这里逐一尝试。
+static NSString *BCLayoutBid(id layout) {
+    if (!layout) return nil;
+    NSString *bid = BCCall(layout, @"bundleIdentifier");
+    if ([bid isKindOfClass:[NSString class]] && [bid length]) return bid;
+    id app = BCCall(layout, @"application");
+    if (!app) app = BCCall(layout, @"app");
+    bid = app ? BCCall(app, @"bundleIdentifier") : nil;
+    if ([bid isKindOfClass:[NSString class]] && [bid length]) return bid;
+    id layout2 = BCCall(layout, @"appLayout");
+    bid = layout2 ? BCCall(layout2, @"bundleIdentifier") : nil;
+    if ([bid isKindOfClass:[NSString class]] && [bid length]) return bid;
+    return nil;
+}
+
 #pragma mark - 兜底清理层（LSApplicationWorkspace，不依赖 SpringBoard 私有 API)
 
 /// 枚举所有已安装的用户 app。
@@ -347,10 +364,59 @@ static NSUInteger BCKillByLaunchServices(NSSet *white, NSString *frontBid) {
     return killed;
 }
 
+/// 原包 1:1 的后台 app 来源：
+/// IMP 0x3412c（X 点击 handler）：layouts=[self recentAppLayouts] -> [mgr killprocess:layouts]
+/// 真机诊断确认 SBMainSwitcherControllerCoordinator 有 recentAppLayouts。
+/// 列表第一个是最近使用的 app（= 当前在前台的），其余就是后台 app。
+static NSArray *BCRecentAppLayouts(void) {
+    id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+    NSArray *layouts = BCCall(coord, @"recentAppLayouts");
+    if ([layouts isKindOfClass:[NSArray class]]) return layouts;
+    return nil;
+}
+
 void BCCleanNow(void) {
     if (!BCCleanerEnabled() && !BCButtonWayEnabled() && !BCPulldownWayEnabled() && !BCLockWayEnabled()) return;
     NSSet *white = BCWhitelist();
     NSString *frontBid = BCFrontmostBid();
+
+    // ---- 路径 1（原包 1:1）：recentAppLayouts ----
+    // recentAppLayouts[0] 是最近使用的 app（当前前台），其余为后台。
+    NSArray *layouts = BCRecentAppLayouts();
+    NSString *currentBid = nil;
+    if ([layouts isKindOfClass:[NSArray class]] && layouts.count) {
+        currentBid = BCLayoutBid([layouts objectAtIndex:0]);
+        if (![currentBid length]) {
+            for (id l in layouts) {
+                NSString *b = BCLayoutBid(l);
+                if ([b length]) { currentBid = b; break; }
+            }
+        }
+    }
+    if ([frontBid length]) currentBid = frontBid;
+
+    NSUInteger layoutKilled = 0, layoutSkipped = 0;
+    if ([layouts isKindOfClass:[NSArray class]] && layouts.count) {
+        for (id layout in layouts) {
+            NSString *bid = BCLayoutBid(layout);
+            if (![bid length]) continue;
+            if ([bid isEqualToString:currentBid]) { layoutSkipped++; continue; }
+            if ([white containsObject:bid]) { layoutSkipped++; continue; }
+            if ([bid hasPrefix:@"com.apple."]) { layoutSkipped++; continue; }
+            if (BCIsAudioProtected(bid)) { layoutSkipped++; continue; }
+            // layout -> app -> pid
+            id app = BCCall(layout, @"application");
+            if (!app) app = BCCall(layout, @"app");
+            int pid = app ? BCAppPid(app) : 0;
+            if (pid <= 1) { layoutSkipped++; continue; }
+            if (kill(pid, SIGKILL) == 0) {
+                layoutKilled++;
+                BCCleanerLog([NSString stringWithFormat:@"layout-killed %@ pid=%d", bid, pid]);
+            }
+        }
+    }
+
+    // ---- 路径 2：SBApplicationController 全量 ----
     id ctrl = BCCall(NSClassFromString(@"SBApplicationController"), @"sharedInstance");
     NSArray *apps = nil;
     for (NSString *key in @[@"applicationsWithIndicatedBackground", @"allApplications"]) {
@@ -361,7 +427,8 @@ void BCCleanNow(void) {
     for (id app in apps) {
         NSString *bid = BCCall(app, @"bundleIdentifier");
         if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
-        if ([bid isEqualToString:frontBid]) { skipped++; continue; }       // 前台 app 不杀
+        if ([currentBid length] && [bid isEqualToString:currentBid]) { skipped++; continue; }  // 当前 app 不杀
+        if ([frontBid length] && [bid isEqualToString:frontBid]) { skipped++; continue; }    // 前台 app 不杀
         if ([bid hasPrefix:@"com.apple."]) { skipped++; continue; }        // 系统进程不碰
         if ([white containsObject:bid]) { skipped++; continue; }            // 白名单
         if (BCIsAudioProtected(bid)) { skipped++; continue; }               // 播放/录音保护
@@ -377,9 +444,9 @@ void BCCleanNow(void) {
     if (killed == 0) {
         enumKilled = BCKillByLaunchServices(white, frontBid);
     }
-    BCCleanerLog([NSString stringWithFormat:@"cleanup killed=%lu enumKilled=%lu skipped=%lu noPid=%lu front=%@ apps=%lu",
-                  (unsigned long)killed, (unsigned long)enumKilled, (unsigned long)skipped,
-                  (unsigned long)noPid, frontBid ?: @"(home)",
+    BCCleanerLog([NSString stringWithFormat:@"cleanup layoutKilled=%lu killed=%lu enumKilled=%lu skipped=%lu noPid=%lu current=%@ front=%@ apps=%lu",
+                  (unsigned long)layoutKilled, (unsigned long)killed, (unsigned long)enumKilled, (unsigned long)skipped,
+                  (unsigned long)noPid, currentBid ?: @"(unknown)", frontBid ?: @"(home)",
                   (unsigned long)([apps isKindOfClass:[NSArray class]] ? apps.count : 0)]);
 }
 
