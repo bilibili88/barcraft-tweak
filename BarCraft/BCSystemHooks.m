@@ -1,49 +1,52 @@
 // ============================================================================
-// BCSystemHooks.m - 三项系统 Hook，1:1 移植 NiceBarX 原包（BarXSBoard.dylib）
+// BCSystemHooks.m - 三项系统 Hook，1:1 对齐 NiceBarX 原包（BarXSBoard.dylib）
 //
-// 逆向证据（arm64 slice0，VA 与反汇编地址）：
+// 逆向证据（BarXSBoard.dylib，arm64 slice0）。原包用 MSHookMessageEx 注册，
+// 参数为 x0=类 x1=selector x2=替换IMP x3=&orig。
 //
 //   1. 禁用负一屏  disabletodayView
-//      0x30740 objc_getClass("CSCoverSheetViewController")
-//        + spotlightPresenterAllowsPullToSearch: -> IMP 0x363e0
-//      0x3076c objc_getClass("SBTodayViewController")
-//        + spotlightPresenterAllowsPullToSearch: -> IMP 0x36664
-//      IMP 0x36664：读 stControl.disabletodayView（selref 0x335ac8），
-//      为真时走 0x36e00 的 mov w0,#0 分支返回 NO（不允许下拉搜索）。
+//      0x306f8 SBIconController.allowsHomeScreenOverlay -> IMP 0x35fcc
+//              （IMP 内 0x36014 读 selref 0x335ac8 disabletodayView；
+//                跳转表 0x37c0d8：索引0->0x361bc，索引1->0x3605c）
+//      0x3076c SBTodayViewController.spotlightPresenterAllowsPullToSearch:
+//              -> IMP 0x36664
+//              （IMP 内 0x366d4 读 disabletodayView）
+//      0x30808 SBMainDisplayPolicyAggregator
+//              ._allowsCapabilityLockScreenTodayViewWithExplanation: -> IMP 0x36d44
+//              （IMP 内 0x36db4 读 disabletodayView；跳转表 0x37c6e8：
+//                索引0->0x36df0，索引1->0x36e00，即开关开时 mov w0,#0 返回 NO）
 //
 //   2. 禁用资源库  disableapplibrary
-//      0x306ac objc_getClass("SBIconController") -> x20
-//      0x306d8 SBIconController.isAppLibrarySupported   -> IMP 0x35e08
-//      0x306f8 SBIconController.allowsHomeScreenOverlay -> IMP 0x35fcc
-//      0x30718 SBHLibraryOverscrollViewController.init  -> IMP 0x36278
-//      IMP 0x35e08 / 0x35fcc：读 stControl.disableapplibrary（selref 0x335ac0），
-//      为真时返回 0（NO）。
-//      IMP 0x36278：先调原 init（0x36358 blr 原 IMP），再走 0x36370 mov x20,#0
-//      返回 nil，即资源库控制器根本不会被创建。
+//      0x306d8 SBIconController.isAppLibrarySupported -> IMP 0x35e08
+//              （IMP 内 0x35ea4 读 selref 0x335ac0 disableapplibrary；
+//                跳转表 0x37cff8：索引0->0x382a0，索引1->0x382b4）
+//      0x30718 SBHLibraryOverscrollViewController.init -> IMP 0x36278
+//              （IMP 内 0x362e4 读 disableapplibrary；跳转表 0x37c248：
+//                索引0->0x36328 走原 init，索引1->0x36370 mov x20,#0 返回 nil，
+//                即资源库控制器不会被创建）
 //
-//   3. 屏蔽粘贴提示  ntl_hidecopytag / disablepastealert
-//      0x62db4 objc_getClass("SBAlertItemsController") -> 全局 0x40d8c8
-//      0x5f7a8 bl 0x62db4（取上述类）
+//   3. 屏蔽粘贴提示  disablepastealert（面板键 DISABLE_PASTE_ALERT / ntl_hidecopytag）
 //      0x5f7b8 SBAlertItemsController.activateAlertItem: -> IMP 0x62f68
-//      IMP 0x62f68：
-//        0x63014 读 stControl.disablepastealert（selref 0x336110）
-//        0x6304c 取 SBUserNotificationAlert 类（全局 0x40d8d0）
-//        0x63060 isKindOfClass: 判断 alert 是否为该类实例
-//        0x630d0 valueForKey:"_alertSource" -> isEqualToString:"pasted"
-//        0x631b0 respondsToSelector:dismissIfNecessaryWithResponse: 后调用之
-//          => 提示被立刻关闭，不展示
-//      第二路（横幅来源过滤）：
-//      0x63374 objc_getClass("BNBannerSourceListener") -> 全局 0x40d8d8
-//      0x5f7e8 BNBannerSourceListener.__postPresentableWithSpecification:options:userInfo:reply:
-//        -> IMP 0x63534
-//      IMP 0x63534：0x63618 读 disablepastealert，
-//        0x6364c 读 alert.requesterIdentifier，
-//        0x63690 isEqualToString:"com.apple.DragUI.druid" 命中则不展示该横幅。
+//              （IMP 内 0x63014 读 disablepastealert；
+//                0x6304c/0x63060 判断参数是否为 SBUserNotificationAlert 实例；
+//                0x630cc valueForKey:"_alertSource" -> isEqualToString:"pasted"；
+//                0x631b0 对 alert 调 dismissIfNecessaryWithResponse: 吞掉提示）
+//      0x5f7e8 BNBannerSourceListener
+//              .__postPresentableWithSpecification:options:userInfo:reply: -> IMP 0x63534
+//              （IMP 内 0x63618 读 disablepastealert；
+//                0x6364c 读 requesterIdentifier，0x63690 比对
+//                "com.apple.DragUI.druid"（CFString 0x304318），命中则不展示）
 //
-// 实现方式：runtime 换 IMP，不依赖私有头文件。
-// 不用 Theos %hook 的原因：spotlightPresenterAllowsPullToSearch: 与
-// SBHLibraryOverscrollViewController 只在 iOS 16+ 存在，%hook 会在低版本
-// 注入不存在的 selector。
+// 关键实现约束（v1.5.6 安全模式的根因）：
+//   SBHLibraryOverscrollViewController 自身没有实现 init，
+//   若直接 method_setImplementation 换的是父类 UIViewController 的 init，
+//   全进程每个控制器初始化都返回 nil，SpringBoard 立即崩溃进安全模式。
+//   这里按 Substrate 的做法：方法若由父类实现，就用 class_addMethod
+//   在本类新增覆盖，父类 IMP 原样保留，绝不污染父类。
+//
+// 粘贴提示的替换函数返回类型用 void *：
+//   原方法返回 void 时调用方忽略 x0，返回对象时按原样透传，
+//   避免 ARC 对未知返回类型做 retain/release。
 // ============================================================================
 
 #import <Foundation/Foundation.h>
@@ -82,68 +85,51 @@ static void BCSLog(const char *fmt, ...) {
     va_end(ap);
 }
 
-#pragma mark - 通用换 IMP
+#pragma mark - 安全换 IMP
 
-static BOOL BCSwizzle(Class cls, NSString *selectorName, IMP newIMP, IMP *origOut) {
-    if (cls == Nil) return NO;
+/// 按 Substrate 的语义安装替换函数：
+///   - 类自身实现了该方法  -> method_setImplementation
+///   - 方法继承自父类      -> class_addMethod 在本类加覆盖，父类 IMP 不动
+/// 返回可用于调用原实现的 IMP；失败返回 NULL。
+static IMP BCSHook(Class cls, NSString *selectorName, IMP newIMP) {
+    if (cls == Nil) return NULL;
     SEL sel = NSSelectorFromString(selectorName);
-    if (sel == NULL) return NO;
+    if (sel == NULL) return NULL;
     Method m = class_getInstanceMethod(cls, sel);
-    if (m == NULL) return NO;
-    IMP current = method_getImplementation(m);
-    if (current == newIMP) return YES;
-    if (origOut != NULL && *origOut == NULL) *origOut = current;
-    method_setImplementation(m, newIMP);
-    return YES;
+    if (m == NULL) return NULL;
+
+    IMP orig = method_getImplementation(m);
+    const char *types = method_getTypeEncoding(m);
+
+    BOOL ownImplementation = NO;
+    unsigned int count = 0;
+    Method *list = class_copyMethodList(cls, &count);
+    if (list != NULL) {
+        for (unsigned int i = 0; i < count; i++) {
+            if (method_getName(list[i]) == sel) { ownImplementation = YES; break; }
+        }
+        free(list);
+    }
+
+    if (ownImplementation) {
+        method_setImplementation(m, newIMP);
+    } else {
+        // 继承来的方法：在本类新增覆盖，父类实现保持不变。
+        if (!class_addMethod(cls, sel, newIMP, types)) return NULL;
+    }
+    return orig;
 }
 
 #pragma mark - 1. 禁用负一屏
 
-static IMP gOrigTodayAllowsPull = NULL;
-static IMP gOrigCoverSheetAllowsPull = NULL;
-
-static BOOL BCSTodayAllowsPullToSearch(id self, SEL _cmd, id presenter) {
-    if (BCSFlag(@"disabletodayView")) {
-        BCSLog("hook: disabletodayView -> SBTodayViewController.spotlightPresenterAllowsPullToSearch: = NO");
-        return NO;
-    }
-    if (gOrigTodayAllowsPull) {
-        return ((BOOL (*)(id, SEL, id))gOrigTodayAllowsPull)(self, _cmd, presenter);
-    }
-    return YES;
-}
-
-static BOOL BCCoverSheetAllowsPullToSearch(id self, SEL _cmd, id presenter) {
-    if (BCSFlag(@"disabletodayView")) {
-        BCSLog("hook: disabletodayView -> CSCoverSheetViewController.spotlightPresenterAllowsPullToSearch: = NO");
-        return NO;
-    }
-    if (gOrigCoverSheetAllowsPull) {
-        return ((BOOL (*)(id, SEL, id))gOrigCoverSheetAllowsPull)(self, _cmd, presenter);
-    }
-    return YES;
-}
-
-#pragma mark - 2. 禁用资源库
-
-static IMP gOrigIsAppLibrarySupported = NULL;
 static IMP gOrigAllowsHomeScreenOverlay = NULL;
-static IMP gOrigLibraryInit = NULL;
+static IMP gOrigTodayAllowsPullToSearch = NULL;
+static IMP gOrigAllowsCapabilityTodayView = NULL;
+static IMP gOrigAllowsCapabilityLockScreenTodayView = NULL;
 
-static BOOL BCSIsAppLibrarySupported(id self, SEL _cmd) {
-    if (BCSFlag(@"disableapplibrary")) {
-        BCSLog("hook: disableapplibrary -> SBIconController.isAppLibrarySupported = NO");
-        return NO;
-    }
-    if (gOrigIsAppLibrarySupported) {
-        return ((BOOL (*)(id, SEL))gOrigIsAppLibrarySupported)(self, _cmd);
-    }
-    return NO;
-}
-
+/// 原包 IMP 0x35fcc：SBIconController.allowsHomeScreenOverlay。
 static BOOL BCSAllowsHomeScreenOverlay(id self, SEL _cmd) {
-    if (BCSFlag(@"disableapplibrary")) {
-        BCSLog("hook: disableapplibrary -> SBIconController.allowsHomeScreenOverlay = NO");
+    if (BCSFlag(@"disabletodayView")) {
         return NO;
     }
     if (gOrigAllowsHomeScreenOverlay) {
@@ -152,105 +138,152 @@ static BOOL BCSAllowsHomeScreenOverlay(id self, SEL _cmd) {
     return NO;
 }
 
-/// 原包 IMP 0x36278：先执行原 init，再返回 nil（资源库控制器不会被创建）。
-static id BCSLibraryOverscrollInit(id self, SEL _cmd) {
-    id result = nil;
-    if (gOrigLibraryInit) {
-        result = ((id (*)(id, SEL))gOrigLibraryInit)(self, _cmd);
+/// 原包 IMP 0x36664：SBTodayViewController.spotlightPresenterAllowsPullToSearch:。
+static BOOL BCSTodayAllowsPullToSearch(id self, SEL _cmd, id presenter) {
+    if (BCSFlag(@"disabletodayView")) {
+        return NO;
     }
+    if (gOrigTodayAllowsPullToSearch) {
+        return ((BOOL (*)(id, SEL, id))gOrigTodayAllowsPullToSearch)(self, _cmd, presenter);
+    }
+    return YES;
+}
+
+/// 原包 IMP 0x36c90：SBMainDisplayPolicyAggregator
+/// ._allowsCapabilityTodayViewWithExplanation:。
+static BOOL BCSAllowsCapabilityTodayView(id self, SEL _cmd, id explanation) {
+    if (BCSFlag(@"disabletodayView")) {
+        return NO;
+    }
+    if (gOrigAllowsCapabilityTodayView) {
+        return ((BOOL (*)(id, SEL, id))gOrigAllowsCapabilityTodayView)(self, _cmd, explanation);
+    }
+    return NO;
+}
+
+/// 原包 IMP 0x36d44：
+/// SBMainDisplayPolicyAggregator._allowsCapabilityLockScreenTodayViewWithExplanation:。
+static BOOL BCSAllowsCapabilityLockScreenTodayView(id self, SEL _cmd, id explanation) {
+    if (BCSFlag(@"disabletodayView")) {
+        return NO;
+    }
+    if (gOrigAllowsCapabilityLockScreenTodayView) {
+        return ((BOOL (*)(id, SEL, id))gOrigAllowsCapabilityLockScreenTodayView)(self, _cmd, explanation);
+    }
+    return NO;
+}
+
+#pragma mark - 2. 禁用资源库
+
+static IMP gOrigIsAppLibrarySupported = NULL;
+static IMP gOrigLibraryOverscrollInit = NULL;
+
+/// 原包 IMP 0x35e08：SBIconController.isAppLibrarySupported。
+static BOOL BCSIsAppLibrarySupported(id self, SEL _cmd) {
     if (BCSFlag(@"disableapplibrary")) {
-        BCSLog("hook: disableapplibrary -> SBHLibraryOverscrollViewController.init returns nil");
+        return NO;
+    }
+    if (gOrigIsAppLibrarySupported) {
+        return ((BOOL (*)(id, SEL))gOrigIsAppLibrarySupported)(self, _cmd);
+    }
+    return NO;
+}
+
+/// 原包 IMP 0x36278：SBHLibraryOverscrollViewController.init。
+/// 开关开时原包不调用原 init、直接返回 nil（跳转表索引1 -> 0x36370）。
+/// 该类未自行实现 init，本函数用 class_addMethod 在本类覆盖，
+/// 父类 UIViewController 的 init 不受影响。
+static id BCSLibraryOverscrollInit(id self, SEL _cmd) {
+    if (BCSFlag(@"disableapplibrary")) {
         return nil;
     }
-    return result;
+    if (gOrigLibraryOverscrollInit) {
+        return ((id (*)(id, SEL))gOrigLibraryOverscrollInit)(self, _cmd);
+    }
+    return nil;
 }
 
 #pragma mark - 3. 屏蔽粘贴提示
 
-/// 原包 0x62f68 / 0x63534 读取的是 disablepastealert；
-/// 面板上「屏蔽粘贴提示」用的键是 ntl_hidecopytag，两个键都指向吞提示行为。
+/// 原包用 disablepastealert 门控；BarCraft 面板里对应 DISABLE_PASTE_ALERT
+/// 与 ntl_hidecopytag，三个键都接受。
 static BOOL BCSPasteAlertEnabled(void) {
-    return BCSFlag(@"disablepastealert") || BCSFlag(@"ntl_hidecopytag");
+    return BCSFlag(@"disablepastealert")
+        || BCSFlag(@"DISABLE_PASTE_ALERT")
+        || BCSFlag(@"ntl_hidecopytag");
 }
 
-/// alert 是否是粘贴提示：_alertSource == "pasted"，或
-/// requesterIdentifier == "com.apple.DragUI.druid"。
+/// 原包 0x63060/0x630cc：先确认是 SBUserNotificationAlert 实例，
+/// 再取 valueForKey:@"_alertSource" 与 "pasted" 比较。
 static BOOL BCSIsPasteAlert(id alertItem) {
     if (alertItem == nil) return NO;
 
-    id source = nil;
-    @try {
-        if ([alertItem respondsToSelector:NSSelectorFromString(@"valueForKey:")]) {
-            source = [alertItem valueForKey:@"_alertSource"];
+    Class alertClass = NSClassFromString(@"SBUserNotificationAlert");
+    if (alertClass != Nil) {
+        if (![alertItem isKindOfClass:alertClass]) return NO;
+    } else {
+        NSString *className = NSStringFromClass(object_getClass(alertItem));
+        if (className != nil &&
+            ![className isEqualToString:@"SBUserNotificationAlert"] &&
+            ![className hasSuffix:@"UserNotificationAlert"]) {
+            return NO;
         }
-    } @catch (NSException *exception) {
-        source = nil;
-    }
-    if ([source isKindOfClass:[NSString class]] && [(NSString *)source isEqualToString:@"pasted"]) {
-        return YES;
     }
 
-    id requester = nil;
-    @try {
-        SEL requesterSel = NSSelectorFromString(@"requesterIdentifier");
-        if ([alertItem respondsToSelector:requesterSel]) {
-            requester = ((id (*)(id, SEL))objc_msgSend)(alertItem, requesterSel);
-        }
-    } @catch (NSException *exception) {
-        requester = nil;
+    id source = nil;
+    SEL valueForKeySel = NSSelectorFromString(@"valueForKey:");
+    if ([alertItem respondsToSelector:valueForKeySel]) {
+        source = ((id (*)(id, SEL, NSString *))objc_msgSend)(alertItem, valueForKeySel, @"_alertSource");
     }
-    if ([requester isKindOfClass:[NSString class]] &&
-        [(NSString *)requester isEqualToString:@"com.apple.DragUI.druid"]) {
+    if ([source isKindOfClass:[NSString class]] &&
+        [(NSString *)source isEqualToString:@"pasted"]) {
         return YES;
     }
     return NO;
 }
 
-/// 原包 0x631b0：调用 alert 自己的 dismissIfNecessaryWithResponse:。
+/// 原包 0x631b0：调用 alert 自身的 dismissIfNecessaryWithResponse:。
 static void BCSDismissPasteAlert(id alertItem) {
     SEL dismissSel = NSSelectorFromString(@"dismissIfNecessaryWithResponse:");
     if (![alertItem respondsToSelector:dismissSel]) return;
     ((void (*)(id, SEL, id))objc_msgSend)(alertItem, dismissSel, nil);
 }
 
+/// 原包 0x6364c/0x63690：读 requesterIdentifier 比对 "com.apple.DragUI.druid"。
+static BOOL BCSPasteBannerRequester(id object) {
+    if (object == nil) return NO;
+    SEL requesterSel = NSSelectorFromString(@"requesterIdentifier");
+    if (![object respondsToSelector:requesterSel]) return NO;
+    id requester = ((id (*)(id, SEL))objc_msgSend)(object, requesterSel);
+    if (![requester isKindOfClass:[NSString class]]) return NO;
+    return [(NSString *)requester isEqualToString:@"com.apple.DragUI.druid"];
+}
+
 static IMP gOrigActivateAlertItem = NULL;
 static IMP gOrigPostPresentable = NULL;
 
-/// 原包 IMP 0x62f68：SBAlertItemsController.activateAlertItem: 的替换实现。
-static void BCSActivateAlertItem(id self, SEL _cmd, id alertItem) {
+/// 原包 IMP 0x62f68：SBAlertItemsController.activateAlertItem:。
+static void *BCSActivateAlertItem(id self, SEL _cmd, id alertItem) {
     if (BCSPasteAlertEnabled() && BCSIsPasteAlert(alertItem)) {
-        BCSLog("hook: paste alert suppressed (SBAlertItemsController.activateAlertItem:, _alertSource=pasted)");
         BCSDismissPasteAlert(alertItem);
-        return;
+        return NULL;
     }
     if (gOrigActivateAlertItem) {
-        ((void (*)(id, SEL, id))gOrigActivateAlertItem)(self, _cmd, alertItem);
+        return ((void *(*)(id, SEL, id))gOrigActivateAlertItem)(self, _cmd, alertItem);
     }
+    return NULL;
 }
 
-/// 原包 IMP 0x63534：BNBannerSourceListener.__postPresentableWithSpecification:options:userInfo:reply:
-/// 的替换实现。命中粘贴来源时直接不展示（返回 nil）。
-static id BCSPostPresentable(id self, SEL _cmd, id specification, id options, id userInfo, id reply) {
-    if (BCSPasteAlertEnabled()) {
-        id requester = nil;
-        @try {
-            SEL requesterSel = NSSelectorFromString(@"requesterIdentifier");
-            if ([specification respondsToSelector:requesterSel]) {
-                requester = ((id (*)(id, SEL))objc_msgSend)(specification, requesterSel);
-            }
-        } @catch (NSException *exception) {
-            requester = nil;
-        }
-        if ([requester isKindOfClass:[NSString class]] &&
-            [(NSString *)requester isEqualToString:@"com.apple.DragUI.druid"]) {
-            BCSLog("hook: paste banner suppressed (BNBannerSourceListener, requester=com.apple.DragUI.druid)");
-            return nil;
-        }
+/// 原包 IMP 0x63534：BNBannerSourceListener
+/// .__postPresentableWithSpecification:options:userInfo:reply:。
+static void *BCSPostPresentable(id self, SEL _cmd, id specification, id options, id userInfo, id reply) {
+    if (BCSPasteAlertEnabled() && BCSPasteBannerRequester(specification)) {
+        return NULL;
     }
     if (gOrigPostPresentable) {
-        return ((id (*)(id, SEL, id, id, id, id))gOrigPostPresentable)(self, _cmd, specification, options, userInfo, reply);
+        return ((void *(*)(id, SEL, id, id, id, id))gOrigPostPresentable)(self, _cmd, specification, options, userInfo, reply);
     }
-    return nil;
+    return NULL;
 }
 
 #pragma mark - 安装
@@ -262,38 +295,44 @@ static void BCSInstallSystemHooks(void) {
     gInstalled = YES;
 
     // 1. 禁用负一屏
+    Class icon = NSClassFromString(@"SBIconController");
+    gOrigAllowsHomeScreenOverlay = BCSHook(icon, @"allowsHomeScreenOverlay",
+                                          (IMP)BCSAllowsHomeScreenOverlay);
     Class today = NSClassFromString(@"SBTodayViewController");
-    Class cover = NSClassFromString(@"CSCoverSheetViewController");
-    BCSwizzle(today, @"spotlightPresenterAllowsPullToSearch:",
-              (IMP)BCSTodayAllowsPullToSearch, &gOrigTodayAllowsPull);
-    BCSwizzle(cover, @"spotlightPresenterAllowsPullToSearch:",
-              (IMP)BCCoverSheetAllowsPullToSearch, &gOrigCoverSheetAllowsPull);
+    gOrigTodayAllowsPullToSearch = BCSHook(today, @"spotlightPresenterAllowsPullToSearch:",
+                                          (IMP)BCSTodayAllowsPullToSearch);
+    Class policy = NSClassFromString(@"SBMainDisplayPolicyAggregator");
+    gOrigAllowsCapabilityTodayView =
+        BCSHook(policy, @"_allowsCapabilityTodayViewWithExplanation:",
+                (IMP)BCSAllowsCapabilityTodayView);
+    gOrigAllowsCapabilityLockScreenTodayView =
+        BCSHook(policy, @"_allowsCapabilityLockScreenTodayViewWithExplanation:",
+                (IMP)BCSAllowsCapabilityLockScreenTodayView);
 
     // 2. 禁用资源库
-    Class icon = NSClassFromString(@"SBIconController");
-    BCSwizzle(icon, @"isAppLibrarySupported",
-              (IMP)BCSIsAppLibrarySupported, &gOrigIsAppLibrarySupported);
-    BCSwizzle(icon, @"allowsHomeScreenOverlay",
-              (IMP)BCSAllowsHomeScreenOverlay, &gOrigAllowsHomeScreenOverlay);
+    gOrigIsAppLibrarySupported = BCSHook(icon, @"isAppLibrarySupported",
+                                         (IMP)BCSIsAppLibrarySupported);
     Class library = NSClassFromString(@"SBHLibraryOverscrollViewController");
-    BCSwizzle(library, @"init", (IMP)BCSLibraryOverscrollInit, &gOrigLibraryInit);
+    gOrigLibraryOverscrollInit = BCSHook(library, @"init", (IMP)BCSLibraryOverscrollInit);
 
     // 3. 屏蔽粘贴提示
     Class alerts = NSClassFromString(@"SBAlertItemsController");
-    BCSwizzle(alerts, @"activateAlertItem:", (IMP)BCSActivateAlertItem, &gOrigActivateAlertItem);
+    gOrigActivateAlertItem = BCSHook(alerts, @"activateAlertItem:", (IMP)BCSActivateAlertItem);
     Class banner = NSClassFromString(@"BNBannerSourceListener");
-    BCSwizzle(banner, @"__postPresentableWithSpecification:options:userInfo:reply:",
-              (IMP)BCSPostPresentable, &gOrigPostPresentable);
+    gOrigPostPresentable = BCSHook(banner, @"__postPresentableWithSpecification:options:userInfo:reply:",
+                                   (IMP)BCSPostPresentable);
 
-    BCSLog("system hooks installed: today=%d cover=%d icon=%d library=%d alerts=%d banner=%d pasteEnabled=%d",
-           today != Nil, cover != Nil, icon != Nil, library != Nil,
-           alerts != Nil, banner != Nil, BCSPasteAlertEnabled());
+    BCSLog("system hooks installed: icon=%d today=%d policy=%d library=%d alerts=%d banner=%d "
+           "overlayHook=%d pullHook=%d initHook=%d pasteHook=%d",
+           icon != Nil, today != Nil, policy != Nil, library != Nil, alerts != Nil, banner != Nil,
+           gOrigAllowsHomeScreenOverlay != NULL, gOrigTodayAllowsPullToSearch != NULL,
+           gOrigLibraryOverscrollInit != NULL, gOrigActivateAlertItem != NULL);
 }
 
 __attribute__((constructor))
 static void BCSystemHooksBootstrap(void) {
     BCSInstallSystemHooks();
-    // SpringBoard 起来后部分类可能还没加载，延迟再补一次（幂等）。
+    // 部分 SpringBoard 类可能在 dylib 加载后才就绪，延迟再补一次（幂等）。
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         BCSInstallSystemHooks();
