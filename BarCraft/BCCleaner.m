@@ -55,7 +55,8 @@ static NSUserDefaults *BCCleanerDefaults(void) {
 /// 无限递归 -> 栈溢出 SIGSEGV -> SpringBoard 每 ~6 秒崩溃重启 -> 安全模式。
 /// 这才是持续安全模式的真正根因（与 didMoveToWindow hook 无关）。
 static id BCPrefValue(NSString *key) {
-    id v = [[BCCleanerDefaults()] objectForKey:key];
+    NSUserDefaults *d = BCCleanerDefaults();
+    id v = [d objectForKey:key];
     if (v) return v;
     return [[NSUserDefaults standardUserDefaults] objectForKey:key];
 }
