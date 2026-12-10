@@ -6,15 +6,16 @@
 //
 //   1. 禁用负一屏  disabletodayView
 //      0x306f8 SBIconController.allowsHomeScreenOverlay -> IMP 0x35fcc
-//              （IMP 内 0x36014 读 selref 0x335ac8 disabletodayView；
-//                跳转表 0x37c0d8：索引0->0x361bc，索引1->0x3605c）
-//      0x3076c SBTodayViewController.spotlightPresenterAllowsPullToSearch:
-//              -> IMP 0x36664
-//              （IMP 内 0x366d4 读 disabletodayView）
+//              （IMP 内 0x36014 读 selref 0x335ac8 disabletodayView）
+//      0x307bc SBMainDisplayPolicyAggregator
+//              ._allowsCapabilityTodayViewWithExplanation: -> IMP 0x36c90
 //      0x30808 SBMainDisplayPolicyAggregator
 //              ._allowsCapabilityLockScreenTodayViewWithExplanation: -> IMP 0x36d44
 //              （IMP 内 0x36db4 读 disabletodayView；跳转表 0x37c6e8：
 //                索引0->0x36df0，索引1->0x36e00，即开关开时 mov w0,#0 返回 NO）
+//      注意：原包 SBTodayViewController / CSCoverSheetViewController 的
+//            spotlightPresenterAllowsPullToSearch: 走的是 disablepulldown
+//            （禁用下拉搜索），与负一屏无关，因此这里不移植该入口。
 //
 //   2. 禁用资源库  disableapplibrary
 //      0x306d8 SBIconController.isAppLibrarySupported -> IMP 0x35e08
@@ -123,7 +124,6 @@ static IMP BCSHook(Class cls, NSString *selectorName, IMP newIMP) {
 #pragma mark - 1. 禁用负一屏
 
 static IMP gOrigAllowsHomeScreenOverlay = NULL;
-static IMP gOrigTodayAllowsPullToSearch = NULL;
 static IMP gOrigAllowsCapabilityTodayView = NULL;
 static IMP gOrigAllowsCapabilityLockScreenTodayView = NULL;
 
@@ -136,17 +136,6 @@ static BOOL BCSAllowsHomeScreenOverlay(id self, SEL _cmd) {
         return ((BOOL (*)(id, SEL))gOrigAllowsHomeScreenOverlay)(self, _cmd);
     }
     return NO;
-}
-
-/// 原包 IMP 0x36664：SBTodayViewController.spotlightPresenterAllowsPullToSearch:。
-static BOOL BCSTodayAllowsPullToSearch(id self, SEL _cmd, id presenter) {
-    if (BCSFlag(@"disabletodayView")) {
-        return NO;
-    }
-    if (gOrigTodayAllowsPullToSearch) {
-        return ((BOOL (*)(id, SEL, id))gOrigTodayAllowsPullToSearch)(self, _cmd, presenter);
-    }
-    return YES;
 }
 
 /// 原包 IMP 0x36c90：SBMainDisplayPolicyAggregator
@@ -298,9 +287,6 @@ static void BCSInstallSystemHooks(void) {
     Class icon = NSClassFromString(@"SBIconController");
     gOrigAllowsHomeScreenOverlay = BCSHook(icon, @"allowsHomeScreenOverlay",
                                           (IMP)BCSAllowsHomeScreenOverlay);
-    Class today = NSClassFromString(@"SBTodayViewController");
-    gOrigTodayAllowsPullToSearch = BCSHook(today, @"spotlightPresenterAllowsPullToSearch:",
-                                          (IMP)BCSTodayAllowsPullToSearch);
     Class policy = NSClassFromString(@"SBMainDisplayPolicyAggregator");
     gOrigAllowsCapabilityTodayView =
         BCSHook(policy, @"_allowsCapabilityTodayViewWithExplanation:",
@@ -322,10 +308,11 @@ static void BCSInstallSystemHooks(void) {
     gOrigPostPresentable = BCSHook(banner, @"__postPresentableWithSpecification:options:userInfo:reply:",
                                    (IMP)BCSPostPresentable);
 
-    BCSLog("system hooks installed: icon=%d today=%d policy=%d library=%d alerts=%d banner=%d "
-           "overlayHook=%d pullHook=%d initHook=%d pasteHook=%d",
-           icon != Nil, today != Nil, policy != Nil, library != Nil, alerts != Nil, banner != Nil,
-           gOrigAllowsHomeScreenOverlay != NULL, gOrigTodayAllowsPullToSearch != NULL,
+    BCSLog("system hooks installed: icon=%d policy=%d library=%d alerts=%d banner=%d "
+           "overlayHook=%d capabilityHook=%d lockCapabilityHook=%d initHook=%d pasteHook=%d",
+           icon != Nil, policy != Nil, library != Nil, alerts != Nil, banner != Nil,
+           gOrigAllowsHomeScreenOverlay != NULL, gOrigAllowsCapabilityTodayView != NULL,
+           gOrigAllowsCapabilityLockScreenTodayView != NULL,
            gOrigLibraryOverscrollInit != NULL, gOrigActivateAlertItem != NULL);
 }
 

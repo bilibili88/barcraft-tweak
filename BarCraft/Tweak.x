@@ -15,6 +15,7 @@
 #import <objc/runtime.h>
 #import <time.h>
 #import <unistd.h>
+#import "BCCleaner.h"
 
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
 
@@ -960,4 +961,7 @@ static void BCRegisterPrefsObserver(void) {
     // 复刻原包：SpringBoard 侧生成可见应用清单给偏好面板读
     BCGenerateAppListDelayed();
     BCLog("applist generation scheduled");
+    // 清理后台应用：按钮 / 下拉 / 屏幕锁定后 触发（按 cleanrecentlyappinway 多选）
+    BCCleanerInstall();
+    BCLog("cleaner installed");
 }

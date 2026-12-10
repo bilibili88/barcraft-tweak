@@ -594,7 +594,7 @@
 			<key>cell</key>
 			<string>PSMultiValueSpecifier</string>
 			<key>default</key>
-			<integer>0</integer>
+			<dict/>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
@@ -609,11 +609,13 @@
 			</array>
 			<key>values</key>
 			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
+				<string>button</string>
+				<string>pulldown</string>
+				<string>AFTER_UI_LOCKED</string>
 			</array>
 			<key>bcPushesMultiValuePage</key>
+			<true/>
+			<key>bcMultiSelect</key>
 			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>cleanrecentlyapp</string>
@@ -626,7 +628,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>whitelist</string>
+			<string>cleanappwhitelist</string>
 			<key>label</key>
 			<string>需排除的应用</string>
 			<key>bcAppPicker</key>
@@ -1555,7 +1557,7 @@
 			<key>cell</key>
 			<string>PSMultiValueSpecifier</string>
 			<key>default</key>
-			<integer>0</integer>
+			<dict/>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
@@ -1570,11 +1572,13 @@
 			</array>
 			<key>values</key>
 			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
+				<string>button</string>
+				<string>pulldown</string>
+				<string>AFTER_UI_LOCKED</string>
 			</array>
 			<key>bcPushesMultiValuePage</key>
+			<true/>
+			<key>bcMultiSelect</key>
 			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>cleanrecentlyapp</string>
@@ -1587,7 +1591,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>whitelist</string>
+			<string>cleanappwhitelist</string>
 			<key>label</key>
 			<string>需排除的应用</string>
 			<key>bcAppPicker</key>

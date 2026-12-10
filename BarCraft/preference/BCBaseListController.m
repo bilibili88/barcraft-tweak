@@ -294,11 +294,15 @@ static void BCPostPrefsChanged(void) {
 @property (nonatomic, copy) NSArray<NSString *> *optionTitles;
 @property (nonatomic, copy) NSArray *optionValues;
 @property (nonatomic, assign) NSInteger selectedIndex;
+@property (nonatomic, assign) BOOL multiSelect;
+@property (nonatomic, strong) NSMutableDictionary *selectedValues;
 @property (nonatomic, copy) void (^selectionHandler)(id value);
 - (instancetype)initWithTitle:(NSString *)title
                        titles:(NSArray<NSString *> *)titles
                        values:(NSArray *)values
                 selectedIndex:(NSInteger)selectedIndex
+                 multiSelect:(BOOL)multiSelect
+                selectedValues:(NSDictionary *)selectedValues
              selectionHandler:(void (^)(id value))handler;
 @end
 
@@ -307,14 +311,29 @@ static void BCPostPrefsChanged(void) {
                        titles:(NSArray<NSString *> *)titles
                        values:(NSArray *)values
                 selectedIndex:(NSInteger)selectedIndex
+                 multiSelect:(BOOL)multiSelect
+                selectedValues:(NSDictionary *)selectedValues
              selectionHandler:(void (^)(id value))handler {
     self = [super initWithStyle:UITableViewStyleInsetGrouped];
     if (self) {
         _optionTitles = [titles copy] ?: @[];
         _optionValues = [values copy] ?: @[];
         _selectedIndex = selectedIndex;
+        _multiSelect = multiSelect;
+        _selectedValues = [NSMutableDictionary dictionary];
+        if ([selectedValues isKindOfClass:[NSDictionary class]]) {
+            [selectedValues enumerateKeysAndObjectsUsingBlock:^(id key, id value, BOOL *stop) {
+                if ([value boolValue]) self->_selectedValues[key] = @YES;
+            }];
+        }
         _selectionHandler = [handler copy];
         self.title = title;
+        if (_multiSelect) {
+            self.navigationItem.rightBarButtonItem =
+                [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+                                                               target:self
+                                                               action:@selector(doneTapped)];
+        }
     }
     return self;
 }
@@ -338,15 +357,32 @@ static void BCPostPrefsChanged(void) {
     cell.textLabel.text = self.optionTitles[indexPath.row];
     cell.textLabel.font = [UIFont systemFontOfSize:17.0];
     cell.textLabel.textColor = UIColor.labelColor;
-    cell.accessoryType = indexPath.row == self.selectedIndex ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    id value = indexPath.row < (NSInteger)self.optionValues.count ? self.optionValues[indexPath.row] : @(indexPath.row);
+    cell.accessoryType = self.multiSelect
+        ? ([self.selectedValues[value] boolValue] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone)
+        : (indexPath.row == self.selectedIndex ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone);
     cell.tintColor = UIColor.systemBlueColor;
     return cell;
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    self.selectedIndex = indexPath.row;
     id value = indexPath.row < (NSInteger)self.optionValues.count ? self.optionValues[indexPath.row] : @(indexPath.row);
+    if (self.multiSelect) {
+        self.selectedValues[value] = @(![self.selectedValues[value] boolValue]);
+        [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+        if (self.selectionHandler) self.selectionHandler([self.selectedValues copy]);
+        return;
+    }
+    self.selectedIndex = indexPath.row;
     if (self.selectionHandler) self.selectionHandler(value);
+    if (self.navigationController.viewControllers.count > 1) {
+        [self.navigationController popViewControllerAnimated:YES];
+    } else {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    }
+}
+- (void)doneTapped {
+    if (self.selectionHandler) self.selectionHandler([self.selectedValues copy]);
     if (self.navigationController.viewControllers.count > 1) {
         [self.navigationController popViewControllerAnimated:YES];
     } else {
@@ -1105,6 +1141,18 @@ static void BCPostPrefsChanged(void) {
 }
 
 - (NSString *)titleForRow:(BCPaneRow *)row {
+    id stored = [self storedValueForRow:row];
+    if (row.multiSelect && [stored isKindOfClass:[NSDictionary class]]) {
+        NSMutableArray<NSString *> *selectedTitles = [NSMutableArray array];
+        for (NSUInteger index = 0; index < row.values.count && index < row.titles.count; index++) {
+            id value = row.values[index];
+            if (![stored[value] boolValue]) continue;
+            id title = row.titles[index];
+            [selectedTitles addObject:[title isKindOfClass:[NSString class]] ? title : [title description]];
+        }
+        return selectedTitles.count > 0 ? [selectedTitles componentsJoinedByString:@"、"] : @"未选择";
+    }
+
     NSInteger index = [self indexForRow:row];
     if (row.titles != nil && index >= 0 && index < (NSInteger)row.titles.count) {
         id title = row.titles[index];
@@ -1590,15 +1638,21 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 
     __weak typeof(self) weakSelf = self;
     NSArray *values = row.values.count == titles.count ? row.values : @[];
+    id stored = [self storedValueForRow:row];
+    NSDictionary *selectedValues = [stored isKindOfClass:[NSDictionary class]] ? stored : @{};
     BCMultiValueListController *picker = [[BCMultiValueListController alloc]
         initWithTitle:row.label
                titles:titles
                values:values
         selectedIndex:selected
+         multiSelect:row.multiSelect
+        selectedValues:selectedValues
      selectionHandler:^(id value) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (strongSelf == nil) return;
         [[strongSelf defaultsForRow:row] setObject:value forKey:row.key];
+        [[strongSelf defaultsForRow:row] synchronize];
+        BCPostPrefsChanged();
         [strongSelf.paneTable reloadData];
     }];
 

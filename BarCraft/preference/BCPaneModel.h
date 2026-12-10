@@ -45,6 +45,9 @@ typedef NS_ENUM(NSInteger, BCPaneRowStyle) {
 @property (nonatomic, copy) NSArray *values;
 /// YES：单击多值项进入原生风格的二级列表；NO：使用当前页 action sheet.
 @property (nonatomic, assign) BOOL pushesMultiValuePage;
+/// YES：多值行支持同时勾选多项（原包 cleanrecentlyappinway 就是 NSDictionary，
+/// 子键 button / pulldown / AFTER_UI_LOCKED 可同时为真）。
+@property (nonatomic, assign) BOOL multiSelect;
 @property (nonatomic, assign) BCPaneRowStyle rowStyle;
 @property (nonatomic, strong) NSDictionary *extras;
 
