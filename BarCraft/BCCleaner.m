@@ -530,31 +530,51 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
             id v = BCCall(ctrl, key);
             if ([v isKindOfClass:[NSArray class]]) { apps = (NSArray *)v; break; }
         }
+        NSMutableArray *bids = [NSMutableArray array];
         for (id app in apps) {
             NSString *bid = BCCall(app, @"bundleIdentifier");
             if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
             if ([bid isEqualToString:@"com.apple.springboard"]) continue; // 原包无 com.apple 过滤，仅保留 springboard 自身保护
             if ([white containsObject:bid]) continue;
             if (BCIsAudioProtected(bid)) continue;
-            // 关键性能修复：这台设备 applicationsWithIndicatedBackground 返回全部已安装
-            // app（hook9 日志 apps=249），对 not running 的也调 _deleteAppLayouts...
-            // 导致 249 次删除调用 + 系统布局动画叠加 = 界面卡死。只删真正在跑的
-            // （applicationState != NotRunning(0)），运行中的通常只有几个到十几个。
-            uintptr_t st = 0;
+            // applicationState 过滤：hook11 证实该设备元素不响应此 selector（过滤失效），
+            // 保守起见仅跳过明确 NotRunning(0) 的
             SEL stSel = NSSelectorFromString(@"applicationState");
             if ([app respondsToSelector:stSel]) {
-                st = (uintptr_t)((id (*)(id, SEL))objc_msgSend)(app, stSel);
+                uintptr_t st = (uintptr_t)((id (*)(id, SEL))objc_msgSend)(app, stSel);
                 if (st == 0) continue;
             }
-            @try {
-                ((void (*)(id, SEL, id))objc_msgSend)(coord, delBidSel, bid);
-                deleted++;
-                BCCleanerLog([NSString stringWithFormat:@"coord-bid-deleted %@ state=%lu", bid, (unsigned long)st]);
-            } @catch (NSException *e) {
-                BCCleanerLog(@"deleteBid exception %@: %@", bid, e.reason);
-            }
+            [bids addObject:bid];
         }
-        BCCleanerLog(@"bid-layer apps=%lu deleted=%lu", (unsigned long)(apps ? apps.count : 0), (unsigned long)deleted);
+        BCCleanerLog(@"bid-layer apps=%lu toDelete=%lu", (unsigned long)(apps ? apps.count : 0), (unsigned long)bids.count);
+        // 性能：hook11 证实 toDelete 可达 249（applicationsWithIndicatedBackground 返回
+        // 全部已安装 app），主线程同步循环 = 界面卡死。改为分批异步，每批 12 个、
+        // 间隔 0.03s，主线程每批只花 <5ms，动画保持顺滑。
+        NSUInteger planned = bids.count;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __block NSUInteger idx = 0;
+            void (^batch)(void);
+            batch = ^{
+                NSUInteger end = MIN(idx + 12, (NSUInteger)bids.count);
+                for (; idx < end; idx++) {
+                    NSString *bid = bids[idx];
+                    @try {
+                        ((void (*)(id, SEL, id))objc_msgSend)(coord, delBidSel, bid);
+                        BCCleanerLog([NSString stringWithFormat:@"coord-bid-deleted %@", bid]);
+                    } @catch (NSException *e) {
+                        BCCleanerLog(@"deleteBid exception %@: %@", bid, e.reason);
+                    }
+                }
+                if (idx < bids.count) {
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.03 * NSEC_PER_SEC)),
+                                   dispatch_get_main_queue(), batch);
+                } else {
+                    BCCleanerLog(@"bid-layer async delete done (%lu)", (unsigned long)bids.count);
+                }
+            };
+            batch();
+        });
+        deleted += planned; // 后续 fallback 层以"已计划删除"为准
     }
 
     BCCleanerLog([NSString stringWithFormat:@"coord: deck=%@ tried=%lu deleted=%lu",
@@ -563,6 +583,24 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
 }
 
 static void BCCleanNowInner(void);
+
+/// 震动（原包逆向证实：dylib 引用 _UIImpactFeedbackGenerator，
+/// selector initWithStyle: + impactOccurred）。
+/// 注意 (BOOL 型/枚举型返回不能走 id 型 msgSend，这里全是 void/id 型调用，安全)。
+static void BCHaptic(void) {
+    @try {
+        Class genCls = NSClassFromString(@"UIImpactFeedbackGenerator");
+        if (!genCls) return;
+        id g = ((id (*)(id, SEL, long))objc_msgSend)(
+            ((id (*)(id, SEL))objc_msgSend)(genCls, @selector(alloc)),
+            NSSelectorFromString(@"initWithStyle:"), 1 /* UIImpactFeedbackStyleMedium */);
+        if (!g) return;
+        @try { ((void (*)(id, SEL))objc_msgSend)(g, @selector(prepare)); } @catch (__unused NSException *e) {}
+        ((void (*)(id, SEL))objc_msgSend)(g, NSSelectorFromString(@"impactOccurred"));
+    } @catch (NSException *e) {
+        BCCleanerLog(@"haptic exception: %@", e.reason);
+    }
+}
 
 /// 卡片"向左滑出"关闭动画（对应原包 delegate delete 触发的系统移除动画方向）。
 /// 遍历 mainSwitcherWindow 视图树找卡片视图（SBSwitcherAppLayoutView / 类名含
@@ -611,7 +649,51 @@ static void BCAnimateCardsLeft(void) {
                 }
             }
         }
-        if (cards.count == 0) { BCCleanerLog(@"cards-anim: no cards found (rely on system anim)"); return; }
+        if (cards.count == 0) {
+            // 该设备无 SBSwitcherAppLayoutView / *AppLayoutView（hook11 证实）。
+            // 通用 fallback：switcher 树中「SB 开头类名 + 非 UIScrollView + 卡片尺寸」
+            // 的最外层视图（父视图也是候选则跳过）。
+            CGFloat sw = [UIScreen mainScreen].bounds.size.width;
+            CGFloat sh = [UIScreen mainScreen].bounds.size.height;
+            NSMutableArray *cand = [NSMutableArray array];
+            NSMutableArray *stack2 = [NSMutableArray arrayWithObject:base];
+            while (stack2.count) {
+                UIView *v = [stack2 lastObject];
+                [stack2 removeLastObject];
+                for (UIView *sub in v.subviews) {
+                    CGFloat w = sub.frame.size.width, h = sub.frame.size.height;
+                    NSString *cn = NSStringFromClass([sub class]);
+                    BOOL ok = ([cn hasPrefix:@"SB"]
+                               && ![sub isKindOfClass:[UIScrollView class]]
+                               && w >= sw * 0.35 && w <= sw * 0.95
+                               && h >= sh * 0.45 && h <= sh * 0.95
+                               && !sub.hidden && sub.alpha > 0.05);
+                    if (ok) [cand addObject:sub];
+                    [stack2 addObject:sub];
+                }
+            }
+            for (UIView *c in cand) {
+                if (![c.superview isKindOfClass:[c class]]) [cards addObject:c];
+            }
+        }
+        if (cards.count == 0) {
+            BCCleanerLog(@"cards-anim: no cards found (rely on system anim)");
+            // 诊断（10s 节流）：dump switcher window 视图树类名+尺寸，定位真实卡片类名
+            static double lastDump = 0;
+            double now = [NSDate date].timeIntervalSince1970;
+            if (now - lastDump > 10.0) {
+                lastDump = now;
+                NSMutableArray *ds = [NSMutableArray arrayWithObject:base];
+                while (ds.count) {
+                    UIView *v = [ds lastObject];
+                    [ds removeLastObject];
+                    BCCleanerLog([NSString stringWithFormat:@"tree %@ frame=%.0fx%.0f",
+                                  NSStringFromClass([v class]), v.frame.size.width, v.frame.size.height]);
+                    for (UIView *sub in v.subviews) [ds addObject:sub];
+                }
+            }
+            return;
+        }
         CGFloat dx = -([UIScreen mainScreen].bounds.size.width * 0.75 + 60.0);
         [UIView animateWithDuration:0.28
                               delay:0.0
@@ -834,6 +916,7 @@ static void BCSetBtnVisible(BOOL show) {
     lastTap = now;
     if (!BCCleanerEnabled() && !BCButtonWayEnabled()) return;
     BCCleanerLog(@"trigger: cleanbtn tap");
+    BCHaptic(); // 原包 1:1：点 X 清理带震动
     BCCleanNow();
 }
 - (void)bcCleanSwipeDown:(UISwipeGestureRecognizer *)g {
@@ -843,10 +926,9 @@ static void BCSetBtnVisible(BOOL show) {
     BCCleanNow();
 }
 - (void)bcPullDown:(UISwipeGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateEnded) return;
-    if (!BCCleanerEnabled() && !BCPulldownWayEnabled()) return;
-    BCCleanerLog(@"trigger: statusbar pulldown");
-    BCCleanNow();
+    // 用户要求：清理只由"后台任务界面按住卡片下拉"和 X 触发，
+    // 顶部下拉区手势已停用（原 v1.6.x 在任何界面状态栏下拉都会误触发清理）。
+    return;
 }
 @end
 
@@ -1075,9 +1157,11 @@ static void (*bcOrigScrollDrag)(id, SEL, id, CGPoint, CGPoint *) = NULL;
 static void BCScrollWillEndDraggingHook(id self, SEL _cmd, id sv, CGPoint velocity, CGPoint *target) {
     if (bcOrigScrollDrag) bcOrigScrollDrag(self, _cmd, sv, velocity, target);
     @try {
-        if (!(BCCleanerEnabled() && BCPulldownWayEnabled())) return;
+        // 用户要求："只要后台任务，把任务卡片按住下拉才清除" —— 加 switcher 可见门控
+        if (!(BCCleanerEnabled() && BCPulldownWayEnabled() && BCSwitcherVisible())) return;
         if (velocity.y < -0.15 && fabs(velocity.y) > fabs(velocity.x)) {
             BCCleanerLog(@"trigger: switcher card pull down (vy=%.2f vx=%.2f)", velocity.y, velocity.x);
+            BCHaptic(); // 原包 1:1：卡片下拉全部清除带震动
             [BCProxy() bcCleanTapped];
         }
     } @catch (NSException *e) {
@@ -1215,7 +1299,7 @@ BOOL BCCleanerHandleURL(id url) {
 }
 
 void BCCleanerHandleStatusBarPullDown(void) {
-    if (!BCCleanerEnabled() && !BCPulldownWayEnabled()) return;
-    BCCleanerLog(@"trigger: statusbar pulldown");
-    BCCleanNow();
+    // 用户要求：清理只由"后台任务界面按住卡片下拉"和 X 触发，
+    // 状态栏下拉（hook11 日志证实会在锁屏/桌面误触发）已停用。
+    return;
 }
