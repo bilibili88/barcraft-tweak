@@ -129,6 +129,17 @@ static id BCCall1(id r, NSString *sel, id a) {
 }
 static BOOL BCHas(id r, NSString *sel) { return r && [r respondsToSelector:NSSelectorFromString(sel)]; }
 
+/// 调用返回 BOOL 的方法。绝不能用 BCCall(id) 接 BOOL 返回值：
+/// isMainSwitcherVisible=YES 时 x0=1 -> v=(id)0x1 -> [v respondsToSelector:] 对 0x1
+/// 发消息读 isa -> SIGSEGV -> SpringBoard 崩溃进安全模式（v1.6.15 崩溃根因）。
+static BOOL BCCallBool(id r, NSString *sel) {
+    if (!r || !sel.length) return NO;
+    SEL s = NSSelectorFromString(sel);
+    if (![r respondsToSelector:s]) return NO;
+    @try { return ((BOOL (*)(id, SEL))objc_msgSend)(r, s); }
+    @catch (__unused NSException *e) { return NO; }
+}
+
 #pragma mark - 前台 app 判断（决定 X 显隐）
 
 /// 取前台 app 的 bundleIdentifier。
@@ -287,8 +298,7 @@ static void BCDumpEnvironment(void) {
 static BOOL BCIsAudioProtected(NSString *bid) {
     if (![bid length]) return NO;
     id media = BCCall(NSClassFromString(@"SBMediaController"), @"sharedInstance");
-    id playing = BCHas(media, @"isPlaying") ? BCCall(media, @"isPlaying") : nil;
-    if ([playing respondsToSelector:@selector(boolValue)] && [playing boolValue]) {
+    if (BCHas(media, @"isPlaying") && BCCallBool(media, @"isPlaying")) {
         id nowApp = BCCall(media, @"nowPlayingApplication");
         NSString *nb = nowApp ? BCCall(nowApp, @"bundleIdentifier") : nil;
         if ([nb isKindOfClass:[NSString class]] && [nb isEqualToString:bid]) return YES;
@@ -809,7 +819,7 @@ static UIButton *BCSwitcherCleanBtn(id selfView) {
 static BOOL BCSwitcherVisible(void) {
     @try {
         id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
-        id v = BCHas(coord, @"isMainSwitcherVisible") ? BCCall(coord, @"isMainSwitcherVisible") : nil;
+        id v = BCHas(coord, @"isMainSwitcherVisible") ? @(BCCallBool(coord, @"isMainSwitcherVisible")) : nil;
         if ([v respondsToSelector:@selector(boolValue)]) return [v boolValue];
     } @catch (__unused NSException *e) {}
     return YES;
