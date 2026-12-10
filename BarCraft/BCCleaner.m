@@ -50,6 +50,13 @@ static NSUserDefaults *BCCleanerDefaults(void) {
     return d;
 }
 
+/// 读取偏好：suite 优先，标准 defaults 兜底（面板写入路径不一致时也能取到）。
+static id BCPrefValue(NSString *key) {
+    id v = BCPrefValue(key);
+    if (v) return v;
+    return [[NSUserDefaults standardUserDefaults] objectForKey:key];
+}
+
 static void BCCleanerLog(NSString *msg, ...) {
     if (msg.length == 0) return;
     va_list ap;
@@ -68,13 +75,13 @@ static void BCCleanerLog(NSString *msg, ...) {
 }
 
 static BOOL BCCleanerEnabled(void) {
-    id v = [BCCleanerDefaults() objectForKey:@"cleanrecentlyapp"];
+    id v = BCPrefValue(@"cleanrecentlyapp");
     return [v isKindOfClass:[NSNumber class]] && [v boolValue];
 }
 
 static BOOL BCWayEnabled(NSString *key) {
     for (NSString *k in @[@"cleanrecentlyappinway", @"cleanrecentlyappinway2"]) {
-        id v = [BCCleanerDefaults() objectForKey:k];
+        id v = BCPrefValue(k);
         if (![v isKindOfClass:[NSDictionary class]]) continue;
         id b = ((NSDictionary *)v)[key];
         if ([b respondsToSelector:@selector(boolValue)] && [b boolValue]) return YES;
@@ -87,8 +94,8 @@ static BOOL BCPulldownWayEnabled(void) { return BCWayEnabled(@"pulldown"); }
 static BOOL BCLockWayEnabled(void) { return BCWayEnabled(@"AFTER_UI_LOCKED"); }
 
 static NSSet *BCWhitelist(void) {
-    id v = [BCCleanerDefaults() objectForKey:@"cleanappwhitelist"];
-    if (![v isKindOfClass:[NSArray class]]) v = [BCCleanerDefaults() objectForKey:@"whitelist"];
+    id v = BCPrefValue(@"cleanappwhitelist");
+    if (![v isKindOfClass:[NSArray class]]) v = BCPrefValue(@"whitelist");
     if (![v isKindOfClass:[NSArray class]]) return [NSSet set];
     NSMutableSet *s = [NSMutableSet set];
     for (id x in (NSArray *)v) if ([x isKindOfClass:[NSString class]] && [(NSString *)x length]) [s addObject:x];
@@ -96,7 +103,7 @@ static NSSet *BCWhitelist(void) {
 }
 
 static double BCLockDelay(void) {
-    id v = [BCCleanerDefaults() objectForKey:@"clearafterlockdelay"];
+    id v = BCPrefValue(@"clearafterlockdelay");
     return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : 0.0;
 }
 
@@ -141,47 +148,48 @@ static IMP BCInstallHook(Class cls, NSString *selectorName, IMP newIMP) {
 
 #pragma mark - 前台 app 判断（决定 X 显隐）
 
-/// 返回前台 app 的 bundleIdentifier；桌面/锁屏返回 nil 或 com.apple.springboard。
-static NSString *BCFrontmostBid(void) {
-    NSArray *workspaces = @[@"SBMainWorkspace", @"SBWorkspace", @"SBMainSwitcherControllerCoordinator"];
-    NSMutableArray *candidates = [NSMutableArray array];
-    for (NSString *cn in workspaces) {
-        Class c = NSClassFromString(cn);
-        if (!c) continue;
-        id inst = BCCall(c, @"sharedApplicationWorkspace");
-        if (!inst) inst = BCCall(c, @"sharedInstance");
-        if (inst) [candidates addObject:inst];
-    }
-    id uic = BCCall(NSClassFromString(@"SBUIController"), @"sharedInstance");
-    if (uic) [candidates addObject:uic];
-
-    NSArray *appSels = @[@"currentApplication", @"activeApplication", @"frontmostApplication",
-                         @"activatedApplication", @"_activeApplication", @"foregroundApplication"];
-    for (id obj in candidates) {
-        for (NSString *sel in appSels) {
-            if (!BCHas(obj, sel)) continue;
-            id app = BCCall(obj, sel);
-            if (!app) continue;
-            NSString *bid = BCCall(app, @"bundleIdentifier");
-            if ([bid isKindOfClass:[NSString class]] && [bid length]) {
-                BCCleanerLog([NSString stringWithFormat:@"front: %@ -> %@",
-                              NSStringFromClass([obj class]), bid]);
-                return bid;
+/// 当前是否停在桌面（SpringBoard 主屏）。
+/// 真机诊断结论：SBMainWorkspace/SBUIController 在 iOS 17 上没有
+/// currentApplication/activeApplication 之类方法（env: class ... has: 为空），
+/// 所以不能靠"取前台 app"来判桌面。改用系统自带信号：
+///   - SBHomeScreenWindow 可见 -> 在桌面；
+///   - 该窗口不可见 -> 处于某个 app 界面。
+/// 同时保留 app 判定作为补充（若能取到 com.apple.springboard 则同样是桌面）。
+static BOOL BCIsHomeScreen(void) {
+    // 1) SBRootSceneWindow 的 rootViewController：桌面是 SBHomeScreen*，
+    //    app 界面是具体 app 的 VC。这是最可靠的主屏判定。
+    Class rootSceneCls = NSClassFromString(@"SBRootSceneWindow");
+    if (rootSceneCls) {
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            if (![w isKindOfClass:rootSceneCls]) continue;
+            id root = BCCall(w, @"rootViewController");
+            NSString *cn = root ? NSStringFromClass([root class]) : @"(nil)";
+            if (!root) continue;
+            if ([cn hasPrefix:@"SBHomeScreen"] || [cn hasPrefix:@"SBHome"]) {
+                BCCleanerLog(@"home: root=%@ -> desktop", cn);
+                return YES;
             }
+            // app 界面：root 不是 home screen
+            BCCleanerLog(@"home: root=%@ -> app", cn);
+            return NO;
         }
     }
-    // 兜底：从所有 window 的 rootViewController 找前台 app 场景的 bundleID
+    // 2) SBHomeScreenWindow 可见性
     for (UIWindow *w in [UIApplication sharedApplication].windows) {
-        if (!w.isKeyWindow) continue;
-        id root = w.rootViewController;
-        NSString *bid = BCCall(root, @"bundleIdentifier");
-        if ([bid isKindOfClass:[NSString class]] && [bid length]) {
-            BCCleanerLog([NSString stringWithFormat:@"front: keyWindow root -> %@", bid]);
-            return bid;
+        if (![w isKindOfClass:NSClassFromString(@"SBHomeScreenWindow")]) continue;
+        if (!w.hidden && w.alpha > 0.05) {
+            BCCleanerLog(@"home: SBHomeScreenWindow visible -> desktop");
+            return YES;
         }
     }
-    BCCleanerLog(@"front: none found");
-    return nil; // 视作桌面
+    // 3) 补充：能取到前台 app 时用它判断
+    NSString *bid = BCFrontmostBid();
+    if ([bid isEqualToString:@"com.apple.springboard"]) {
+        BCCleanerLog(@"home: frontmost == springboard -> desktop");
+        return YES;
+    }
+    BCCleanerLog(@"home: unknown -> treat as desktop (front=%@)", bid ?: @"(unknown)");
+    return YES;
 }
 
 /// 诊断：把系统环境一次性 dump 出来，定位 X 不显示的原因。
@@ -207,6 +215,28 @@ static void BCDumpEnvironment(void) {
             BCCleanerLog([NSString stringWithFormat:@"env: class %@ inst=%@ has:%@",
                           cn, inst ? NSStringFromClass([inst class]) : @"nil", flags]);
         }
+        // 关键类的完整方法列表（找出可用的前台 app / switcher 入口）
+        for (NSString *cn in @[@"SBUIController", @"SBMainWorkspace", @"SBMainSwitcherControllerCoordinator"]) {
+            Class c = NSClassFromString(cn);
+            if (!c) continue;
+            unsigned int n = 0; Method *list = class_copyMethodList(c, &n);
+            NSMutableArray *names = [NSMutableArray array];
+            for (unsigned int i = 0; i < n; i++) {
+                NSString *sel = NSStringFromSelector(method_getName(list[i]));
+                NSString *low = sel.lowercaseString;
+                // 只保留与 app/switcher/workspace 状态相关的
+                if ([low containsString:@"app"] || [low containsString:@"switch"] ||
+                    [low containsString:@"workspace"] || [low containsString:@"scene"] ||
+                    [low containsString:@"front"] || [low containsString:@"current"] ||
+                    [low containsString:@"activ"] || [low containsString:@"layout"] ||
+                    [low containsString:@"item"]) {
+                    [names addObject:sel];
+                }
+            }
+            if (list) free(list);
+            BCCleanerLog([NSString stringWithFormat:@"env: methods %@ -> %@", cn, [names componentsJoinedByString:@", "]]);
+        }
+
         // 窗口清单
         NSMutableString *wins = [NSMutableString string];
         for (UIWindow *w in [UIApplication sharedApplication].windows) {
@@ -214,9 +244,17 @@ static void BCDumpEnvironment(void) {
                          NSStringFromClass([w class]), w.windowLevel, w.isKeyWindow, w.hidden, w.alpha];
         }
         BCCleanerLog([NSString stringWithFormat:@"env: windows %@", wins]);
+        // 每个窗口的 rootViewController 类名（判断桌面/app 界面的关键依据）
+        NSMutableString *roots = [NSMutableString string];
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            id root = BCCall(w, @"rootViewController");
+            [roots appendFormat:@"[%@->%@] ", NSStringFromClass([w class]),
+                           root ? NSStringFromClass([root class]) : @"nil"];
+        }
+        BCCleanerLog([NSString stringWithFormat:@"env: roots %@", roots]);
         // 偏好
-        id en = [BCCleanerDefaults() objectForKey:@"cleanrecentlyapp"];
-        id ways = [BCCleanerDefaults() objectForKey:@"cleanrecentlyappinway"];
+        id en = BCPrefValue(@"cleanrecentlyapp");
+        id ways = BCPrefValue(@"cleanrecentlyappinway");
         BCCleanerLog([NSString stringWithFormat:@"env: cleanrecentlyapp=%@ ways=%@",
                       en, ways]);
     });
@@ -310,7 +348,7 @@ static NSUInteger BCKillByLaunchServices(NSSet *white, NSString *frontBid) {
 }
 
 void BCCleanNow(void) {
-    if (!BCCleanerEnabled()) return;
+    if (!BCCleanerEnabled() && !BCButtonWayEnabled() && !BCPulldownWayEnabled() && !BCLockWayEnabled()) return;
     NSSet *white = BCWhitelist();
     NSString *frontBid = BCFrontmostBid();
     id ctrl = BCCall(NSClassFromString(@"SBApplicationController"), @"sharedInstance");
@@ -360,10 +398,24 @@ static UIWindow *BCKeyWindow(void) {
     return w;
 }
 
-/// 宿主窗口：SpringBoard 里有多个窗口（状态栏、桌面、dock、overlay），
-/// keyWindow 往往不是覆盖全屏的那个。这里挑「覆盖全屏 + 层级最高 + 可见」的窗口，
-/// 这样 X 才能像原包一样浮在所有 app 界面上方。
+/// 宿主窗口：X 按钮要浮在 app 界面之上。
+/// 真机诊断给出的窗口清单里：
+///   SBRootSceneWindow lvl=0  hid=0  <- 承载 app 界面的全屏场景窗口
+///   SBCoverSheetWindow lvl=1050 key=1 <- 只是覆盖层（面板/弹窗），app 界面不在这
+/// 所以优先 SBRootSceneWindow；找不到时退回「覆盖全屏 + 层级最高 + 可见」。
 static UIWindow *BCHostWindow(void) {
+    Class rootScene = NSClassFromString(@"SBRootSceneWindow");
+    if (rootScene) {
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            if (![w isKindOfClass:rootScene]) continue;
+            if (w.hidden || w.alpha < 0.05) continue;
+            CGFloat screenW = [UIScreen mainScreen].bounds.size.width;
+            CGFloat screenH = [UIScreen mainScreen].bounds.size.height;
+            CGRect b = w.bounds;
+            if (CGRectGetWidth(b) < screenW * 0.9 || CGRectGetHeight(b) < screenH * 0.9) continue;
+            return w;
+        }
+    }
     UIWindow *best = nil;
     CGFloat screenW = [UIScreen mainScreen].bounds.size.width;
     CGFloat screenH = [UIScreen mainScreen].bounds.size.height;
@@ -373,8 +425,7 @@ static UIWindow *BCHostWindow(void) {
         if (CGRectGetWidth(b) < screenW * 0.9 || CGRectGetHeight(b) < screenH * 0.9) continue;
         if (!best || w.windowLevel > best.windowLevel) best = w;
     }
-    if (best) return best;
-    return BCKeyWindow();
+    return best ?: BCKeyWindow();
 }
 
 static void BCSetBtnVisible(BOOL show) {
@@ -431,7 +482,7 @@ static void BCSetBtnVisible(BOOL show) {
 
 @implementation BCCleanerProxy
 - (void)bcCleanTapped {
-    if (!BCCleanerEnabled() || !BCButtonWayEnabled()) return;
+    if (!BCCleanerEnabled() && !BCButtonWayEnabled()) return;
     BCCleanerLog(@"trigger: cleanbtn tap");
     BCCleanNow();
 }
@@ -443,7 +494,7 @@ static void BCSetBtnVisible(BOOL show) {
 }
 - (void)bcPullDown:(UISwipeGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateEnded) return;
-    if (!BCCleanerEnabled() || !BCPulldownWayEnabled()) return;
+    if (!BCCleanerEnabled() && !BCPulldownWayEnabled()) return;
     BCCleanerLog(@"trigger: statusbar pulldown");
     BCCleanNow();
 }
@@ -457,7 +508,7 @@ static BCCleanerProxy *BCProxy(void) {
 
 /// 顶部下拉区（避开状态栏正中，覆盖左右两侧）
 static void BCInstallPullDown(void) {
-    if (!BCPulldownWayEnabled()) return;
+    if (!BCPulldownWayEnabled() && !BCCleanerEnabled()) return;
     UIWindow *key = BCKeyWindow();
     if (!key) return;
     UIView *bar = [key viewWithTag:0x42434C44];
@@ -483,12 +534,11 @@ static void BCInstallPullDown(void) {
 @end
 @implementation BCCleanerTicker
 - (void)tick {
-    BOOL enabled = BCCleanerEnabled() && BCButtonWayEnabled();
+    // 只要「清理后台应用」总开关或 button 触发方式任一为真就显示 X，
+    // 避免偏好写入与读取时序不一致导致按钮永远不出现。
+    BOOL enabled = BCCleanerEnabled() || BCButtonWayEnabled();
     if (!enabled) { BCSetBtnVisible(NO); return; }
-    NSString *bid = BCFrontmostBid();
-    // 桌面判定：SpringBoard 自身 / 判定不出来时都视为桌面
-    BOOL home = (![bid length]) || [bid isEqualToString:@"com.apple.springboard"];
-    BCSetBtnVisible(!home);
+    BCSetBtnVisible(!BCIsHomeScreen());
 }
 @end
 
@@ -582,7 +632,7 @@ BOOL BCCleanerHandleURL(id url) {
 }
 
 void BCCleanerHandleStatusBarPullDown(void) {
-    if (!BCCleanerEnabled() || !BCPulldownWayEnabled()) return;
+    if (!BCCleanerEnabled() && !BCPulldownWayEnabled()) return;
     BCCleanerLog(@"trigger: statusbar pulldown");
     BCCleanNow();
 }
