@@ -643,6 +643,11 @@ static void BCSetBtnVisible(BOOL show) {
 
 @implementation BCCleanerProxy
 - (void)bcCleanTapped {
+    // TouchUpInside 与 pageview tap hook 可能先后触发，0.6s 节流防重复清理
+    static double lastTap = 0;
+    double now = [NSDate date].timeIntervalSince1970;
+    if (now - lastTap < 0.6) { BCCleanerLog(@"tap throttled (0.6s)"); return; }
+    lastTap = now;
     if (!BCCleanerEnabled() && !BCButtonWayEnabled()) return;
     BCCleanerLog(@"trigger: cleanbtn tap");
     BCCleanNow();
@@ -706,13 +711,21 @@ static void (*bcOrigSwitcherDidMove)(id, SEL) = NULL;
 /// 最近一次进入窗口的 SBSwitcherAppSuggestionContentView 实例（供偏好变化时刷新）。
 static id gSwitcherSuggestionView = nil;
 
-/// 原包 1:1（IMP 0x32fb0 + 0x33420）：cleanbtn 是 SBSwitcherAppSuggestionContentView
-/// 的子视图，用 animateWithDuration 做 alpha 显隐；didMoveToWindow window==nil
-/// （离开/关后台）-> alpha 0 立即消失，非 nil（进入）-> 按开关显示。
+static UIButton *BCSwitcherCleanBtn(id selfView);
+
+/// 原包 1:1（IMP 0x32fb0/0x34468/0x34930 都用 animateWithDuration 驱动 alpha）。
+/// 隐藏必须是瞬时的（用户要求与原包一致：返回桌面直接不显示），hidden=YES 立即生效。
 static void BCSwitcherSetBtnAlpha(id selfView, CGFloat alpha) {
     @try {
-        void (^anim)(void) = ^{ ((UIView *)selfView).alpha = alpha; };
-        [UIView animateWithDuration:0.2 animations:anim];
+        UIButton *btn = BCSwitcherCleanBtn(selfView);
+        if (!btn) return;
+        if (alpha < 0.01) {
+            btn.alpha = 0.0;
+            btn.hidden = YES;   // 瞬时消失
+        } else {
+            void (^anim)(void) = ^{ btn.alpha = alpha; btn.hidden = NO; };
+            [UIView animateWithDuration:0.15 animations:anim];
+        }
     } @catch (NSException *e) {
         BCCleanerLog(@"btn alpha exception: %@", e.reason);
     }
@@ -804,6 +817,58 @@ static void BCSwitcherRefreshExisting(void) {
     }
 }
 
+// ===== 原包 0x34468：coordinator setContainerStatusBarHidden hook =====
+// 开关后台转场开始瞬间调用：hidden=YES = 后台打开（显示 X），
+// hidden=NO = 后台关闭（立即隐藏 X，与原包"返回桌面直接不显示"一致）。
+static void (*bcOrigCoordStatusBar)(id, SEL, id, BOOL, BOOL, double) = NULL;
+
+static void BCCoordStatusBarHook(id self, SEL _cmd, id sc, BOOL hidden, BOOL partsHidden, double duration) {
+    if (bcOrigCoordStatusBar) bcOrigCoordStatusBar(self, _cmd, sc, hidden, partsHidden, duration);
+    @try {
+        BCCleanerLog(@"coord statusbar hidden=%d -> %@", hidden ? 1 : 0,
+                     hidden ? @"show cleanbtn" : @"instant hide");
+        if (hidden) {
+            BCSwitcherRefreshExisting();
+        } else if (gSwitcherSuggestionView && [gSwitcherSuggestionView isKindOfClass:[UIView class]]) {
+            BCSwitcherSetBtnAlpha(gSwitcherSuggestionView, 0.0);
+        }
+    } @catch (NSException *e) {
+        BCCleanerLog(@"coord statusbar exception: %@", e.reason);
+    }
+}
+
+// ===== 原包 0x34930：SBFluidSwitcherItemContainer._handlePageViewTap: hook =====
+// switcher 的 tap 处理器会吃掉点击 —— 在这里判断点击是否落在 X 上并触发清理。
+static void (*bcOrigPageViewTap)(id, SEL, id) = NULL;
+
+static void BCPageViewTapHook(id self, SEL _cmd, id arg) {
+    if (bcOrigPageViewTap) bcOrigPageViewTap(self, _cmd, arg);
+    @try {
+        if (!(BCCleanerEnabled() && BCButtonWayEnabled())) return;
+        if (!gSwitcherSuggestionView || ![(UIView *)gSwitcherSuggestionView isKindOfClass:[UIView class]]) return;
+        UIButton *btn = BCSwitcherCleanBtn(gSwitcherSuggestionView);
+        if (!btn || btn.hidden || !btn.superview) return;
+        CGPoint p = CGPointMake(CGFLOAT_MAX, CGFLOAT_MAX);
+        BOOL got = NO;
+        if ([arg isKindOfClass:[UITapGestureRecognizer class]]) {
+            p = [(UITapGestureRecognizer *)arg locationInView:btn.superview];
+            got = YES;
+        } else if ([arg respondsToSelector:@selector(locationInView:)]) {
+            p = [(id)arg locationInView:btn.superview];
+            got = YES;
+        }
+        if (!got) return;
+        // 放宽判定：X 中心 60pt 范围内都算点到（比原包更好点中）
+        CGFloat dx = p.x - btn.center.x, dy = p.y - btn.center.y;
+        if (dx * dx + dy * dy <= 60.0 * 60.0) {
+            BCCleanerLog(@"trigger: pageview tap on cleanbtn (d=%.0f,%.0f)", dx, dy);
+            [BCProxy() bcCleanTapped];
+        }
+    } @catch (NSException *e) {
+        BCCleanerLog(@"pageview tap exception: %@", e.reason);
+    }
+}
+
 static void BCInstallSwitcherHook(void) {
     // 与原包 ctor 0x2f898-0x2f8a8 完全一致的注册方式
     Class cls = objc_getClass("SBSwitcherAppSuggestionContentView");
@@ -811,6 +876,36 @@ static void BCInstallSwitcherHook(void) {
     MSHookMessageEx(cls, @selector(didMoveToWindow),
                     (IMP)BCSwitcherDidMoveHook, (IMP *)&bcOrigSwitcherDidMove);
     BCCleanerLog(@"hooked switcher didMoveToWindow via MSHookMessageEx (1:1)");
+
+    // 原包 0x2fa54：MSHookMessageEx(SBMainSwitcherControllerCoordinator,
+    //   switcherContentController:setContainerStatusBarHidden:partsHidden:animationDuration:, 0x34468)
+    // 该方法在开关后台转场开始瞬间被调用 —— 原包用它实现 X 的即时显隐
+    // （关闭后台 hidden=NO -> 立即隐藏，不等到 didMoveToWindow=nil）。
+    Class coordCls = objc_getClass("SBMainSwitcherControllerCoordinator");
+    if (coordCls) {
+        MSHookMessageEx(coordCls,
+                        @selector(switcherContentController:setContainerStatusBarHidden:partsHidden:animationDuration:),
+                        (IMP)BCCoordStatusBarHook, (IMP *)&bcOrigCoordStatusBar);
+        BCCleanerLog(@"hooked coordinator setContainerStatusBarHidden (1:1)");
+    } else {
+        BCCleanerLog(@"coordinator hook: class missing");
+    }
+
+    // 原包 0x2fa80：MSHookMessageEx(SBFluidSwitcherItemContainer, _handlePageViewTap:, 0x34930)
+    // switcher 自己的 tap 处理器会吃掉点击区域 —— 普通按钮的 TouchUpInside 收不到
+    // （hook_7 证据：无任何 trigger 日志）。原包在这个 handler 里响应 X 区域点击。
+    Class pvCls = objc_getClass("SBFluidSwitcherItemContainer");
+    if (pvCls) {
+        SEL pvSel = NSSelectorFromString(@"_handlePageViewTap:");
+        if ([pvCls instancesRespondToSelector:pvSel]) {
+            MSHookMessageEx(pvCls, pvSel, (IMP)BCPageViewTapHook, (IMP *)&bcOrigPageViewTap);
+            BCCleanerLog(@"hooked SBFluidSwitcherItemContainer _handlePageViewTap: (1:1)");
+        } else {
+            BCCleanerLog(@"pageview tap hook: selector missing");
+        }
+    } else {
+        BCCleanerLog(@"pageview tap hook: class missing");
+    }
 }
 
 #pragma mark - 显示刷新（CADisplayLink 轻量轮询，状态切换即时响应）
