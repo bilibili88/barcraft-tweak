@@ -490,24 +490,28 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
         for (id item in (NSArray *)items) {
             NSString *bid = BCCall(item, @"bundleIdentifier");
             if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
-            if ([frontBid length] && [bid isEqualToString:frontBid]) continue;
-            if ([bid hasPrefix:@"com.apple."]) continue;
+            // 原包 0xee640 过滤 = 白名单 + 播放/录音保护，无 com.apple/frontBid 过滤
+            // （v1.6.18 "剩一个任务" 根因：frontBid 跳过把刚退到后台的 app 留下了）。
+            // 仅保留 springboard 自身保护，防止误删 switcher 宿主。
+            if ([bid isEqualToString:@"com.apple.springboard"]) continue;
             if ([white containsObject:bid]) continue;
             if (BCIsAudioProtected(bid)) continue;
             tried++;
             BOOL ok = NO;
-            if (hasDel) {
-                @try {
-                    ((void (*)(id, SEL, id))objc_msgSend)(coord, delSel, item);
-                    ok = YES;
-                } @catch (NSException *e) { BCCleanerLog(@"deleteLayout exception: %@", e.reason); }
-            }
-            if (!ok && hasDelegateDel) {
+            // 首选 B 路：switcherContentController:deletedDisplayItem:inAppLayout:forReason:
+            // 这是原包 killprocess: 的最终回调形式，走它系统执行卡片移除动画（左滑消失）。
+            if (hasDelegateDel) {
                 // 原包 mvcdelegate 调用形式；inAppLayout 位传 0（BOOL/nil 两种解释均安全）
                 @try {
                     ((void (*)(id, SEL, id, id, id, int))objc_msgSend)(coord, delegateDelSel, cc, item, nil, 0);
                     ok = YES;
                 } @catch (NSException *e) { BCCleanerLog(@"delegateDelete exception: %@", e.reason); }
+            }
+            if (!ok && hasDel) {
+                @try {
+                    ((void (*)(id, SEL, id))objc_msgSend)(coord, delSel, item);
+                    ok = YES;
+                } @catch (NSException *e) { BCCleanerLog(@"deleteLayout exception: %@", e.reason); }
             }
             if (ok) {
                 deleted++;
@@ -529,8 +533,7 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
         for (id app in apps) {
             NSString *bid = BCCall(app, @"bundleIdentifier");
             if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
-            if ([frontBid length] && [bid isEqualToString:frontBid]) continue;
-            if ([bid hasPrefix:@"com.apple."]) continue;
+            if ([bid isEqualToString:@"com.apple.springboard"]) continue; // 原包无 com.apple 过滤，仅保留 springboard 自身保护
             if ([white containsObject:bid]) continue;
             if (BCIsAudioProtected(bid)) continue;
             @try {
@@ -588,9 +591,8 @@ static void BCCleanNowInner(void) {
             for (id layout in layouts) {
                 NSString *bid = BCLayoutBid(layout);
                 if (![bid length]) continue;
-                if ([bid isEqualToString:currentBid]) { layoutSkipped++; continue; }
                 if ([white containsObject:bid]) { layoutSkipped++; continue; }
-                if ([bid hasPrefix:@"com.apple."]) { layoutSkipped++; continue; }
+                if ([bid hasPrefix:@"com.apple."]) { layoutSkipped++; continue; } // pid 杀需保留系统保护
                 if (BCIsAudioProtected(bid)) { layoutSkipped++; continue; }
                 // layout -> app -> pid
                 id app = BCCall(layout, @"application");
@@ -617,8 +619,7 @@ static void BCCleanNowInner(void) {
         for (id app in apps) {
             NSString *bid = BCCall(app, @"bundleIdentifier");
             if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
-            if ([frontBid length] && [bid isEqualToString:frontBid]) { skipped++; continue; }
-            if ([bid hasPrefix:@"com.apple."]) { skipped++; continue; }
+            if ([bid hasPrefix:@"com.apple."]) { skipped++; continue; } // pid 杀需保留系统保护
             if ([white containsObject:bid]) { skipped++; continue; }
             if (BCIsAudioProtected(bid)) { skipped++; continue; }
             int pid = BCAppPid(app);
@@ -983,15 +984,16 @@ static void BCPageViewTapHook(id self, SEL _cmd, id arg) {
 
 // ===== 原包 0x34d98：SBFluidSwitcherItemContainer.scrollViewWillEndDragging: hook =====
 // 原包"下拉"（inway[1]）：后台页面拖动结束时取 cleanbtn 调 X 的点击 action。
-// 等价实现：向下拖动（velocity.y > 0.5）触发清理，与点 X 同一入口（含 0.6s 节流）。
+// 等价实现："按住卡片下拉"= 拖动结束时 y 轴速度主导且向下（vy>0.3 且 |vy|>|vx|，
+// 排除左右翻页的横向快滑误触发），与点 X 同一入口（含 0.6s 节流）。
 static void (*bcOrigScrollDrag)(id, SEL, id, CGPoint, CGPoint *) = NULL;
 
 static void BCScrollWillEndDraggingHook(id self, SEL _cmd, id sv, CGPoint velocity, CGPoint *target) {
     if (bcOrigScrollDrag) bcOrigScrollDrag(self, _cmd, sv, velocity, target);
     @try {
         if (!(BCCleanerEnabled() && BCPulldownWayEnabled())) return;
-        if (velocity.y > 0.5) {
-            BCCleanerLog(@"trigger: switcher drag down (vy=%.1f)", velocity.y);
+        if (velocity.y > 0.3 && velocity.y > fabs(velocity.x)) {
+            BCCleanerLog(@"trigger: switcher card pull down (vy=%.2f vx=%.2f)", velocity.y, velocity.x);
             [BCProxy() bcCleanTapped];
         }
     } @catch (NSException *e) {
