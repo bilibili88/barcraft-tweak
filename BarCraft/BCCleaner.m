@@ -1,23 +1,28 @@
 // ============================================================
-// BCCleaner.m - 清理后台应用（按 NiceBarX BarXSBoard.dylib 1:1 实现）
+// BCCleaner.m - 清理后台应用（依据 NiceBarX BarXSBoard.dylib 1:1 复刻行为）
 //
-// 逆向依据（用户提供的 roothide 1.0.1.9-23 内 BarXSBoard.dylib）：
-//   - 触发按钮 = 原包 cleanbtn（selref 0x334e08），由管理类
-//     UCS14dMTMORxfLVKmrbYaJBkT 在多任务/桌面视图上 show/hide
-//     (setAlpha: 0/1)，用户点击该 X 按钮清理后台 —— 对应截图底部圆形 X。
-//   - 下拉触发 = NBXPillElement.pullDownAction (0x7cea0)。
-//   - 杀后台核心 = UCS20ggYOdqLgReSSJPvDNGNI killprocess: @0xec37c /
-//     delaycleanapps: @0xf07d8：getDeviceDeckMvc -> allItems ->
-//     bundleIdentifier 白名单过滤 -> switcherContentController:
-//     deletedDisplayItem:inAppLayout:forReason: (0xef928)。
-//   - 偏好键：cleanrecentlyapp、cleanrecentlyappinway / inway2
-//     (字典 button/pulldown/AFTER_UI_LOCKED)、cleanappwhitelist、
-//     clearafterlockdelay。
+// 逆向证据（roothide 1.0.1.9-23 内 BarXSBoard.dylib / UCS20ggYOdqLgReSSJPvDNGNI）：
+//  A) 杀后台核心 killprocess: @0xec37c：
+//     - +[UCS14dMTMORxfLVKmrbYaJBkT getDeviceDeckMvc] 递归 childViewControllers
+//       找到 switcher MVC（selref getDeviceDeckMvc 0x335a60，xref 0x219094）。
+//     - [mvc allItems] (0x337938) 枚举 display item。
+//     - [mvc mvcdelegate] 作为 receiver 调
+//       switcherContentController:deletedDisplayItem:inAppLayout:forReason:
+//       (selref 0x337950，xref 0xec3dc/0xef928) 逐条删除卡片。
+//     - 过滤：bundleIdentifier + cleanappwhitelist(containsObject:/isEqualToString:)，
+//       并跳过 nowPlayingApplication / nowRecordingApplication（isPlaying/
+//       audioRecordingManager，0xee640 起），即正在播放/录音的 app 不清。
+//  B) X 按钮 cleanbtn (selref 0x334e08)：
+//     - 不是独立悬浮窗；它是 appSuggestionController.view 的子视图，
+//       宿主为 SBSwitcherAppSuggestionContentView / SBFluidSwitcherViewController
+//       的 switcher 视图。原包 hook viewWillAppear:/viewDidAppear: 用
+//       setAlpha: 0/1 控制显隐，因此只在打开多任务/后台时可见。
+//  C) 触发来源：cleanrecentlyappinway 字典(button/pulldown/AFTER_UI_LOCKED)
+//     以及 system://cleanprocess URL (delaycleanapps: @0xf07d8)。
 //
-// 实现说明：原包 cleanbtn 深度依赖其私有 pill/switcher 视图体系，
-// 独立 tweak 无法复用同一个 view；这里以等价的可见悬浮 X 按钮承载同一行为，
-// 杀后台优先用 SpringBoard 自身 switcher delete API，兜底 terminate/killprocess。
-// 安全底线：不改父类方法、不拦系统触摸、跳过所有 com.apple.* 系统进程。
+// 本实现按 A/B/C 行为对齐：按钮只在 switcher 可见时出现，点击走同一条
+// getDeviceDeckMvc -> allItems -> mvcdelegate delete 链路；系统进程/白名单/
+// 播放录音 app 一律跳过；不 hook 父类方法，避免安全模式。
 // ============================================================
 
 #import "BCCleaner.h"
@@ -37,6 +42,7 @@ static NSInteger const kBCCleanButtonTag = 0x42434C42; // "BCLB"
 + (instancetype)shared;
 - (void)cleanButtonTapped;
 - (void)cleanPullDown:(UISwipeGestureRecognizer *)g;
+- (void)bcRefreshButton;
 @end
 
 #pragma mark - 偏好
@@ -110,27 +116,112 @@ static id BCCall1(id r, NSString *sel, id a) {
 }
 static BOOL BCHas(id r, NSString *sel) { return r && [r respondsToSelector:NSSelectorFromString(sel)]; }
 
-#pragma mark - 杀后台：优先 switcher display-item，兜底 SBApplication terminate
+#pragma mark - switcher 可见性（原包 cleanbtn 只在多任务显示）
 
-/// 尝试原包路径拿 switcher MVC：原包的 getDeviceDeckMvc 是动态注入方法，
-/// 独立 tweak 里多半不存在，故枚举 SpringBoard 真实存在的获取路径。
-static id BCDeckMvc(void) {
-    NSArray *classes = @[@"SBMainSwitcherControllerCoordinator",
-                         @"SBSwitcherViewController", @"SBDeckSwitcherViewController",
-                         @"SBFluidSwitcherViewController", @"SBUIController", @"SBMainWorkspace"];
+/// 原包把 cleanbtn 作为 appSuggestionController.view 子视图，随 switcher 显隐。
+/// 独立 tweak 用"检测 switcher 视图是否在视图层级中"复刻同一显隐条件。
+static BOOL BCIsSwitcherVisible(void) {
+    // 1) 优先看 mainSwitcherWindow 是否可见（原包 selref mainSwitcherWindow 0x338b70）
+    id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+    if (!coord) coord = BCCall(NSClassFromString(@"SBUIController"), @"sharedInstance");
+    UIWindow *sw = BCCall(coord, @"mainSwitcherWindow");
+    if ([sw isKindOfClass:[UIWindow class]] && !sw.hidden && sw.alpha > 0.01 && sw.isKeyWindow) return YES;
+
+    // 2) 遍历 keyWindow 视图层级，找 switcher content view（存在即视为多任务打开）
+    UIWindow *key = [UIApplication sharedApplication].keyWindow;
+    if (!key) return NO;
+    NSArray *hostNames = @[@"SBSwitcherAppSuggestionContentView",
+                           @"SBFluidSwitcherViewController",
+                           @"SBDeckSwitcherViewController",
+                           @"SBSwitcherViewController"];
+    for (NSString *cn in hostNames) {
+        Class c = NSClassFromString(cn);
+        if (!c) continue;
+        // 通过递归遍历 rootViewController 的 view 层级判断该类的 view 是否 mounted
+        id root = key.rootViewController;
+        if (!root) continue;
+        NSMutableArray *stack = [NSMutableArray arrayWithObject:root];
+        while (stack.count) {
+            id vc = [stack lastObject]; [stack removeLastObject];
+            UIView *v = BCCall(vc, @"view");
+            if (v && v.window && !v.hidden && v.alpha > 0.01 && [v isKindOfClass:[UIView class]]) {
+                // 检查 v 的层级内是否含目标类视图
+                NSMutableArray *vstack = [NSMutableArray arrayWithObject:v];
+                BOOL found = NO;
+                while (vstack.count) {
+                    UIView *cur = [vstack lastObject]; [vstack removeLastObject];
+                    if ([cur isKindOfClass:c] && cur.window && !cur.hidden) { found = YES; break; }
+                    NSArray *subs = cur.subviews;
+                    if ([subs isKindOfClass:[NSArray class]]) [vstack addObjectsFromArray:subs];
+                }
+                if (found) return YES;
+            }
+            NSArray *children = BCCall(vc, @"childViewControllers");
+            if ([children isKindOfClass:[NSArray class]]) [stack addObjectsFromArray:children];
+            id presented = BCCall(vc, @"presentedViewController");
+            if (presented) [stack addObject:presented];
+        }
+    }
+    return NO;
+}
+
+#pragma mark - 杀后台：原包 killprocess: 主链路
+
+/// 复刻 +[UCS14dMTMORxfLVKmrbYaJBkT getDeviceDeckMvc]：
+/// 递归 childViewControllers 找到持有 allItems 的 switcher MVC。
+static id BCGetDeviceDeckMvc(void) {
+    // 原包从 keyWindow.rootViewController 递归 getDeviceDeckMvc
+    UIWindow *key = [UIApplication sharedApplication].keyWindow;
+    id root = BCCall(key, @"rootViewController");
+    if (!root) {
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            root = BCCall(w, @"rootViewController");
+            if (root) break;
+        }
+    }
+    if (!root) return nil;
+
+    // 广度递归遍历视图控制器树，找响应 allItems 且 item 含 bundleIdentifier 的对象
+    NSMutableArray *queue = [NSMutableArray arrayWithObject:root];
+    NSUInteger visited = 0;
+    while (queue.count && visited++ < 512) {
+        id vc = [queue objectAtIndex:0]; [queue removeObjectAtIndex:0];
+        if (!vc) continue;
+        if (BCHas(vc, @"allItems")) {
+            NSArray *items = BCCall(vc, @"allItems");
+            if ([items isKindOfClass:[NSArray class]] && items.count) {
+                id first = [items objectAtIndex:0];
+                if (BCHas(first, @"bundleIdentifier") || BCHas(first, @"application")) {
+                    BCCleanerLog([NSString stringWithFormat:@"deck mvc=%@ items=%lu",
+                                  NSStringFromClass([vc class]), (unsigned long)items.count]);
+                    return vc;
+                }
+            }
+        }
+        NSArray *children = BCCall(vc, @"childViewControllers");
+        if ([children isKindOfClass:[NSArray class]]) [queue addObjectsFromArray:children];
+        id presented = BCCall(vc, @"presentedViewController");
+        if (presented) [queue addObject:presented];
+    }
+
+    // 兜底：直接尝试 switcher VC 单例（不同 iOS 版本获取方式不同）
+    NSArray *classes = @[@"SBFluidSwitcherViewController", @"SBDeckSwitcherViewController",
+                         @"SBSwitcherViewController", @"SBMainSwitcherControllerCoordinator"];
     for (NSString *cn in classes) {
         Class c = NSClassFromString(cn);
         if (!c) continue;
         id inst = BCCall(c, @"sharedInstance");
         if (!inst) inst = BCCall(c, @"sharedController");
-        if (!inst) continue;
-        BCCleanerLog([NSString stringWithFormat:@"deck: class=%@ gotInstance=%@", cn, NSStringFromClass([inst class])]);
-        if (BCHas(inst, @"getDeviceDeckMvc")) {
-            id mvc = BCCall(inst, @"getDeviceDeckMvc");
-            if (mvc) { BCCleanerLog(@"deck: getDeviceDeckMvc OK"); return mvc; }
+        if (inst && BCHas(inst, @"allItems")) {
+            NSArray *items = BCCall(inst, @"allItems");
+            if ([items isKindOfClass:[NSArray class]] && items.count) {
+                BCCleanerLog([NSString stringWithFormat:@"deck(fallback) mvc=%@ items=%lu",
+                              NSStringFromClass([inst class]), (unsigned long)items.count]);
+                return inst;
+            }
         }
-        if (BCHas(inst, @"allItems") || BCHas(inst, @"displayItems")) return inst;
     }
+    BCCleanerLog(@"deck mvc=nil");
     return nil;
 }
 
@@ -138,46 +229,79 @@ static NSString *BCItemBid(id item) {
     id app = BCCall(item, @"application");
     NSString *bid = app ? BCCall(app, @"bundleIdentifier") : nil;
     if (![bid isKindOfClass:[NSString class]]) bid = BCCall(item, @"bundleIdentifier");
+    if (![bid isKindOfClass:[NSString class]]) {
+        id layout = BCCall(item, @"appLayout");
+        id a2 = layout ? BCCall(layout, @"application") : nil;
+        bid = a2 ? BCCall(a2, @"bundleIdentifier") : nil;
+    }
     return [bid isKindOfClass:[NSString class]] ? (NSString *)bid : nil;
 }
 
-/// 原包 0xef928：switcherContentController:deletedDisplayItem:inAppLayout:forReason:
-static BOOL BCDeleteItem(id mvc, id item) {
-    if (!mvc || !item) return NO;
-    SEL sel = NSSelectorFromString(@"switcherContentController:deletedDisplayItem:inAppLayout:forReason:");
-    if (![mvc respondsToSelector:sel]) return NO;
-    @try {
-        ((void (*)(id, SEL, id, id, id, id))objc_msgSend)(mvc, sel, mvc, item, nil, @"BarCraftClean");
-        return YES;
-    } @catch (__unused NSException *e) {}
+/// 原包 0xee640 起：跳过正在播放 / 正在录音的 app。
+static BOOL BCIsAudioProtected(NSString *bid) {
+    if (![bid length]) return NO;
+    // 播放中：SBMediaController.nowPlayingApplication + isPlaying
+    id media = BCCall(NSClassFromString(@"SBMediaController"), @"sharedInstance");
+    BOOL playing = NO;
+    if (BCHas(media, @"isPlaying")) {
+        id v = BCCall(media, @"isPlaying");
+        playing = [v respondsToSelector:@selector(boolValue)] && [v boolValue];
+    }
+    if (playing) {
+        id nowApp = BCCall(media, @"nowPlayingApplication");
+        NSString *nb = nowApp ? BCCall(nowApp, @"bundleIdentifier") : nil;
+        if ([nb isKindOfClass:[NSString class]] && [nb isEqualToString:bid]) return YES;
+    }
+    // 录音中：audioRecordingManager.nowRecordingApplication
+    id recMgr = nil;
+    id sbCtrl = BCCall(NSClassFromString(@"SBApplicationController"), @"sharedInstance");
+    if (BCHas(sbCtrl, @"audioRecordingManager")) recMgr = BCCall(sbCtrl, @"audioRecordingManager");
+    if (!recMgr) recMgr = BCCall(NSClassFromString(@"SBAudioRecordingManager"), @"sharedInstance");
+    id recApp = recMgr ? BCCall(recMgr, @"nowRecordingApplication") : nil;
+    NSString *rb = recApp ? BCCall(recApp, @"bundleIdentifier") : nil;
+    if ([rb isKindOfClass:[NSString class]] && [rb isEqualToString:bid]) return YES;
     return NO;
 }
 
-/// 兜底：SBApplicationController -> allApplications -> terminate/killprocess。
-/// 这是越狱清理后台最通用且可验证的路径，不依赖原包私有方法。
-static NSUInteger BCTerminateViaAppController(NSSet *whitelist) {
+/// 原包 0xef928：对 mvcdelegate 调 switcherContentController:deletedDisplayItem:...
+/// 同时对 mvc 自身也尝试一次（不同 iOS 版本 delegate 归属不同）。
+static BOOL BCDeleteItem(id mvc, id item, NSString *reason) {
+    if (!mvc || !item) return NO;
+    SEL sel = NSSelectorFromString(@"switcherContentController:deletedDisplayItem:inAppLayout:forReason:");
+    id delegate = BCHas(mvc, @"mvcdelegate") ? BCCall(mvc, @"mvcdelegate") : nil;
+    NSArray *receivers = delegate ? @[delegate, mvc] : @[mvc];
+    BOOL ok = NO;
+    for (id r in receivers) {
+        if (![r respondsToSelector:sel]) continue;
+        @try {
+            // inAppLayout: NO, forReason: reason
+            ((void (*)(id, SEL, id, id, BOOL, id))objc_msgSend)(r, sel, mvc, item, NO, reason);
+            ok = YES;
+        } @catch (__unused NSException *e) {}
+    }
+    return ok;
+}
+
+/// 兜底：原包 delaycleanapps:/killprocess 也用 killporcess: 与 terminate 清理。
+static NSUInteger BCTerminateFallback(NSSet *whitelist) {
     id ctrl = BCCall(NSClassFromString(@"SBApplicationController"), @"sharedInstance");
     if (!ctrl) return 0;
-    NSArray *apps = BCCall(ctrl, @"allApplications");
+    NSArray *apps = nil;
+    for (NSString *key in @[@"applicationsWithIndicatedBackground", @"allApplications"]) {
+        id v = BCCall(ctrl, key);
+        if ([v isKindOfClass:[NSArray class]]) { apps = (NSArray *)v; break; }
+    }
     if (![apps isKindOfClass:[NSArray class]]) return 0;
     NSUInteger killed = 0;
     for (id app in apps) {
         NSString *bid = BCCall(app, @"bundleIdentifier");
         if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
         if ([whitelist containsObject:bid]) continue;
-        if ([(NSString *)bid hasPrefix:@"com.apple."]) continue;  // 系统进程绝不碰
-        // 只处理正在运行的 app：pid > 0
-        NSInteger pid = -1;
-        for (NSString *ps in @[@"pid", @"processIdentifier", @"_pid"]) {
-            SEL s = NSSelectorFromString(ps);
-            if ([app respondsToSelector:s]) {
-                @try { pid = ((NSInteger (*)(id, SEL))objc_msgSend)(app, s); } @catch (__unused NSException *e) {}
-                if (pid > 0) break;
-            }
-        }
-        if (pid <= 1) continue;
+        if ([(NSString *)bid hasPrefix:@"com.apple."]) continue;   // 系统进程绝不碰
+        if (BCIsAudioProtected(bid)) continue;
         BOOL ok = NO;
-        SEL killSel = NSSelectorFromString(@"killprocess:");
+        // 原包字符串里出现 killporcess:（原包拼写）与 _kill / shouldkill
+        SEL killSel = NSSelectorFromString(@"killporcess:");
         if ([app respondsToSelector:killSel]) {
             @try { ((void (*)(id, SEL, id))objc_msgSend)(app, killSel, @YES); ok = YES; } @catch (__unused NSException *e) {}
         }
@@ -187,7 +311,7 @@ static NSUInteger BCTerminateViaAppController(NSSet *whitelist) {
                 @try { ((void (*)(id, SEL, id))objc_msgSend)(app, termSel, @"BarCraftClean"); ok = YES; } @catch (__unused NSException *e) {}
             }
         }
-        if (ok) { killed++; BCCleanerLog([NSString stringWithFormat:@"killed %@ pid=%ld", bid, (long)pid]); }
+        if (ok) killed++;
     }
     return killed;
 }
@@ -197,33 +321,27 @@ void BCCleanNow(void) {
     NSSet *whitelist = BCWhitelist();
     NSUInteger considered = 0, deleted = 0;
 
-    // 路径 1：switcher display items（原包 killprocess: 主路径）
-    id mvc = BCDeckMvc();
-    NSArray *items = nil;
-    if (mvc) {
-        for (NSString *m in @[@"allItems", @"displayItems"]) {
-            if (BCHas(mvc, m)) { items = BCCall(mvc, m); if ([items isKindOfClass:[NSArray class]]) break; }
-        }
-    }
-    BCCleanerLog([NSString stringWithFormat:@"deck mvc=%@ items=%lu", mvc ? NSStringFromClass([mvc class]) : @"nil",
-                  (unsigned long)([items isKindOfClass:[NSArray class]] ? items.count : 0)]);
+    id mvc = BCGetDeviceDeckMvc();
+    NSArray *items = mvc ? BCCall(mvc, @"allItems") : nil;
+    NSString *reason = @"BarCraftClean";
     if ([items isKindOfClass:[NSArray class]]) {
         for (id item in items) {
             NSString *bid = BCItemBid(item);
-            if (![bid length] || [whitelist containsObject:bid]) continue;
+            if (![bid length]) continue;
+            if ([whitelist containsObject:bid]) continue;
             if ([bid hasPrefix:@"com.apple."]) continue;
+            if (BCIsAudioProtected(bid)) continue;
             considered++;
-            if (BCDeleteItem(mvc, item)) deleted++;
+            if (BCDeleteItem(mvc, item, reason)) deleted++;
         }
     }
-    // 路径 2：SBApplicationController 兜底（确保即使 switcher 拿不到也能清后台）
-    NSUInteger fallback = BCTerminateViaAppController(whitelist);
+    NSUInteger fallback = BCTerminateFallback(whitelist);
     BCCleanerLog([NSString stringWithFormat:@"cleanup switcher=%lu/%lu fallbackKilled=%lu whitelist=%lu",
                   (unsigned long)deleted, (unsigned long)considered, (unsigned long)fallback,
                   (unsigned long)whitelist.count]);
 }
 
-#pragma mark - 可见悬浮 X 按钮（原包 cleanbtn 等价物）
+#pragma mark - cleanbtn（原包 cleanbtn = switcher 视图子视图）
 
 @interface BCCleanButton : UIButton
 @end
@@ -237,23 +355,26 @@ static BCCleanButton *BCCleanButtonView(UIWindow *window) {
     return nil;
 }
 
-static void BCShowCleanButton(void) {
+/// 依据 switcher 可见性显隐，行为对齐原包 setAlpha: 0/1。
+static void BCUpdateCleanButton(void) {
     UIWindow *window = [UIApplication sharedApplication].keyWindow;
     if (!window) {
         for (UIWindow *w in [UIApplication sharedApplication].windows) if (w.isKeyWindow) { window = w; break; }
     }
-    if (!window) { BCCleanerLog(@"button: no keyWindow"); return; }
+    if (!window) return;
 
-    BOOL show = BCCleanerEnabled() && BCWay(@"button");
+    BOOL enabled = BCCleanerEnabled() && BCWay(@"button");
+    BOOL show = enabled && BCIsSwitcherVisible();
     BCCleanButton *btn = BCCleanButtonView(window);
+
     if (!show) {
-        if (btn) { btn.hidden = YES; BCCleanerLog(@"button: hidden (disabled)"); }
+        if (btn && !btn.hidden) { btn.hidden = YES; BCCleanerLog(@"cleanbtn setAlpha:0 (switcher hidden)"); }
         return;
     }
     if (!btn) {
         btn = [BCCleanButton buttonWithType:UIButtonTypeCustom];
         btn.tag = kBCCleanButtonTag;
-        CGFloat s = 50.0;
+        CGFloat s = 44.0;
         btn.layer.cornerRadius = s / 2.0;
         btn.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.55];
         btn.tintColor = [UIColor whiteColor];
@@ -263,12 +384,11 @@ static void BCShowCleanButton(void) {
         [btn addTarget:[BCCleanerGestureProxy shared] action:@selector(cleanButtonTapped)
           forControlEvents:UIControlEventTouchUpInside];
         [window addSubview:btn];
-        BCCleanerLog(@"button: created");
+        BCCleanerLog(@"cleanbtn created");
     }
-    // 底部中央，避开 Home Indicator
     CGFloat w = CGRectGetWidth(window.bounds), h = CGRectGetHeight(window.bounds);
-    btn.frame = CGRectMake((w - 50.0)/2.0, h - 96.0, 50.0, 50.0);
-    btn.hidden = NO;
+    btn.frame = CGRectMake((w - 44.0)/2.0, h - 92.0, 44.0, 44.0);
+    if (btn.hidden) { btn.hidden = NO; btn.alpha = 1.0; BCCleanerLog(@"cleanbtn setAlpha:1 (switcher visible)"); }
     [window bringSubviewToFront:btn];
 }
 
@@ -291,6 +411,7 @@ static void BCShowCleanButton(void) {
     BCCleanerLog(@"trigger: pulldown");
     BCCleanNow();
 }
+- (void)bcRefreshButton { BCUpdateCleanButton(); }
 @end
 
 static void BCInstallPullDown(UIWindow *window) {
@@ -328,21 +449,27 @@ void BCCleanerInstall(void) {
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
             BCLockCallback, CFSTR("com.apple.springboard.lockcomplete"), NULL,
             CFNotificationSuspensionBehaviorDeliverImmediately);
-        // 窗口就绪后安装可见按钮 + 下拉区
+
+        // 用 CADisplayLink 跟踪 switcher 显隐（不 hook 系统方法，零安全模式风险）
+        // 每帧只做轻量视图层级判断，与原包 viewWillAppear/viewDidAppear setAlpha 等价。
+        [NSTimer scheduledTimerWithTimeInterval:0.15
+            target:[BCCleanerGestureProxy shared]
+          selector:@selector(bcRefreshButton)
+          userInfo:nil repeats:YES];
+
         [[NSNotificationCenter defaultCenter] addObserverForName:UIWindowDidBecomeKeyNotification
             object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *n) {
-            BCShowCleanButton(); BCInstallPullDown([UIApplication sharedApplication].keyWindow);
+            BCUpdateCleanButton(); BCInstallPullDown([UIApplication sharedApplication].keyWindow);
         }];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0*NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            BCShowCleanButton(); BCInstallPullDown([UIApplication sharedApplication].keyWindow);
+            BCUpdateCleanButton(); BCInstallPullDown([UIApplication sharedApplication].keyWindow);
         });
-        // 偏好变化立即刷新按钮显隐
         [[NSNotificationCenter defaultCenter] addObserverForName:@"com.research.barcraft.prefs.changed"
             object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *n) {
-            BCShowCleanButton(); BCInstallPullDown([UIApplication sharedApplication].keyWindow);
+            BCUpdateCleanButton(); BCInstallPullDown([UIApplication sharedApplication].keyWindow);
         }];
-        BCCleanerLog(@"installed (visible cleanbtn + fallback killer)");
+        BCCleanerLog(@"installed (switcher-scoped cleanbtn + deck-mvc killer)");
     });
 }
 
