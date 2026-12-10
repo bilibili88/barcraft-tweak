@@ -554,10 +554,79 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
 
 static void BCCleanNowInner(void);
 
+/// 卡片"向左滑出"关闭动画（对应原包 delegate delete 触发的系统移除动画方向）。
+/// 遍历 mainSwitcherWindow 视图树找卡片视图（SBSwitcherAppLayoutView / 类名含
+/// AppLayout），对每张卡做 0.28s 左移 + 淡出；删除延后 0.3s 执行，保证动画可见。
+static void BCAnimateCardsLeft(void) {
+    @try {
+        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+        if (!coord) return;
+        id swWindow = BCCall(coord, @"mainSwitcherWindow");
+        id root = swWindow ? BCCall(swWindow, @"rootViewController") : nil;
+        if (!root) return;
+        UIView *base = nil;
+        if ([root isKindOfClass:[UIView class]]) base = root;
+        else { id v = BCCall(root, @"view"); if ([v isKindOfClass:[UIView class]]) base = v; }
+        if (!base) return;
+
+        Class cardCls = NSClassFromString(@"SBSwitcherAppLayoutView");
+        NSMutableArray *cards = [NSMutableArray array];
+        NSMutableArray *stack = [NSMutableArray arrayWithObject:base];
+        while (stack.count) {
+            UIView *v = [stack lastObject];
+            [stack removeLastObject];
+            for (UIView *sub in v.subviews) {
+                NSString *cn = NSStringFromClass([sub class]);
+                BOOL match = (cardCls && [sub isKindOfClass:cardCls]) || [cn containsString:@"AppLayout"];
+                if (match) [cards addObject:sub];
+                [stack addObject:sub];
+            }
+        }
+        // 两轮放宽：精确类名没找到时，按卡片尺寸兜底（宽>120 高>180 且小于全屏）
+        if (cards.count == 0) {
+            CGFloat sw = [UIScreen mainScreen].bounds.size.width;
+            CGFloat sh = [UIScreen mainScreen].bounds.size.height;
+            NSMutableArray *stack2 = [NSMutableArray arrayWithObject:base];
+            while (stack2.count) {
+                UIView *v = [stack2 lastObject];
+                [stack2 removeLastObject];
+                for (UIView *sub in v.subviews) {
+                    CGFloat w = sub.frame.size.width, h = sub.frame.size.height;
+                    if (w > 120 && h > 180 && w < sw && h < sh) [cards addObject:sub];
+                    [stack2 addObject:sub];
+                }
+            }
+        }
+        if (cards.count == 0) { BCCleanerLog(@"cards-anim: no cards found"); return; }
+        CGFloat dx = -([UIScreen mainScreen].bounds.size.width * 0.75 + 60.0);
+        [UIView animateWithDuration:0.28
+                              delay:0.0
+                            options:(UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState)
+                         animations:^{
+            for (UIView *c in cards) {
+                c.transform = CGAffineTransformTranslate(c.transform, dx, 0);
+                c.alpha = 0.0;
+            }
+        } completion:nil];
+        BCCleanerLog(@"cards-anim: %lu cards slide left", (unsigned long)cards.count);
+    } @catch (NSException *e) {
+        BCCleanerLog(@"cards-anim exception: %@", e.reason);
+    }
+}
+
 void BCCleanNow(void) {
     if (!BCCleanerEnabled() && !BCButtonWayEnabled() && !BCPulldownWayEnabled() && !BCLockWayEnabled()) return;
-    @try { BCCleanNowInner(); }
-    @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
+    @try {
+        // 原包关闭动画 = delegate delete（switcherContentController:deletedDisplayItem:
+        // inAppLayout:forReason:）触发的系统卡片左滑移除。真机上该系统动画可能不可见，
+        // 这里手动做左滑淡出兜底，0.3s 后再执行删除，保证动画先播完。
+        BCAnimateCardsLeft();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            @try { BCCleanNowInner(); }
+            @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
+        });
+    } @catch (NSException *e) { BCCleanerLog(@"clean-anim exception: %@", e.reason); }
 }
 
 static void BCCleanNowInner(void) {
@@ -984,15 +1053,16 @@ static void BCPageViewTapHook(id self, SEL _cmd, id arg) {
 
 // ===== 原包 0x34d98：SBFluidSwitcherItemContainer.scrollViewWillEndDragging: hook =====
 // 原包"下拉"（inway[1]）：后台页面拖动结束时取 cleanbtn 调 X 的点击 action。
-// 等价实现："按住卡片下拉"= 拖动结束时 y 轴速度主导且向下（vy>0.3 且 |vy|>|vx|，
-// 排除左右翻页的横向快滑误触发），与点 X 同一入口（含 0.6s 节流）。
+// 方向真机证据（v1.6.18，判定 vy>0.5）：用户**上拉**时触发了关闭 → 该 scrollView
+// 传给本回调的 velocity.y 向上为正、向下为负 → "按住卡片下拉" = vy < -0.15 且
+// |vy|>|vx|（排除左右翻页横向快滑误触发）。慢慢下拉（低 velocity）也放宽覆盖。
 static void (*bcOrigScrollDrag)(id, SEL, id, CGPoint, CGPoint *) = NULL;
 
 static void BCScrollWillEndDraggingHook(id self, SEL _cmd, id sv, CGPoint velocity, CGPoint *target) {
     if (bcOrigScrollDrag) bcOrigScrollDrag(self, _cmd, sv, velocity, target);
     @try {
         if (!(BCCleanerEnabled() && BCPulldownWayEnabled())) return;
-        if (velocity.y > 0.3 && velocity.y > fabs(velocity.x)) {
+        if (velocity.y < -0.15 && fabs(velocity.y) > fabs(velocity.x)) {
             BCCleanerLog(@"trigger: switcher card pull down (vy=%.2f vx=%.2f)", velocity.y, velocity.x);
             [BCProxy() bcCleanTapped];
         }
