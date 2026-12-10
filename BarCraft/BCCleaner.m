@@ -51,8 +51,11 @@ static NSUserDefaults *BCCleanerDefaults(void) {
 }
 
 /// 读取偏好：suite 优先，标准 defaults 兜底（面板写入路径不一致时也能取到）。
+/// v1.6.12 修复：v1.6.8~1.6.11 这里误写成调用自己（BCPrefValue(key)），
+/// 无限递归 -> 栈溢出 SIGSEGV -> SpringBoard 每 ~6 秒崩溃重启 -> 安全模式。
+/// 这才是持续安全模式的真正根因（与 didMoveToWindow hook 无关）。
 static id BCPrefValue(NSString *key) {
-    id v = BCPrefValue(key);
+    id v = [[BCCleanerDefaults()] objectForKey:key];
     if (v) return v;
     return [[NSUserDefaults standardUserDefaults] objectForKey:key];
 }
@@ -606,6 +609,49 @@ static void BCInstallPullDown(void) {
     bar.hidden = NO;
 }
 
+#pragma mark - 原包 1:1 didMoveToWindow Hook（MSHookMessageEx）
+
+// 原包机制（BarXSBoard.dylib ctor 0x2f898-0x2f8a8，逐指令核实）：
+//   objc_getClass("SBSwitcherAppSuggestionContentView")
+//   MSHookMessageEx(cls, @selector(didMoveToWindow), IMP=0x32fb0, &orig@0x40d530)
+// 原包 IMP 0x32fb0 的第一条语义指令就是 ldr orig + 普通 blr 调用，无任何 PAC
+// 认证指令 —— Substrate/ElleKit 返回的 orig 本来就可以直接普通调用，原包在同
+// 一台设备上就是这样运行的。
+// v1.6.10 崩溃的真正原因不是这个 hook，而是当时用 method_setImplementation 手工
+// 换实现：method_getImplementation 返回带 PAC 签名的原始 IMP，普通调用 -> SIGILL。
+// 另外持续安全模式的直接根因是 BCPrefValue 无限递归（v1.6.12 已修复）。
+extern void MSHookMessageEx(Class cls, SEL sel, IMP newImp, IMP *outOrig);
+
+static void (*bcOrigSwitcherDidMove)(id, SEL) = NULL;
+
+static void BCSwitcherDidMoveHook(id self, SEL _cmd) {
+    // 1:1：第一条语义动作就是调用原实现（普通函数指针调用，与原包 blr x8 一致）
+    if (bcOrigSwitcherDidMove) bcOrigSwitcherDidMove(self, _cmd);
+    // 原包语义：window==nil = 离开界面 -> 立即隐藏；进入窗口交给 tick 按桌面判定刷新
+    @try {
+        if (![self isKindOfClass:[UIView class]]) return;
+        UIWindow *w = ((UIView *)self).window;
+        if (!w) {
+            BCSetBtnVisible(NO);
+            BCCleanerLog(@"switcher didMoveToWindow: left window -> hide");
+        } else {
+            BCCleanerLog(@"switcher didMoveToWindow: entered %@",
+                         NSStringFromClass([w class]));
+        }
+    } @catch (NSException *e) {
+        BCCleanerLog(@"switcher didMove exception: %@", e.reason);
+    }
+}
+
+static void BCInstallSwitcherHook(void) {
+    // 与原包 ctor 0x2f898-0x2f8a8 完全一致的注册方式
+    Class cls = objc_getClass("SBSwitcherAppSuggestionContentView");
+    if (!cls) { BCCleanerLog(@"switcher hook: class missing"); return; }
+    MSHookMessageEx(cls, @selector(didMoveToWindow),
+                    (IMP)BCSwitcherDidMoveHook, (IMP *)&bcOrigSwitcherDidMove);
+    BCCleanerLog(@"hooked switcher didMoveToWindow via MSHookMessageEx (1:1)");
+}
+
 #pragma mark - 显示刷新（CADisplayLink 轻量轮询，状态切换即时响应）
 
 @interface BCCleanerTicker : NSObject
@@ -622,7 +668,6 @@ static void BCInstallPullDown(void) {
         BCSetBtnVisible(!BCIsHomeScreen());
     } @catch (NSException *e) {
         BCCleanerLog(@"tick exception: %@", e.reason);
-    } @catch (NSException *e) {
     }
 }
 @end
@@ -640,6 +685,10 @@ static void BCLockCallback(CFNotificationCenterRef center, void *observer,
 void BCCleanerInstall(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        // 原包 1:1 hook 注册（MSHookMessageEx，Substrate/ElleKit 处理 arm64e PAC）
+        @try { BCInstallSwitcherHook(); }
+        @catch (NSException *e) { BCCleanerLog(@"switcher hook install failed: %@", e.reason); }
+
         // 环境诊断（一次）：延迟执行并加异常保护，任何问题都不能影响 SpringBoard 稳定
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0*NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
