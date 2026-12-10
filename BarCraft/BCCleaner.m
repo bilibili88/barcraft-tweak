@@ -50,15 +50,19 @@ static NSUserDefaults *BCCleanerDefaults(void) {
     return d;
 }
 
-static void BCCleanerLog(NSString *msg) {
+static void BCCleanerLog(NSString *msg, ...) {
     if (msg.length == 0) return;
+    va_list ap;
+    va_start(ap, msg);
+    NSString *out = [[NSString alloc] initWithFormat:msg arguments:ap];
+    va_end(ap);
     const char *paths[] = { "/var/mobile/barcraft_hook.log", "/var/tmp/barcraft_hook.log" };
     for (NSUInteger i = 0; i < sizeof(paths)/sizeof(paths[0]); i++) {
         FILE *f = fopen(paths[i], "a");
         if (!f) continue;
         time_t now = time(NULL); struct tm *lt = localtime(&now);
-        if (lt) fprintf(f, "[%02d:%02d:%02d] [cleaner] %s\n", lt->tm_hour, lt->tm_min, lt->tm_sec, msg.UTF8String);
-        else fprintf(f, "[cleaner] %s\n", msg.UTF8String);
+        if (lt) fprintf(f, "[%02d:%02d:%02d] [cleaner] %s\n", lt->tm_hour, lt->tm_min, lt->tm_sec, out.UTF8String);
+        else fprintf(f, "[cleaner] %s\n", out.UTF8String);
         fclose(f); return;
     }
 }
