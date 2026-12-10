@@ -432,11 +432,15 @@ static id BCGetDeviceDeckMvc(void) {
                 if (root) [queue addObject:root];
             }
         }
+        NSMutableString *tree = [NSMutableString string];
         while (queue.count) {
             id vc = queue.firstObject;
             [queue removeObjectAtIndex:0];
             if (!vc || [visited containsObject:vc]) continue;
             [visited addObject:vc];
+            if (tree.length < 900) [tree appendFormat:@"[%@->%@] ",
+                                   NSStringFromClass([vc class]),
+                                   BCLooksLikeDeckMvc(vc) ? @"DECK" : @"no"];
             if (BCLooksLikeDeckMvc(vc)) {
                 BCCleanerLog(@"deckMvc found: %@ (visited=%lu)",
                              NSStringFromClass([vc class]), (unsigned long)visited.count);
@@ -447,50 +451,101 @@ static id BCGetDeviceDeckMvc(void) {
             id presented = BCHas(vc, @"presentedViewController") ? BCCall(vc, @"presentedViewController") : nil;
             if (presented) [queue addObject:presented];
         }
-        BCCleanerLog(@"deckMvc not found (visited=%lu)", (unsigned long)visited.count);
+        BCCleanerLog(@"deckMvc not found (visited=%lu) tree: %@", (unsigned long)visited.count, tree);
     } @catch (NSException *e) {
         BCCleanerLog(@"deckMvc exception: %@", e.reason);
     }
     return nil;
 }
 
-/// 原包 1:1 主清理路径：deck MVC allItems -> SBDisplayItem(bundleIdentifier) ->
-/// [coordinator deleteAppLayoutForDisplayItem:]（hook_6/hook_8 确认 coordinator
-/// 实现该方法；等价原包 mvcdelegate switcherContentController:deletedDisplayItem:...）。
+/// 原包 1:1 主清理路径（多重删除，hook_8 证实这台 iOS 上所有 pid 来源都是空的，
+/// 只能走 switcher 的删除 API）：
+///   路径 A：deckMvc.allItems（SBDisplayItem）-> [coord deleteAppLayoutForDisplayItem:]
+///   路径 B：同上 item -> [coord switcherContentController:deletedDisplayItem:inAppLayout:forReason:]
+///           （receiver=coordinator/delegate，即原包 mvcdelegate 调用形式）
+///   路径 C：bid -> [coord _deleteAppLayoutsMatchingBundleIdentifier:]（env 确认存在）
+/// 来源：A=deckMvc.allItems；C=SBApplicationController.applicationsWithIndicatedBackground。
 static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
     id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
     if (!coord) { BCCleanerLog(@"coord: no sharedInstance"); return 0; }
-    id deck = BCGetDeviceDeckMvc();
-    if (!deck) return 0;
-    id items = BCCall(deck, @"allItems");
-    if (![items isKindOfClass:[NSArray class]]) {
-        BCCleanerLog(@"deck %@ allItems not array", NSStringFromClass([deck class]));
-        return 0;
-    }
     SEL delSel = NSSelectorFromString(@"deleteAppLayoutForDisplayItem:");
-    NSUInteger deleted = 0, skipped = 0, noBid = 0;
-    for (id item in (NSArray *)items) {
-        NSString *bid = BCCall(item, @"bundleIdentifier");
-        if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) { noBid++; continue; }
-        if ([frontBid length] && [bid isEqualToString:frontBid]) { skipped++; continue; }
-        if ([bid hasPrefix:@"com.apple."]) { skipped++; continue; }
-        if ([white containsObject:bid]) { skipped++; continue; }
-        if (BCIsAudioProtected(bid)) { skipped++; continue; }
-        if ([coord respondsToSelector:delSel]) {
-            @try {
-                ((void (*)(id, SEL, id))objc_msgSend)(coord, delSel, item);
+    SEL delBidSel = NSSelectorFromString(@"_deleteAppLayoutsMatchingBundleIdentifier:");
+    SEL delegateDelSel = NSSelectorFromString(@"switcherContentController:deletedDisplayItem:inAppLayout:forReason:");
+    BOOL hasDel = [coord respondsToSelector:delSel];
+    BOOL hasDelBid = [coord respondsToSelector:delBidSel];
+    BOOL hasDelegateDel = [coord respondsToSelector:delegateDelSel];
+    BCCleanerLog(@"coord apis: deleteLayout=%d deleteBid=%d delegateDelete=%d", hasDel, hasDelBid, hasDelegateDel);
+
+    id swWindow = BCCall(coord, @"mainSwitcherWindow");
+    id cc = swWindow ? BCCall(swWindow, @"rootViewController") : nil;
+
+    NSUInteger deleted = 0, tried = 0;
+    id deck = BCGetDeviceDeckMvc();
+    id items = deck ? BCCall(deck, @"allItems") : nil;
+    if (![items isKindOfClass:[NSArray class]]) items = nil;
+    BCCleanerLog(@"deck=%@ items=%lu", deck ? NSStringFromClass([deck class]) : @"(none)",
+                 (unsigned long)([items isKindOfClass:[NSArray class]] ? [(NSArray *)items count] : 0));
+
+    if (items) {
+        for (id item in (NSArray *)items) {
+            NSString *bid = BCCall(item, @"bundleIdentifier");
+            if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
+            if ([frontBid length] && [bid isEqualToString:frontBid]) continue;
+            if ([bid hasPrefix:@"com.apple."]) continue;
+            if ([white containsObject:bid]) continue;
+            if (BCIsAudioProtected(bid)) continue;
+            tried++;
+            BOOL ok = NO;
+            if (hasDel) {
+                @try {
+                    ((void (*)(id, SEL, id))objc_msgSend)(coord, delSel, item);
+                    ok = YES;
+                } @catch (NSException *e) { BCCleanerLog(@"deleteLayout exception: %@", e.reason); }
+            }
+            if (!ok && hasDelegateDel) {
+                // 原包 mvcdelegate 调用形式；inAppLayout 位传 0（BOOL/nil 两种解释均安全）
+                @try {
+                    ((void (*)(id, SEL, id, id, int))objc_msgSend)(coord, delegateDelSel, cc, item, nil, 0);
+                    ok = YES;
+                } @catch (NSException *e) { BCCleanerLog(@"delegateDelete exception: %@", e.reason); }
+            }
+            if (ok) {
                 deleted++;
                 BCCleanerLog([NSString stringWithFormat:@"coord-deleted %@ (item=%@)", bid, NSStringFromClass([item class])]);
-            } @catch (NSException *e) {
-                BCCleanerLog(@"coord delete exception: %@", e.reason);
+            } else {
+                BCCleanerLog([NSString stringWithFormat:@"coord-delete-failed %@", bid]);
             }
-        } else {
-            BCCleanerLog(@"coord does not respond deleteAppLayoutForDisplayItem:");
         }
     }
-    BCCleanerLog([NSString stringWithFormat:@"coord: deck=%@ items=%lu deleted=%lu skipped=%lu noBid=%lu",
-                  NSStringFromClass([deck class]), (unsigned long)[(NSArray *)items count],
-                  (unsigned long)deleted, (unsigned long)skipped, (unsigned long)noBid]);
+
+    // 路径 C：按 bundleIdentifier 整组删除（deck 不可用或未删净时）
+    if (deleted == 0 && hasDelBid) {
+        id ctrl = BCCall(NSClassFromString(@"SBApplicationController"), @"sharedInstance");
+        NSArray *apps = nil;
+        for (NSString *key in @[@"applicationsWithIndicatedBackground", @"allApplications"]) {
+            id v = BCCall(ctrl, key);
+            if ([v isKindOfClass:[NSArray class]]) { apps = (NSArray *)v; break; }
+        }
+        for (id app in apps) {
+            NSString *bid = BCCall(app, @"bundleIdentifier");
+            if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
+            if ([frontBid length] && [bid isEqualToString:frontBid]) continue;
+            if ([bid hasPrefix:@"com.apple."]) continue;
+            if ([white containsObject:bid]) continue;
+            if (BCIsAudioProtected(bid)) continue;
+            @try {
+                ((void (*)(id, SEL, id))objc_msgSend)(coord, delBidSel, bid);
+                deleted++;
+                BCCleanerLog([NSString stringWithFormat:@"coord-bid-deleted %@", bid]);
+            } @catch (NSException *e) {
+                BCCleanerLog(@"deleteBid exception %@: %@", bid, e.reason);
+            }
+        }
+        BCCleanerLog(@"bid-layer apps=%lu deleted=%lu", (unsigned long)(apps ? apps.count : 0), (unsigned long)deleted);
+    }
+
+    BCCleanerLog([NSString stringWithFormat:@"coord: deck=%@ tried=%lu deleted=%lu",
+                  deck ? NSStringFromClass([deck class]) : @"(none)", (unsigned long)tried, (unsigned long)deleted]);
     return deleted;
 }
 
