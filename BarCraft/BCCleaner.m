@@ -547,34 +547,18 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
             [bids addObject:bid];
         }
         BCCleanerLog(@"bid-layer apps=%lu toDelete=%lu", (unsigned long)(apps ? apps.count : 0), (unsigned long)bids.count);
-        // 性能：hook11 证实 toDelete 可达 249（applicationsWithIndicatedBackground 返回
-        // 全部已安装 app），主线程同步循环 = 界面卡死。改为分批异步，每批 12 个、
-        // 间隔 0.03s，主线程每批只花 <5ms，动画保持顺滑。
-        NSUInteger planned = bids.count;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __block NSUInteger idx = 0;
-            void (^batch)(void);
-            batch = ^{
-                NSUInteger end = MIN(idx + 12, (NSUInteger)bids.count);
-                for (; idx < end; idx++) {
-                    NSString *bid = bids[idx];
-                    @try {
-                        ((void (*)(id, SEL, id))objc_msgSend)(coord, delBidSel, bid);
-                        BCCleanerLog([NSString stringWithFormat:@"coord-bid-deleted %@", bid]);
-                    } @catch (NSException *e) {
-                        BCCleanerLog(@"deleteBid exception %@: %@", bid, e.reason);
-                    }
-                }
-                if (idx < bids.count) {
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.03 * NSEC_PER_SEC)),
-                                   dispatch_get_main_queue(), batch);
-                } else {
-                    BCCleanerLog(@"bid-layer async delete done (%lu)", (unsigned long)bids.count);
-                }
-            };
-            batch();
-        });
-        deleted += planned; // 后续 fallback 层以"已计划删除"为准
+        // hook12 证实：异步分批删除期间 runloop 处理 switcher 转场会崩溃（v1.6.22
+        // 安全模式）；v1.6.21 同步删除 249 个不崩（单 runloop 迭代内完成，无重入）。
+        // 恢复同步循环，与 v1.6.21 一致。
+        for (NSString *bid in bids) {
+            @try {
+                ((void (*)(id, SEL, id))objc_msgSend)(coord, delBidSel, bid);
+                BCCleanerLog([NSString stringWithFormat:@"coord-bid-deleted %@", bid]);
+            } @catch (NSException *e) {
+                BCCleanerLog(@"deleteBid exception %@: %@", bid, e.reason);
+            }
+        }
+        deleted += bids.count; // 后续 fallback 层以"已执行删除"为准
     }
 
     BCCleanerLog([NSString stringWithFormat:@"coord: deck=%@ tried=%lu deleted=%lu",
@@ -602,10 +586,11 @@ static void BCHaptic(void) {
     }
 }
 
-/// 卡片"向左滑出"关闭动画（对应原包 delegate delete 触发的系统移除动画方向）。
-/// 遍历 mainSwitcherWindow 视图树找卡片视图（SBSwitcherAppLayoutView / 类名含
-/// AppLayout），对每张卡做 0.28s 左移 + 淡出；删除延后 0.3s 执行，保证动画可见。
-static void BCAnimateCardsLeft(void) {
+/// switcher 视图树诊断（hook12 崩溃分析：v1.6.22 手动动画修改 SB 内部视图
+/// transform/alpha 后，异步删除期间 switcher 大量转场重建与其冲突 → SpringBoard
+/// 崩溃进安全模式；v1.6.21 无手动动画同步删除 249 个不崩）。本函数只读不动视图，
+/// 10s 节流 dump 树，用于定位真实卡片类名后做精确动画。
+static void BCProbeSwitcherTree(void) {
     @try {
         id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
         if (!coord) return;
@@ -616,113 +601,32 @@ static void BCAnimateCardsLeft(void) {
         if ([root isKindOfClass:[UIView class]]) base = root;
         else { id v = BCCall(root, @"view"); if ([v isKindOfClass:[UIView class]]) base = v; }
         if (!base) return;
-
-        Class cardCls = NSClassFromString(@"SBSwitcherAppLayoutView");
-        NSMutableArray *cards = [NSMutableArray array];
-        NSMutableArray *stack = [NSMutableArray arrayWithObject:base];
-        while (stack.count) {
-            UIView *v = [stack lastObject];
-            [stack removeLastObject];
-            for (UIView *sub in v.subviews) {
-                // 只取精确类的最外层卡片（父视图同类则跳过）。
-                // v1.6.20 的 containsString:@"AppLayout" 把卡片嵌套子视图也匹配了
-                // （15~19 张），transform 层层叠加导致卡片被挤压变形（真机截图证实）。
-                if (cardCls && [sub isKindOfClass:cardCls] && ![sub.superview isKindOfClass:cardCls]) {
-                    [cards addObject:sub];
-                }
-                [stack addObject:sub];
-            }
+        static double lastDump = 0;
+        double now = [NSDate date].timeIntervalSince1970;
+        if (now - lastDump < 10.0) return;
+        lastDump = now;
+        NSMutableArray *ds = [NSMutableArray arrayWithObject:base];
+        while (ds.count) {
+            UIView *v = [ds lastObject];
+            [ds removeLastObject];
+            BCCleanerLog([NSString stringWithFormat:@"tree %@ frame=%.0fx%.0f alpha=%.1f",
+                          NSStringFromClass([v class]), v.frame.size.width, v.frame.size.height, v.alpha]);
+            for (UIView *sub in v.subviews) [ds addObject:sub];
         }
-        if (cards.count == 0) {
-            // 设备上无 SBSwitcherAppLayoutView 时保守 fallback：AppLayoutView 后缀
-            // （不会误匹配 AppLayoutManager / AppLayoutContainerView），父视图同类跳过。
-            NSMutableArray *stack2 = [NSMutableArray arrayWithObject:base];
-            while (stack2.count) {
-                UIView *v = [stack2 lastObject];
-                [stack2 removeLastObject];
-                for (UIView *sub in v.subviews) {
-                    if ([NSStringFromClass([sub class]) hasSuffix:@"AppLayoutView"]
-                        && ![sub.superview isKindOfClass:[sub class]]) {
-                        [cards addObject:sub];
-                    }
-                    [stack2 addObject:sub];
-                }
-            }
-        }
-        if (cards.count == 0) {
-            // 该设备无 SBSwitcherAppLayoutView / *AppLayoutView（hook11 证实）。
-            // 通用 fallback：switcher 树中「SB 开头类名 + 非 UIScrollView + 卡片尺寸」
-            // 的最外层视图（父视图也是候选则跳过）。
-            CGFloat sw = [UIScreen mainScreen].bounds.size.width;
-            CGFloat sh = [UIScreen mainScreen].bounds.size.height;
-            NSMutableArray *cand = [NSMutableArray array];
-            NSMutableArray *stack2 = [NSMutableArray arrayWithObject:base];
-            while (stack2.count) {
-                UIView *v = [stack2 lastObject];
-                [stack2 removeLastObject];
-                for (UIView *sub in v.subviews) {
-                    CGFloat w = sub.frame.size.width, h = sub.frame.size.height;
-                    NSString *cn = NSStringFromClass([sub class]);
-                    BOOL ok = ([cn hasPrefix:@"SB"]
-                               && ![sub isKindOfClass:[UIScrollView class]]
-                               && w >= sw * 0.35 && w <= sw * 0.95
-                               && h >= sh * 0.45 && h <= sh * 0.95
-                               && !sub.hidden && sub.alpha > 0.05);
-                    if (ok) [cand addObject:sub];
-                    [stack2 addObject:sub];
-                }
-            }
-            for (UIView *c in cand) {
-                if (![c.superview isKindOfClass:[c class]]) [cards addObject:c];
-            }
-        }
-        if (cards.count == 0) {
-            BCCleanerLog(@"cards-anim: no cards found (rely on system anim)");
-            // 诊断（10s 节流）：dump switcher window 视图树类名+尺寸，定位真实卡片类名
-            static double lastDump = 0;
-            double now = [NSDate date].timeIntervalSince1970;
-            if (now - lastDump > 10.0) {
-                lastDump = now;
-                NSMutableArray *ds = [NSMutableArray arrayWithObject:base];
-                while (ds.count) {
-                    UIView *v = [ds lastObject];
-                    [ds removeLastObject];
-                    BCCleanerLog([NSString stringWithFormat:@"tree %@ frame=%.0fx%.0f",
-                                  NSStringFromClass([v class]), v.frame.size.width, v.frame.size.height]);
-                    for (UIView *sub in v.subviews) [ds addObject:sub];
-                }
-            }
-            return;
-        }
-        CGFloat dx = -([UIScreen mainScreen].bounds.size.width * 0.75 + 60.0);
-        [UIView animateWithDuration:0.28
-                              delay:0.0
-                            options:(UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState)
-                         animations:^{
-            for (UIView *c in cards) {
-                c.transform = CGAffineTransformTranslate(c.transform, dx, 0);
-                c.alpha = 0.0;
-            }
-        } completion:nil];
-        BCCleanerLog(@"cards-anim: %lu cards slide left", (unsigned long)cards.count);
     } @catch (NSException *e) {
-        BCCleanerLog(@"cards-anim exception: %@", e.reason);
+        BCCleanerLog(@"tree probe exception: %@", e.reason);
     }
 }
 
 void BCCleanNow(void) {
     if (!BCCleanerEnabled() && !BCButtonWayEnabled() && !BCPulldownWayEnabled() && !BCLockWayEnabled()) return;
     @try {
-        // 原包关闭动画 = delegate delete（switcherContentController:deletedDisplayItem:
-        // inAppLayout:forReason:）触发的系统卡片左滑移除。真机上该系统动画可能不可见，
-        // 这里手动做左滑淡出兜底，0.3s 后再执行删除，保证动画先播完。
-        BCAnimateCardsLeft();
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            @try { BCCleanNowInner(); }
-            @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
-        });
-    } @catch (NSException *e) { BCCleanerLog(@"clean-anim exception: %@", e.reason); }
+        // hook12 证实：对 switcher 内部视图做手动动画会与删除引发的系统转场冲突崩溃。
+        // 手动动画已移除，关闭动画交给系统删除 API 自带（delegate delete /
+        // _deleteAppLayoutsMatchingBundleIdentifier: 的移除动画）。
+        BCProbeSwitcherTree();
+        BCCleanNowInner();
+    } @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
 }
 
 static void BCCleanNowInner(void) {
