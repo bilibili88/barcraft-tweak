@@ -1,17 +1,23 @@
 // ============================================================
-// BCCleaner.m - 清理后台应用（对齐 NiceBarX 原包行为）
+// BCCleaner.m - 清理后台应用（按 NiceBarX BarXSBoard.dylib 1:1 实现）
 //
-// 偏好键（与原包 BarXSBoard.dylib / stControl 完全一致）：
-//   cleanrecentlyapp       总开关（BOOL）
-//   cleanrecentlyappinway  触发方式（字典）：button / pulldown / AFTER_UI_LOCKED
-//   cleanappwhitelist      需排除的应用（数组，兼容旧键 whitelist）
+// 逆向依据（用户提供 roothide 1.0.1.9-23 内 BarXSBoard.dylib, arm64 slice）：
+//   - 核心方法 UCS20ggYOdqLgReSSJPvDNGNI killprocess: @ 0xec37c
+//     delaycleanapps: @ 0xf07d8，读偏好 cleanrecentlyapp /
+//     cleanrecentlyappinway / cleanappwhitelist，走 switcher 删除 display item。
+//   - 杀后台真实 API（原包 selref 0x337950，调用点 0xef928）：
+//       switcherContentController:deletedDisplayItem:inAppLayout:forReason:
+//     数据来源：getDeviceDeckMvc (0x335a60) -> allItems (0x337938)
+//               -> bundleIdentifier (白名单过滤) -> recentAppLayouts
+//   - 触发：URL scheme system://cleanprocess -> delaycleanapps: (0x12b8c4)；
+//           状态栏 touchesEnded:withEvent: (0x3348e8) 负责按钮/下拉点击。
+//   - 偏好键（NiceBarX 面板）：cleanrecentlyapp（总开关）、
+//     cleanrecentlyappinway / cleanrecentlyappinway2（字典：
+//     button / pulldown / AFTER_UI_LOCKED）、cleanappwhitelist、clearafterlockdelay。
 //
-// 设计约束（针对 1.5.6 安全模式教训）：
-//   1. 不 hook 任何 SpringBoard 既有方法，不修改任何父类 IMP。
-//   2. 触发只挂在自建的透明状态栏视图上，cancelsTouchesInView = NO，
-//      不影响系统手势，绝不进入安全模式。
-//   3. 杀进程优先用 SpringBoard 自身的 killprocess: / terminate，
-//      回退到 kill(pid, SIGTERM)，白名单与系统进程一律跳过。
+// 安全约束（1.5.6 安全模式教训）：
+//   hook _UIStatusBar.touchesEnded:withEvent: 用 class_addMethod 在本类加覆盖，
+//   保存原 IMP 并在任何情况下先透传系统实现，不改父类方法、不吞系统触摸。
 // ============================================================
 
 #import "BCCleaner.h"
@@ -24,8 +30,6 @@
 #import <time.h>
 
 static NSString *const BCCleanerSuite = @"com.research.barcraft.prefs";
-/// 自建状态栏触发视图 tag（避免与系统及其它 tweak 冲突）
-static NSInteger const BCCleanerBarTag = 0x42434C31; // "BCL1"
 
 #pragma mark - 偏好
 
@@ -46,163 +50,132 @@ static void BCCleanerLog(NSString *message) {
         if (!file) continue;
         time_t now = time(NULL);
         struct tm *lt = localtime(&now);
-        if (lt) {
-            fprintf(file, "[%02d:%02d:%02d] [cleaner] %s\n",
-                    lt->tm_hour, lt->tm_min, lt->tm_sec, message.UTF8String);
-        } else {
-            fprintf(file, "[cleaner] %s\n", message.UTF8String);
-        }
+        if (lt) fprintf(file, "[%02d:%02d:%02d] [cleaner] %s\n",
+                        lt->tm_hour, lt->tm_min, lt->tm_sec, message.UTF8String);
+        else fprintf(file, "[cleaner] %s\n", message.UTF8String);
         fclose(file);
         return;
     }
 }
 
 static BOOL BCCleanerEnabled(void) {
-    id value = [BCCleanerDefaults() objectForKey:@"cleanrecentlyapp"];
-    return [value isKindOfClass:[NSNumber class]] && [value boolValue];
+    id v = [BCCleanerDefaults() objectForKey:@"cleanrecentlyapp"];
+    return [v isKindOfClass:[NSNumber class]] && [v boolValue];
 }
 
+/// 原包面板同时写 cleanrecentlyappinway 与 cleanrecentlyappinway2，两者都读。
 static NSDictionary *BCCleanerWays(void) {
-    id value = [BCCleanerDefaults() objectForKey:@"cleanrecentlyappinway"];
-    return [value isKindOfClass:[NSDictionary class]] ? (NSDictionary *)value : @{};
+    for (NSString *key in @[@"cleanrecentlyappinway", @"cleanrecentlyappinway2"]) {
+        id v = [BCCleanerDefaults() objectForKey:key];
+        if ([v isKindOfClass:[NSDictionary class]]) return (NSDictionary *)v;
+    }
+    return @{};
 }
 
 static BOOL BCCleanerWayEnabled(NSString *key) {
-    id value = BCCleanerWays()[key];
-    return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
+    id v = BCCleanerWays()[key];
+    return [v respondsToSelector:@selector(boolValue)] && [v boolValue];
 }
 
 static NSSet<NSString *> *BCCleanerWhitelist(void) {
-    id value = [BCCleanerDefaults() objectForKey:@"cleanappwhitelist"];
-    if (![value isKindOfClass:[NSArray class]]) {
-        value = [BCCleanerDefaults() objectForKey:@"whitelist"];
+    id v = [BCCleanerDefaults() objectForKey:@"cleanappwhitelist"];
+    if (![v isKindOfClass:[NSArray class]]) v = [BCCleanerDefaults() objectForKey:@"whitelist"];
+    if (![v isKindOfClass:[NSArray class]]) return [NSSet set];
+    NSMutableSet *set = [NSMutableSet set];
+    for (id item in (NSArray *)v) {
+        if ([item isKindOfClass:[NSString class]] && [(NSString *)item length] > 0) [set addObject:item];
     }
-    if (![value isKindOfClass:[NSArray class]]) return [NSSet set];
-    NSMutableSet *result = [NSMutableSet set];
-    for (id item in (NSArray *)value) {
-        if ([item isKindOfClass:[NSString class]] && [(NSString *)item length] > 0) {
-            [result addObject:(NSString *)item];
+    return set;
+}
+
+static double BCCleanerLockDelay(void) {
+    id v = [BCCleanerDefaults() objectForKey:@"clearafterlockdelay"];
+    if ([v respondsToSelector:@selector(doubleValue)]) return [v doubleValue];
+    return 0.0;
+}
+
+#pragma mark - runtime 辅助
+
+static id BCCall(id receiver, NSString *selName) {
+    if (!receiver || selName.length == 0) return nil;
+    SEL sel = NSSelectorFromString(selName);
+    if (![receiver respondsToSelector:sel]) return nil;
+    @try { return ((id (*)(id, SEL))objc_msgSend)(receiver, sel); }
+    @catch (__unused NSException *e) { return nil; }
+}
+
+static id BCCall1(id receiver, NSString *selName, id arg) {
+    if (!receiver || selName.length == 0) return nil;
+    SEL sel = NSSelectorFromString(selName);
+    if (![receiver respondsToSelector:sel]) return nil;
+    @try { return ((id (*)(id, SEL, id))objc_msgSend)(receiver, sel, arg); }
+    @catch (__unused NSException *e) { return nil; }
+}
+
+static BOOL BCHasMethod(id receiver, NSString *selName) {
+    return receiver && [receiver respondsToSelector:NSSelectorFromString(selName)];
+}
+
+#pragma mark - 原包杀后台核心（switcher 删除 display item）
+
+/// 获取原包 getDeviceDeckMvc 的返回对象：优先各 switcher 协调器上的同名方法。
+static id BCDeviceDeckMvc(void) {
+    NSArray *candidates = @[@"SBMainSwitcherControllerCoordinator",
+                            @"SBSwitcherViewController",
+                            @"SBUIController",
+                            @"SBMainWorkspace"];
+    for (NSString *clsName in candidates) {
+        Class cls = NSClassFromString(clsName);
+        if (!cls) continue;
+        id singleton = BCCall(cls, @"sharedInstance");
+        if (!singleton) singleton = BCCall(cls, @"sharedController");
+        if (!singleton) continue;
+        if (BCHasMethod(singleton, @"getDeviceDeckMvc")) {
+            id mvc = BCCall(singleton, @"getDeviceDeckMvc");
+            if (mvc) return mvc;
         }
-    }
-    return result;
-}
-
-#pragma mark - 安全的 runtime 调用辅助
-
-static id BCCallObject(id receiver, NSString *selectorName) {
-    if (!receiver || selectorName.length == 0) return nil;
-    SEL selector = NSSelectorFromString(selectorName);
-    if (![receiver respondsToSelector:selector]) return nil;
-    @try {
-        return ((id (*)(id, SEL))objc_msgSend)(receiver, selector);
-    } @catch (__unused NSException *exception) {
-        return nil;
-    }
-}
-
-static NSInteger BCCallInteger(id receiver, NSString *selectorName) {
-    if (!receiver || selectorName.length == 0) return -1;
-    SEL selector = NSSelectorFromString(selectorName);
-    if (![receiver respondsToSelector:selector]) return -1;
-    @try {
-        return ((NSInteger (*)(id, SEL))objc_msgSend)(receiver, selector);
-    } @catch (__unused NSException *exception) {
-        return -1;
-    }
-}
-
-static id BCCleanerApplicationController(void) {
-    Class cls = NSClassFromString(@"SBApplicationController");
-    if (!cls) return nil;
-    id controller = BCCallObject(cls, @"sharedInstance");
-    if (controller) return controller;
-    return BCCallObject(cls, @"sharedController");
-}
-
-static NSArray *BCCleanerApplications(void) {
-    id controller = BCCleanerApplicationController();
-    if (!controller) return @[];
-    // 原包走 SBApplicationController 的 allApplications。
-    for (NSString *selectorName in @[@"allApplications", @"applications"]) {
-        SEL selector = NSSelectorFromString(selectorName);
-        if (![controller respondsToSelector:selector]) continue;
-        @try {
-            id result = ((id (*)(id, SEL))objc_msgSend)(controller, selector);
-            if ([result isKindOfClass:[NSArray class]]) return (NSArray *)result;
-        } @catch (__unused NSException *exception) {
-        }
-    }
-    return @[];
-}
-
-static NSString *BCBundleIdentifier(id application) {
-    for (NSString *selectorName in @[@"bundleIdentifier", @"applicationIdentifier", @"identifier"]) {
-        id value = BCCallObject(application, selectorName);
-        if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) {
-            return (NSString *)value;
-        }
+        if (BCHasMethod(singleton, @"allItems")) return singleton;
     }
     return nil;
 }
 
-/// 系统进程一律跳过：杀掉 com.apple.* 会直接导致 SpringBoard 崩溃进安全模式。
-static BOOL BCIsSystemBundle(NSString *bundleID) {
-    if (bundleID.length == 0) return YES;
-    return [bundleID hasPrefix:@"com.apple."];
+static NSString *BCItemBundleID(id item) {
+    id app = BCCall(item, @"application");
+    NSString *bid = app ? BCCall(app, @"bundleIdentifier") : nil;
+    if (![bid isKindOfClass:[NSString class]]) bid = BCCall(item, @"bundleIdentifier");
+    return [bid isKindOfClass:[NSString class]] ? (NSString *)bid : nil;
 }
 
-static NSString *BCCleanerFrontmostBundleID(void) {
-    id controller = BCCleanerApplicationController();
-    id frontmost = nil;
-    for (NSString *selectorName in @[@"frontmostApplication", @"foregroundApplication",
-                                     @"nowFrontmostApplication", @"activeApplication"]) {
-        frontmost = BCCallObject(controller, selectorName);
-        if (frontmost) break;
+/// 原包 0xef928：switcherContentController:deletedDisplayItem:inAppLayout:forReason:
+static BOOL BCDeleteDisplayItem(id mvc, id item) {
+    if (!mvc || !item) return NO;
+    SEL sel = NSSelectorFromString(@"switcherContentController:deletedDisplayItem:inAppLayout:forReason:");
+    if (![mvc respondsToSelector:sel]) return NO;
+    @try {
+        ((void (*)(id, SEL, id, id, id, id))objc_msgSend)(mvc, sel, mvc, item, nil, @"BarCraftClean");
+        return YES;
+    } @catch (__unused NSException *e) {
     }
-    return frontmost ? BCBundleIdentifier(frontmost) : nil;
+    return NO;
 }
 
-/// 终止单个应用：优先 SpringBoard 自身的 killprocess:（与原包 selector 同名），
-/// 再试 terminate，最后回退 kill(pid, SIGTERM)。全部 @try 保护。
-static BOOL BCTerminateApplication(id application, NSString *bundleID) {
-    if (!application) return NO;
-
-    // 1) 原包同名 selector
+/// 兜底：SpringBoard 侧 killprocess: / terminate（原包同名 selector 0x335a58）。
+static BOOL BCKillFallback(id item, NSString *bid) {
+    id app = BCCall(item, @"application");
+    if (!app) return NO;
     SEL killSel = NSSelectorFromString(@"killprocess:");
-    if ([application respondsToSelector:killSel]) {
+    if ([app respondsToSelector:killSel]) {
         @try {
-            ((void (*)(id, SEL, id))objc_msgSend)(application, killSel, @YES);
+            ((void (*)(id, SEL, id))objc_msgSend)(app, killSel, @YES);
             return YES;
-        } @catch (__unused NSException *exception) {
-        }
+        } @catch (__unused NSException *e) {}
     }
-
-    // 2) SpringBoard 常规 terminate
-    for (NSString *selectorName in @[@"terminateWithGracefulReason:", @"terminateWithReason:", @"terminate"]) {
-        SEL selector = NSSelectorFromString(selectorName);
-        if (![application respondsToSelector:selector]) continue;
+    SEL termSel = NSSelectorFromString(@"terminateWithGracefulReason:");
+    if ([app respondsToSelector:termSel]) {
         @try {
-            if ([selectorName isEqualToString:@"terminate"]) {
-                ((void (*)(id, SEL))objc_msgSend)(application, selector);
-            } else {
-                ((void (*)(id, SEL, id))objc_msgSend)(application, selector, @"BarCraft background cleanup");
-            }
+            ((void (*)(id, SEL, id))objc_msgSend)(app, termSel, @"BarCraftClean");
             return YES;
-        } @catch (__unused NSException *exception) {
-        }
-    }
-
-    // 3) 回退：按 pid 发 SIGTERM（绝不 SIGKILL，避免残留状态异常）
-    NSInteger pid = -1;
-    for (NSString *selectorName in @[@"pid", @"processIdentifier", @"applicationProcessIdentifier"]) {
-        pid = BCCallInteger(application, selectorName);
-        if (pid > 1) break;
-    }
-    if (pid > 1 && pid != getpid()) {
-        int result = kill((pid_t)pid, SIGTERM);
-        BCCleanerLog([NSString stringWithFormat:@"terminate %@ pid=%ld result=%d",
-                      bundleID, (long)pid, result]);
-        return result == 0;
+        } @catch (__unused NSException *e) {}
     }
     return NO;
 }
@@ -211,101 +184,112 @@ void BCCleanNow(void) {
     if (!BCCleanerEnabled()) return;
 
     NSSet *whitelist = BCCleanerWhitelist();
-    NSString *frontmostID = BCCleanerFrontmostBundleID();
-    NSUInteger considered = 0;
-    NSUInteger terminated = 0;
+    id mvc = BCDeviceDeckMvc();
+    NSUInteger considered = 0, deleted = 0;
 
-    for (id application in BCCleanerApplications()) {
-        NSString *bundleID = BCBundleIdentifier(application);
-        if (bundleID.length == 0) continue;
-        if ([whitelist containsObject:bundleID]) continue;
-        if (BCIsSystemBundle(bundleID)) continue;
-        if (frontmostID.length > 0 && [frontmostID isEqualToString:bundleID]) continue;
-        considered++;
-        if (BCTerminateApplication(application, bundleID)) terminated++;
+    NSArray *items = mvc && BCHasMethod(mvc, @"allItems") ? BCCall(mvc, @"allItems") : nil;
+    if ([items isKindOfClass:[NSArray class]]) {
+        for (id item in items) {
+            NSString *bid = BCItemBundleID(item);
+            if (bid.length == 0 || [whitelist containsObject:bid]) continue;
+            if ([bid hasPrefix:@"com.apple."]) continue;  // 系统进程绝不碰，防安全模式
+            considered++;
+            if (BCDeleteDisplayItem(mvc, item)) deleted++;
+            else if (BCKillFallback(item, bid)) deleted++;
+        }
     }
 
-    BCCleanerLog([NSString stringWithFormat:@"cleanup considered=%lu terminated=%lu whitelist=%lu ways=%@",
-                  (unsigned long)considered, (unsigned long)terminated,
+    BCCleanerLog([NSString stringWithFormat:@"cleanup considered=%lu deleted=%lu mvc=%@ whitelist=%lu ways=%@",
+                  (unsigned long)considered, (unsigned long)deleted,
+                  mvc ? NSStringFromClass([mvc class]) : @"nil",
                   (unsigned long)whitelist.count, BCCleanerWays()]);
 }
 
-#pragma mark - 触发：状态栏视图手势（不 hook 任何系统方法）
+#pragma mark - 触发 1：hook _UIStatusBar touchesEnded（按钮 / 下拉）
 
-@interface BCCleanerGestureTarget : NSObject
-- (void)onCleanButton:(UITapGestureRecognizer *)recognizer;
-- (void)onCleanPullDown:(UISwipeGestureRecognizer *)recognizer;
-@end
+static IMP gOrigStatusBarTouchesEnded = NULL;
 
-@implementation BCCleanerGestureTarget
-
-- (void)onCleanButton:(UITapGestureRecognizer *)recognizer {
-    if (recognizer.state != UIGestureRecognizerStateRecognized) return;
-    if (!BCCleanerEnabled() || !BCCleanerWayEnabled(@"button")) return;
-    BCCleanerLog(@"trigger: button");
-    BCCleanNow();
-}
-
-- (void)onCleanPullDown:(UISwipeGestureRecognizer *)recognizer {
-    if (recognizer.state != UIGestureRecognizerStateRecognized) return;
-    if (!BCCleanerEnabled() || !BCCleanerWayEnabled(@"pulldown")) return;
-    BCCleanerLog(@"trigger: pulldown");
-    BCCleanNow();
-}
-
-@end
-
-static BCCleanerGestureTarget *BCCleanerTarget(void) {
-    static BCCleanerGestureTarget *target;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ target = [[BCCleanerGestureTarget alloc] init]; });
-    return target;
-}
-
-/// 只把透明触发视图装到 keyWindow 顶部状态栏区域，不覆盖整屏、不改系统视图层级。
-static void BCCleanerInstallOnWindow(UIWindow *window) {
-    if (!window) return;
-    if ([window viewWithTag:BCCleanerBarTag]) return;
-
-    CGFloat width = CGRectGetWidth(window.bounds);
-    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 44.0)];
-    bar.tag = BCCleanerBarTag;
-    bar.backgroundColor = [UIColor clearColor];
-    bar.userInteractionEnabled = YES;
-
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc]
-        initWithTarget:BCCleanerTarget() action:@selector(onCleanButton:)];
-    tap.cancelsTouchesInView = NO;
-    [bar addGestureRecognizer:tap];
-
-    UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc]
-        initWithTarget:BCCleanerTarget() action:@selector(onCleanPullDown:)];
-    swipe.direction = UISwipeGestureRecognizerDirectionDown;
-    swipe.cancelsTouchesInView = NO;
-    [bar addGestureRecognizer:swipe];
-
-    [window addSubview:bar];
-    BCCleanerLog(@"trigger view installed on keyWindow");
-}
-
-static void BCCleanerInstallTriggers(void) {
-    UIWindow *keyWindow = nil;
-    for (UIWindow *window in [UIApplication sharedApplication].windows) {
-        if (window.isKeyWindow) { keyWindow = window; break; }
+static void BCStatusBarTouchesEnded(id self, SEL _cmd, id touches, id event) {
+    // 先无条件透传系统原实现，绝不吞掉系统触摸（安全底线）。
+    if (gOrigStatusBarTouchesEnded) {
+        ((void (*)(id, SEL, id, id))gOrigStatusBarTouchesEnded)(self, _cmd, touches, event);
     }
-    if (!keyWindow) {
-        keyWindow = [UIApplication sharedApplication].keyWindow;
+    if (!BCCleanerEnabled()) return;
+
+    @try {
+        id anyTouch = BCCall(touches, @"anyObject");
+        if (!anyTouch) return;
+        NSValue *locV = BCCall1(anyTouch, @"locationInView:", nil);
+        NSValue *prevV = BCCall(anyTouch, @"previousLocationInView:");
+        CGPoint loc = [locV respondsToSelector:@selector(CGPointValue)] ? [locV CGPointValue] : CGPointZero;
+        CGPoint prev = [prevV respondsToSelector:@selector(CGPointValue)] ? [prevV CGPointValue] : CGPointZero;
+
+        // 下拉：手指从上往下划，终点 Y 明显大于起点 Y
+        CGFloat dy = loc.y - prev.y;
+        if (dy > 30.0 && BCCleanerWayEnabled(@"pulldown")) {
+            BCCleanerLog(@"trigger: pulldown (status bar)");
+            dispatch_async(dispatch_get_main_queue(), ^{ BCCleanNow(); });
+            return;
+        }
+        // 按钮：点击状态栏右侧区域
+        UIView *barView = [self isKindOfClass:[UIView class]] ? (UIView *)self : nil;
+        CGFloat width = barView ? CGRectGetWidth(barView.bounds) : [UIScreen mainScreen].bounds.size.width;
+        if (loc.x > width - 90.0 && BCCleanerWayEnabled(@"button")) {
+            BCCleanerLog(@"trigger: button (status bar right tap)");
+            dispatch_async(dispatch_get_main_queue(), ^{ BCCleanNow(); });
+        }
+    } @catch (__unused NSException *e) {
     }
-    BCCleanerInstallOnWindow(keyWindow);
 }
 
-#pragma mark - 锁屏后触发
+/// 按 Substrate 语义安全安装：自身实现替换，继承方法 addMethod 覆盖，父类不动。
+static void BCInstallStatusBarTouchHook(void) {
+    Class cls = NSClassFromString(@"_UIStatusBar");
+    if (!cls) { BCCleanerLog(@"_UIStatusBar class not found"); return; }
+    SEL sel = NSSelectorFromString(@"touchesEnded:withEvent:");
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) { BCCleanerLog(@"touchesEnded method not found"); return; }
+    const char *types = method_getTypeEncoding(m);
+    gOrigStatusBarTouchesEnded = method_getImplementation(m);
+
+    BOOL own = NO;
+    unsigned int count = 0;
+    Method *list = class_copyMethodList(cls, &count);
+    for (unsigned int i = 0; i < count; i++) {
+        if (method_getName(list[i]) == sel) { own = YES; break; }
+    }
+    free(list);
+    if (own) {
+        method_setImplementation(m, (IMP)BCStatusBarTouchesEnded);
+    } else {
+        if (!class_addMethod(cls, sel, (IMP)BCStatusBarTouchesEnded, types)) {
+            BCCleanerLog(@"class_addMethod touchesEnded failed");
+            gOrigStatusBarTouchesEnded = NULL;
+            return;
+        }
+    }
+    BCCleanerLog(@"status bar touchesEnded hook installed");
+}
+
+#pragma mark - 触发 2：URL scheme system://cleanprocess
+
+static BOOL BCHandleCleanURL(NSURL *url) {
+    NSString *s = url.absoluteString.lowercaseString;
+    if (![s hasPrefix:@"system://cleanprocess"]) return NO;
+    BCCleanerLog(@"trigger: system://cleanprocess");
+    BCCleanNow();
+    return YES;
+}
+
+#pragma mark - 触发 3：屏幕锁定后
 
 static void BCCleanerLockNotification(CFNotificationCenterRef center, void *observer,
                                       CFStringRef name, const void *object,
                                       CFDictionaryRef userInfo) {
     if (!BCCleanerEnabled() || !BCCleanerWayEnabled(@"AFTER_UI_LOCKED")) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    double delay = BCCleanerLockDelay();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.0, delay) * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
         BCCleanerLog(@"trigger: AFTER_UI_LOCKED");
         BCCleanNow();
     });
@@ -314,21 +298,17 @@ static void BCCleanerLockNotification(CFNotificationCenterRef center, void *obse
 void BCCleanerInstall(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
+        BCInstallStatusBarTouchHook();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
                                          BCCleanerLockNotification,
                                          CFSTR("com.apple.springboard.lockcomplete"), NULL,
                                          CFNotificationSuspensionBehaviorDeliverImmediately);
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIWindowDidBecomeKeyNotification
-                                                          object:nil
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(__unused NSNotification *note) {
-            BCCleanerInstallTriggers();
-        }];
-        // 兜底：构造函数后延迟安装一次，覆盖已经是 key 的窗口。
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            BCCleanerInstallTriggers();
-        });
-        BCCleanerLog(@"installed (no SpringBoard method hooks)");
+        BCCleanerLog(@"installed (switcher-based cleaner)");
     });
+}
+
+/// 由 Tweak.x 的 openURL hook 调用；返回 YES 表示已消费。
+BOOL BCCleanerHandleURL(id url) {
+    if (![url isKindOfClass:[NSURL class]]) return NO;
+    return BCHandleCleanURL((NSURL *)url);
 }

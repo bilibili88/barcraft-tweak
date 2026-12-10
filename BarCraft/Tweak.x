@@ -933,6 +933,24 @@ static void BCPowerToastInit(void) {
 }
 %end
 
+#pragma mark - 清理后台 URL scheme（原包 system://cleanprocess）
+
+// 原包 0x12b8c4 通过 system://cleanprocess 触发 delaycleanapps:。
+// SpringBoard 里 URL 由 UIApplication 的 openURL 分发，这里拦截并消费清理 URL。
+%hook UIApplication
+- (BOOL)openURL:(NSURL *)url {
+    if (BCCleanerHandleURL(url)) return YES;
+    return %orig;
+}
+- (BOOL)openURL:(NSURL *)url options:(NSDictionary *)options completionHandler:(void (^)(BOOL))completion {
+    if (BCCleanerHandleURL(url)) {
+        if (completion) completion(YES);
+        return YES;
+    }
+    return %orig;
+}
+%end
+
 #pragma mark - 偏好变化通知
 
 static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observer,
