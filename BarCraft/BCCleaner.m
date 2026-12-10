@@ -632,55 +632,29 @@ static void BCProbeSwitcherTree(void) {
 
 /// 收起 switcher 回桌面（用户方案：点 X 直接复用"点击空白处返回桌面"的系统
 /// 收起动画——纯系统转场，零冲突、绝对流畅；收起完成后清除全部任务）。
-/// 收起方法无固定名，运行时探测一组候选 selector，命中即调（BOOL animate=YES）。
+/// hook15 早期 env dump 的 SBMainSwitcherControllerCoordinator 完整方法表证实
+/// 存在 dismissMainSwitcherNoninteractivelyAnimated:（系统非交互收起路径）。
 static BOOL BCDismissSwitcherAnimated(void) {
     @try {
-        NSMutableArray *hosts = [NSMutableArray array];
         id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
-        if (coord) [hosts addObject:coord];
-        id swWindow = coord ? BCCall(coord, @"mainSwitcherWindow") : nil;
-        id rootVC = swWindow ? BCCall(swWindow, @"rootViewController") : nil;
-        if (rootVC) [hosts addObject:rootVC];
-        id svc = NSClassFromString(@"SBMainSwitcherController");
-        id sctrl = svc ? BCCall(svc, @"sharedInstance") : nil;
-        if (sctrl) [hosts addObject:sctrl];
-
-        // (id, SEL, long) 签名候选：animate=YES
-        NSArray *sel2 = @[@"finishMainSwitcherAnimated:",
-                          @"dismissMainSwitcherAnimated:",
-                          @"hideMainSwitcherAnimated:",
-                          @"closeMainSwitcherAnimated:",
-                          @"deactivateMainSwitcherAnimated:",
-                          @"dismissSwitcherAnimated:",
-                          @"finishSwitcherAnimated:",
-                          @"setMainSwitcherVisible:"];
-        for (id host in hosts) {
-            for (NSString *n in sel2) {
-                SEL s = NSSelectorFromString(n);
-                if (![host respondsToSelector:s]) continue;
-                BCCleanerLog(@"dismiss switcher via %@ on %@", n, NSStringFromClass([host class]));
-                if ([n isEqualToString:@"setMainSwitcherVisible:"]) {
-                    ((void (*)(id, SEL, BOOL))objc_msgSend)(host, s, NO);
-                } else {
-                    ((void (*)(id, SEL, long))objc_msgSend)(host, s, 1);
-                }
-                return YES;
-            }
+        if (!coord) return NO;
+        // 仅在 switcher 可见时收起（桌面/锁屏触发的清理无需收起）
+        if (BCHas(coord, @"isMainSwitcherVisible") && !BCCallBool(coord, @"isMainSwitcherVisible")) {
+            BCCleanerLog(@"dismiss switcher: not visible, skip");
+            return NO;
         }
-        // (id, SEL, long, id) 签名候选：animate=YES, completion=nil
-        NSArray *sel3 = @[@"finishMainSwitcherAnimated:withCompletionHandler:",
-                          @"dismissMainSwitcherAnimated:completion:",
-                          @"dismissMainSwitcherAnimated:withCompletion:",
-                          @"hideMainSwitcherAnimated:completion:"];
-        for (id host in hosts) {
-            for (NSString *n in sel3) {
-                SEL s = NSSelectorFromString(n);
-                if (![host respondsToSelector:s]) continue;
-                BCCleanerLog(@"dismiss switcher via %@ on %@", n, NSStringFromClass([host class]));
-                NSNull *nullObj = [NSNull null];
-                ((void (*)(id, SEL, long, id))objc_msgSend)(host, s, 1, nullObj);
-                return YES;
-            }
+        // 首选：系统非交互收起主 switcher（BOOL animated=YES）
+        SEL sel1 = NSSelectorFromString(@"dismissMainSwitcherNoninteractivelyAnimated:");
+        if ([coord respondsToSelector:sel1]) {
+            BCCleanerLog(@"dismiss switcher via dismissMainSwitcherNoninteractivelyAnimated:YES");
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(coord, sel1, YES);
+            return YES;
+        }
+        SEL sel2 = NSSelectorFromString(@"dismissAllSwitchersNoninteractivelyAnimated:");
+        if ([coord respondsToSelector:sel2]) {
+            BCCleanerLog(@"dismiss switcher via dismissAllSwitchersNoninteractivelyAnimated:YES");
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(coord, sel2, YES);
+            return YES;
         }
         BCCleanerLog(@"dismiss switcher: no selector hit");
         return NO;
