@@ -175,6 +175,7 @@ static BOOL BCIsHomeScreen(void) {
     //    app 界面是具体 app 的 VC。这是最可靠的主屏判定。
     BOOL result = YES;
     NSString *reason = @"unknown";
+    BOOL decided = NO;
     Class rootSceneCls = NSClassFromString(@"SBRootSceneWindow");
     if (rootSceneCls) {
         for (UIWindow *w in [UIApplication sharedApplication].windows) {
@@ -187,9 +188,25 @@ static BOOL BCIsHomeScreen(void) {
             } else {
                 result = NO; reason = [@"root=" stringByAppendingString:cn];
             }
+            decided = YES;
             break;
         }
     }
+    // 真机诊断（hook_6）：SBRootSceneWindow.rootViewController = nil，
+    // 兜底用 SBHomeScreenWindow 可见性（可见=桌面，隐藏=在 app 里）。
+    if (!decided) {
+        Class homeCls = NSClassFromString(@"SBHomeScreenWindow");
+        if (homeCls) {
+            for (UIWindow *w in [UIApplication sharedApplication].windows) {
+                if (![w isKindOfClass:homeCls]) continue;
+                result = !w.hidden;
+                reason = [NSString stringWithFormat:@"homeWindow hid=%d", w.hidden ? 1 : 0];
+                decided = YES;
+                break;
+            }
+        }
+    }
+    if (!decided) reason = @"no-signal";
     if (!gLastHomeKnown || gLastHomeState != result) {
         gLastHomeState = result; gLastHomeKnown = YES;
         BCCleanerLog(@"home: %@ -> %@", reason, result ? @"desktop" : @"app");
@@ -380,6 +397,58 @@ static NSArray *BCRecentAppLayouts(void) {
     return nil;
 }
 
+/// 原包 1:1 主清理路径：对 coordinator 调 delete API（等价原包 killprocess: 的
+/// switcherContentController:deletedDisplayItem:inAppLayout:forReason: 回调，
+/// hook_6 确认 coordinator 实现了该方法）。
+static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
+    id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+    if (!coord) { BCCleanerLog(@"coord: no sharedInstance"); return 0; }
+    NSArray *layouts = BCCall(coord, @"recentAppLayouts");
+    if (![layouts isKindOfClass:[NSArray class]] || layouts.count == 0) {
+        BCCleanerLog(@"coord: no layouts");
+        return 0;
+    }
+    SEL delSel = NSSelectorFromString(@"deleteAppLayoutForDisplayItem:");
+    NSUInteger deleted = 0, idx = 0, skipped = 0;
+    for (id layout in layouts) {
+        BOOL isFirst = (idx == 0);
+        idx++;
+        id di = BCHas(layout, @"displayItem") ? BCCall(layout, @"displayItem") : nil;
+        NSString *bid = BCLayoutBid(layout);
+        if (isFirst) { skipped++; continue; }   // layouts[0] = 最近使用（当前界面）保留
+        if ([bid length] && [bid isEqualToString:frontBid]) { skipped++; continue; }
+        if ([bid length] && [bid hasPrefix:@"com.apple."]) { skipped++; continue; }
+        if ([bid length] && [white containsObject:bid]) { skipped++; continue; }
+        if ([bid length] && BCIsAudioProtected(bid)) { skipped++; continue; }
+        if (di && [coord respondsToSelector:delSel]) {
+            @try {
+                ((void (*)(id, SEL, id))objc_msgSend)(coord, delSel, di);
+                deleted++;
+                BCCleanerLog([NSString stringWithFormat:@"coord-deleted %@ di=%@ idx=%lu",
+                              bid ?: @"(no-bid)", NSStringFromClass([di class]), (unsigned long)(idx-1)]);
+                continue;
+            } @catch (NSException *e) {
+                BCCleanerLog(@"coord delete exception: %@", e.reason);
+            }
+        }
+        // delete API 无效时对该 layout 走 pid kill
+        id app = BCCall(layout, @"application");
+        if (!app) app = BCCall(layout, @"app");
+        int pid = app ? BCAppPid(app) : 0;
+        if (pid > 1 && kill(pid, SIGKILL) == 0) {
+            deleted++;
+            BCCleanerLog([NSString stringWithFormat:@"layout-killed %@ pid=%d", bid ?: @"(no-bid)", pid]);
+        } else {
+            skipped++;
+            BCCleanerLog([NSString stringWithFormat:@"coord-skip %@ di=%@ pid=%d",
+                          bid ?: @"(no-bid)", di ? @"yes" : @"no", pid]);
+        }
+    }
+    BCCleanerLog([NSString stringWithFormat:@"coord: layouts=%lu deleted=%lu skipped=%lu",
+                  (unsigned long)layouts.count, (unsigned long)deleted, (unsigned long)skipped]);
+    return deleted;
+}
+
 static void BCCleanNowInner(void);
 
 void BCCleanNow(void) {
@@ -392,73 +461,82 @@ static void BCCleanNowInner(void) {
     NSSet *white = BCWhitelist();
     NSString *frontBid = BCFrontmostBid();
 
-    // ---- 路径 1（原包 1:1）：recentAppLayouts ----
-    // recentAppLayouts[0] 是最近使用的 app（当前前台），其余为后台。
-    NSArray *layouts = BCRecentAppLayouts();
-    NSString *currentBid = nil;
-    if ([layouts isKindOfClass:[NSArray class]] && layouts.count) {
-        currentBid = BCLayoutBid([layouts objectAtIndex:0]);
-        if (![currentBid length]) {
-            for (id l in layouts) {
-                NSString *b = BCLayoutBid(l);
-                if ([b length]) { currentBid = b; break; }
-            }
-        }
-    }
-    if ([frontBid length]) currentBid = frontBid;
-
+    // ---- 路径 1（原包 1:1 主路径）：coordinator delete API ----
+    // hook_6 真机确认 SBMainSwitcherControllerCoordinator 单例存在，
+    // 且它实现了 deleteAppLayoutForDisplayItem: 与
+    // switcherContentController:deletedDisplayItem:inAppLayout:forReason:（原包
+    // killprocess: 最终走的回调，receiver 就是 coordinator/delegate）。
+    NSUInteger coordDeleted = BCDeleteViaCoordinator(white, frontBid);
     NSUInteger layoutKilled = 0, layoutSkipped = 0;
-    if ([layouts isKindOfClass:[NSArray class]] && layouts.count) {
-        for (id layout in layouts) {
-            NSString *bid = BCLayoutBid(layout);
-            if (![bid length]) continue;
-            if ([bid isEqualToString:currentBid]) { layoutSkipped++; continue; }
-            if ([white containsObject:bid]) { layoutSkipped++; continue; }
-            if ([bid hasPrefix:@"com.apple."]) { layoutSkipped++; continue; }
-            if (BCIsAudioProtected(bid)) { layoutSkipped++; continue; }
-            // layout -> app -> pid
-            id app = BCCall(layout, @"application");
-            if (!app) app = BCCall(layout, @"app");
-            int pid = app ? BCAppPid(app) : 0;
-            if (pid <= 1) { layoutSkipped++; continue; }
-            if (kill(pid, SIGKILL) == 0) {
-                layoutKilled++;
-                BCCleanerLog([NSString stringWithFormat:@"layout-killed %@ pid=%d", bid, pid]);
+
+    // ---- 路径 2：recentAppLayouts -> pid kill（coordinator delete 无效时）----
+    if (coordDeleted == 0) {
+        NSArray *layouts = BCRecentAppLayouts();
+        NSString *currentBid = nil;
+        if ([layouts isKindOfClass:[NSArray class]] && layouts.count) {
+            currentBid = BCLayoutBid([layouts objectAtIndex:0]);
+            if (![currentBid length]) {
+                for (id l in layouts) {
+                    NSString *b = BCLayoutBid(l);
+                    if ([b length]) { currentBid = b; break; }
+                }
+            }
+        }
+        if ([frontBid length]) currentBid = frontBid;
+
+        if ([layouts isKindOfClass:[NSArray class]] && layouts.count) {
+            for (id layout in layouts) {
+                NSString *bid = BCLayoutBid(layout);
+                if (![bid length]) continue;
+                if ([bid isEqualToString:currentBid]) { layoutSkipped++; continue; }
+                if ([white containsObject:bid]) { layoutSkipped++; continue; }
+                if ([bid hasPrefix:@"com.apple."]) { layoutSkipped++; continue; }
+                if (BCIsAudioProtected(bid)) { layoutSkipped++; continue; }
+                // layout -> app -> pid
+                id app = BCCall(layout, @"application");
+                if (!app) app = BCCall(layout, @"app");
+                int pid = app ? BCAppPid(app) : 0;
+                if (pid <= 1) { layoutSkipped++; continue; }
+                if (kill(pid, SIGKILL) == 0) {
+                    layoutKilled++;
+                    BCCleanerLog([NSString stringWithFormat:@"layout-killed %@ pid=%d", bid, pid]);
+                }
             }
         }
     }
 
-    // ---- 路径 2：SBApplicationController 全量 ----
-    id ctrl = BCCall(NSClassFromString(@"SBApplicationController"), @"sharedInstance");
-    NSArray *apps = nil;
-    for (NSString *key in @[@"applicationsWithIndicatedBackground", @"allApplications"]) {
-        id v = BCCall(ctrl, key);
-        if ([v isKindOfClass:[NSArray class]]) { apps = (NSArray *)v; break; }
-    }
+    // ---- 路径 3：SBApplicationController 全量（前两条都无效时）----
     NSUInteger killed = 0, skipped = 0, noPid = 0;
-    for (id app in apps) {
-        NSString *bid = BCCall(app, @"bundleIdentifier");
-        if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
-        if ([currentBid length] && [bid isEqualToString:currentBid]) { skipped++; continue; }  // 当前 app 不杀
-        if ([frontBid length] && [bid isEqualToString:frontBid]) { skipped++; continue; }    // 前台 app 不杀
-        if ([bid hasPrefix:@"com.apple."]) { skipped++; continue; }        // 系统进程不碰
-        if ([white containsObject:bid]) { skipped++; continue; }            // 白名单
-        if (BCIsAudioProtected(bid)) { skipped++; continue; }               // 播放/录音保护
-        int pid = BCAppPid(app);
-        if (pid <= 1) { noPid++; continue; }
-        if (kill(pid, SIGKILL) == 0) {
-            killed++;
-            BCCleanerLog([NSString stringWithFormat:@"killed %@ pid=%d", bid, pid]);
+    NSArray *apps = nil;
+    if (coordDeleted == 0 && layoutKilled == 0) {
+        id ctrl = BCCall(NSClassFromString(@"SBApplicationController"), @"sharedInstance");
+        for (NSString *key in @[@"applicationsWithIndicatedBackground", @"allApplications"]) {
+            id v = BCCall(ctrl, key);
+            if ([v isKindOfClass:[NSArray class]]) { apps = (NSArray *)v; break; }
+        }
+        for (id app in apps) {
+            NSString *bid = BCCall(app, @"bundleIdentifier");
+            if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
+            if ([frontBid length] && [bid isEqualToString:frontBid]) { skipped++; continue; }
+            if ([bid hasPrefix:@"com.apple."]) { skipped++; continue; }
+            if ([white containsObject:bid]) { skipped++; continue; }
+            if (BCIsAudioProtected(bid)) { skipped++; continue; }
+            int pid = BCAppPid(app);
+            if (pid <= 1) { noPid++; continue; }
+            if (kill(pid, SIGKILL) == 0) {
+                killed++;
+                BCCleanerLog([NSString stringWithFormat:@"killed %@ pid=%d", bid, pid]);
+            }
         }
     }
     // 兜底层：SBApplication 拿不到 pid 时，用进程枚举杀
     NSUInteger enumKilled = 0;
-    if (killed == 0) {
+    if (coordDeleted == 0 && killed == 0 && layoutKilled == 0) {
         enumKilled = BCKillByLaunchServices(white, frontBid);
     }
-    BCCleanerLog([NSString stringWithFormat:@"cleanup layoutKilled=%lu killed=%lu enumKilled=%lu skipped=%lu noPid=%lu current=%@ front=%@ apps=%lu",
-                  (unsigned long)layoutKilled, (unsigned long)killed, (unsigned long)enumKilled, (unsigned long)skipped,
-                  (unsigned long)noPid, currentBid ?: @"(unknown)", frontBid ?: @"(home)",
+    BCCleanerLog([NSString stringWithFormat:@"cleanup coordDeleted=%lu layoutKilled=%lu killed=%lu enumKilled=%lu skipped=%lu noPid=%lu front=%@ apps=%lu",
+                  (unsigned long)coordDeleted, (unsigned long)layoutKilled, (unsigned long)killed, (unsigned long)enumKilled, (unsigned long)skipped,
+                  (unsigned long)noPid, frontBid ?: @"(home)",
                   (unsigned long)([apps isKindOfClass:[NSArray class]] ? apps.count : 0)]);
 }
 
@@ -625,22 +703,104 @@ extern void MSHookMessageEx(Class cls, SEL sel, IMP newImp, IMP *outOrig);
 
 static void (*bcOrigSwitcherDidMove)(id, SEL) = NULL;
 
+/// 最近一次进入窗口的 SBSwitcherAppSuggestionContentView 实例（供偏好变化时刷新）。
+static id gSwitcherSuggestionView = nil;
+
+/// 原包 1:1（IMP 0x32fb0 + 0x33420）：cleanbtn 是 SBSwitcherAppSuggestionContentView
+/// 的子视图，用 animateWithDuration 做 alpha 显隐；didMoveToWindow window==nil
+/// （离开/关后台）-> alpha 0 立即消失，非 nil（进入）-> 按开关显示。
+static void BCSwitcherSetBtnAlpha(id selfView, CGFloat alpha) {
+    @try {
+        void (^anim)(void) = ^{ ((UIView *)selfView).alpha = alpha; };
+        [UIView animateWithDuration:0.2 animations:anim];
+    } @catch (NSException *e) {
+        BCCleanerLog(@"btn alpha exception: %@", e.reason);
+    }
+}
+
+static UIButton *BCSwitcherCleanBtn(id selfView) {
+    static char kBtnKey;
+    UIButton *btn = objc_getAssociatedObject(selfView, &kBtnKey);
+    if (!btn) {
+        btn = [UIButton buttonWithType:UIButtonTypeCustom];
+        btn.tag = kBCCleanButtonTag;
+        CGFloat s = 44.0;
+        btn.layer.cornerRadius = s / 2.0;
+        btn.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.55];
+        btn.tintColor = [UIColor whiteColor];
+        UIImage *x = [UIImage systemImageNamed:@"xmark"];
+        if (x) [btn setImage:x forState:UIControlStateNormal];
+        else [btn setTitle:@"✕" forState:UIControlStateNormal];
+        [btn addTarget:BCProxy() action:@selector(bcCleanTapped)
+          forControlEvents:UIControlEventTouchUpInside];
+        // 按钮上向下滑动同样触发清理（下拉方式）
+        UISwipeGestureRecognizer *sw = [[UISwipeGestureRecognizer alloc]
+            initWithTarget:BCProxy() action:@selector(bcCleanSwipeDown:)];
+        sw.direction = UISwipeGestureRecognizerDirectionDown;
+        [btn addGestureRecognizer:sw];
+        objc_setAssociatedObject(selfView, &kBtnKey, btn, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        BCCleanerLog(@"switcher cleanbtn created on %@", NSStringFromClass([selfView class]));
+    }
+    if (![btn superview]) {
+        CGFloat w = ((UIView *)selfView).bounds.size.width;
+        CGFloat h = ((UIView *)selfView).bounds.size.height;
+        btn.frame = CGRectMake((w - 44.0) / 2.0, h - 92.0, 44.0, 44.0);
+        // 原包 0x33420: new -> setCleanbtn: -> addTarget -> insertSubview:atIndex:
+        [(UIView *)selfView addSubview:btn];
+    }
+    // 位置随容器尺寸刷新（旋转/布局变化）
+    CGFloat w2 = ((UIView *)selfView).bounds.size.width;
+    CGFloat h2 = ((UIView *)selfView).bounds.size.height;
+    btn.frame = CGRectMake((w2 - 44.0) / 2.0, h2 - 92.0, 44.0, 44.0);
+    return btn;
+}
+
+static void BCSwitcherRefresh(id selfView) {
+    // 原包判定：cleanrecentlyapp 开 + button 方式 才显示
+    BOOL show = BCCleanerEnabled() && BCButtonWayEnabled();
+    UIWindow *w = ((UIView *)selfView).window;
+    if (!w || !show) {
+        BCSwitcherSetBtnAlpha(selfView, 0.0);
+        return;
+    }
+    UIButton *btn = BCSwitcherCleanBtn(selfView);
+    btn.alpha = 1.0;
+    btn.hidden = NO;
+    [((UIView *)selfView) bringSubviewToFront:btn];
+    BCCleanerLog(@"switcher cleanbtn shown (enabled=1 window=%@)",
+                 NSStringFromClass([w class]));
+}
+
 static void BCSwitcherDidMoveHook(id self, SEL _cmd) {
     // 1:1：第一条语义动作就是调用原实现（普通函数指针调用，与原包 blr x8 一致）
     if (bcOrigSwitcherDidMove) bcOrigSwitcherDidMove(self, _cmd);
-    // 原包语义：window==nil = 离开界面 -> 立即隐藏；进入窗口交给 tick 按桌面判定刷新
+    // 原包语义：window==nil = 离开界面 -> alpha 0 立即消失；非 nil -> 判定显隐
     @try {
         if (![self isKindOfClass:[UIView class]]) return;
+        gSwitcherSuggestionView = self;
         UIWindow *w = ((UIView *)self).window;
         if (!w) {
-            BCSetBtnVisible(NO);
+            BCSwitcherSetBtnAlpha(self, 0.0);
             BCCleanerLog(@"switcher didMoveToWindow: left window -> hide");
         } else {
+            BCSwitcherRefresh(self);
             BCCleanerLog(@"switcher didMoveToWindow: entered %@",
                          NSStringFromClass([w class]));
         }
     } @catch (NSException *e) {
         BCCleanerLog(@"switcher didMove exception: %@", e.reason);
+    }
+}
+
+/// 偏好变化 / 键盘窗口就绪时刷新一次已存在的 switcher 视图按钮。
+static void BCSwitcherRefreshExisting(void) {
+    @try {
+        if (gSwitcherSuggestionView && [gSwitcherSuggestionView isKindOfClass:[UIView class]]
+            && ((UIView *)gSwitcherSuggestionView).window) {
+            BCSwitcherRefresh(gSwitcherSuggestionView);
+        }
+    } @catch (NSException *e) {
+        BCCleanerLog(@"refresh existing exception: %@", e.reason);
     }
 }
 
@@ -660,13 +820,10 @@ static void BCInstallSwitcherHook(void) {
 @end
 @implementation BCCleanerTicker
 - (void)tick {
-    // 任何异常都必须被拦住：SpringBoard 崩溃会直接进安全模式。
+    // 仅保留桌面状态诊断日志（状态变化才写文件）；X 显隐由 switcher didMoveToWindow
+    // hook 驱动（原包 1:1），不再依赖轮询。
     @try {
-        // 只要「清理后台应用」总开关或 button 触发方式任一为真就显示 X，
-        // 避免偏好写入与读取时序不一致导致按钮永远不出现。
-        BOOL enabled = BCCleanerEnabled() || BCButtonWayEnabled();
-        if (!enabled) { BCSetBtnVisible(NO); return; }
-        BCSetBtnVisible(!BCIsHomeScreen());
+        BCIsHomeScreen();
     } @catch (NSException *e) {
         BCCleanerLog(@"tick exception: %@", e.reason);
     }
@@ -702,23 +859,26 @@ void BCCleanerInstall(void) {
             BCLockCallback, CFSTR("com.apple.springboard.lockcomplete"), NULL,
             CFNotificationSuspensionBehaviorDeliverImmediately);
 
-        // CADisplayLink：只在状态切换时更新 UI，返回桌面立即隐藏
+        // 真机诊断（hook_6）：SBRootSceneWindow.rootViewController = nil，宿主窗口
+        // X 永远不可见且被 SBMainSwitcherWindow(lvl=5) 盖住 -> 废弃 host-window X，
+        // X 改为原包 1:1 挂在 SBSwitcherAppSuggestionContentView 上（上面的 hook）。
+        // 这里只保留桌面状态日志（每秒一次、仅状态变化时写文件）。
         BCCleanerTicker *ticker = [BCCleanerTicker new];
         CADisplayLink *link = [CADisplayLink displayLinkWithTarget:ticker selector:@selector(tick)];
-        if ([link respondsToSelector:@selector(setPreferredFramesPerSecond:)]) link.preferredFramesPerSecond = 6;
+        if ([link respondsToSelector:@selector(setPreferredFramesPerSecond:)]) link.preferredFramesPerSecond = 1;
         [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
 
         [[NSNotificationCenter defaultCenter] addObserverForName:UIWindowDidBecomeKeyNotification
             object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *n) {
-            BCInstallPullDown(); [ticker tick];
+            BCInstallPullDown(); BCSwitcherRefreshExisting();
         }];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0*NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{ BCInstallPullDown(); [ticker tick]; });
+                       dispatch_get_main_queue(), ^{ BCInstallPullDown(); BCSwitcherRefreshExisting(); });
         [[NSNotificationCenter defaultCenter] addObserverForName:@"com.research.barcraft.prefs.changed"
             object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *n) {
-            BCInstallPullDown(); [ticker tick];
+            BCInstallPullDown(); BCSwitcherRefreshExisting();
         }];
-        BCCleanerLog(@"installed (host-window cleanbtn + pid-kill cleaner + diagnostics)");
+        BCCleanerLog(@"installed (switcher-view cleanbtn 1:1 + coordinator delete + pid-kill fallbacks)");
     });
 }
 
