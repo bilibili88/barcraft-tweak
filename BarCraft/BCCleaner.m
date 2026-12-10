@@ -536,10 +536,20 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
             if ([bid isEqualToString:@"com.apple.springboard"]) continue; // 原包无 com.apple 过滤，仅保留 springboard 自身保护
             if ([white containsObject:bid]) continue;
             if (BCIsAudioProtected(bid)) continue;
+            // 关键性能修复：这台设备 applicationsWithIndicatedBackground 返回全部已安装
+            // app（hook9 日志 apps=249），对 not running 的也调 _deleteAppLayouts...
+            // 导致 249 次删除调用 + 系统布局动画叠加 = 界面卡死。只删真正在跑的
+            // （applicationState != NotRunning(0)），运行中的通常只有几个到十几个。
+            uintptr_t st = 0;
+            SEL stSel = NSSelectorFromString(@"applicationState");
+            if ([app respondsToSelector:stSel]) {
+                st = (uintptr_t)((id (*)(id, SEL))objc_msgSend)(app, stSel);
+                if (st == 0) continue;
+            }
             @try {
                 ((void (*)(id, SEL, id))objc_msgSend)(coord, delBidSel, bid);
                 deleted++;
-                BCCleanerLog([NSString stringWithFormat:@"coord-bid-deleted %@", bid]);
+                BCCleanerLog([NSString stringWithFormat:@"coord-bid-deleted %@ state=%lu", bid, (unsigned long)st]);
             } @catch (NSException *e) {
                 BCCleanerLog(@"deleteBid exception %@: %@", bid, e.reason);
             }
@@ -576,28 +586,32 @@ static void BCAnimateCardsLeft(void) {
             UIView *v = [stack lastObject];
             [stack removeLastObject];
             for (UIView *sub in v.subviews) {
-                NSString *cn = NSStringFromClass([sub class]);
-                BOOL match = (cardCls && [sub isKindOfClass:cardCls]) || [cn containsString:@"AppLayout"];
-                if (match) [cards addObject:sub];
+                // 只取精确类的最外层卡片（父视图同类则跳过）。
+                // v1.6.20 的 containsString:@"AppLayout" 把卡片嵌套子视图也匹配了
+                // （15~19 张），transform 层层叠加导致卡片被挤压变形（真机截图证实）。
+                if (cardCls && [sub isKindOfClass:cardCls] && ![sub.superview isKindOfClass:cardCls]) {
+                    [cards addObject:sub];
+                }
                 [stack addObject:sub];
             }
         }
-        // 两轮放宽：精确类名没找到时，按卡片尺寸兜底（宽>120 高>180 且小于全屏）
         if (cards.count == 0) {
-            CGFloat sw = [UIScreen mainScreen].bounds.size.width;
-            CGFloat sh = [UIScreen mainScreen].bounds.size.height;
+            // 设备上无 SBSwitcherAppLayoutView 时保守 fallback：AppLayoutView 后缀
+            // （不会误匹配 AppLayoutManager / AppLayoutContainerView），父视图同类跳过。
             NSMutableArray *stack2 = [NSMutableArray arrayWithObject:base];
             while (stack2.count) {
                 UIView *v = [stack2 lastObject];
                 [stack2 removeLastObject];
                 for (UIView *sub in v.subviews) {
-                    CGFloat w = sub.frame.size.width, h = sub.frame.size.height;
-                    if (w > 120 && h > 180 && w < sw && h < sh) [cards addObject:sub];
+                    if ([NSStringFromClass([sub class]) hasSuffix:@"AppLayoutView"]
+                        && ![sub.superview isKindOfClass:[sub class]]) {
+                        [cards addObject:sub];
+                    }
                     [stack2 addObject:sub];
                 }
             }
         }
-        if (cards.count == 0) { BCCleanerLog(@"cards-anim: no cards found"); return; }
+        if (cards.count == 0) { BCCleanerLog(@"cards-anim: no cards found (rely on system anim)"); return; }
         CGFloat dx = -([UIScreen mainScreen].bounds.size.width * 0.75 + 60.0);
         [UIView animateWithDuration:0.28
                               delay:0.0
