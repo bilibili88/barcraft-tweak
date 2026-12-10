@@ -32,7 +32,12 @@
 static NSString *const BCCleanerSuite = @"com.research.barcraft.prefs";
 static NSInteger const kBCCleanButtonTag = 0x42434C42; // "BCLB"
 
-@class BCCleanerGestureProxy; // 前置声明：按钮 target 在下方定义
+/// 触发代理（按钮点击 / 下拉手势 target），实现在文件下方。
+@interface BCCleanerGestureProxy : NSObject
++ (instancetype)shared;
+- (void)cleanButtonTapped;
+- (void)cleanPullDown:(UISwipeGestureRecognizer *)g;
+@end
 
 #pragma mark - 偏好
 
@@ -267,13 +272,7 @@ static void BCShowCleanButton(void) {
     [window bringSubviewToFront:btn];
 }
 
-#pragma mark - 触发代理（按钮点击 / 下拉手势 target）
-
-@interface BCCleanerGestureProxy : NSObject
-+ (instancetype)shared;
-- (void)cleanButtonTapped;
-- (void)cleanPullDown:(UISwipeGestureRecognizer *)g;
-@end
+#pragma mark - 触发代理实现
 
 @implementation BCCleanerGestureProxy
 + (instancetype)shared {
