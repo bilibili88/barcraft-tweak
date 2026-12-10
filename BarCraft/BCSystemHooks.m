@@ -192,8 +192,9 @@ static BOOL BCSIsPasteAlert(id alertItem) {
 
     id requester = nil;
     @try {
-        if ([alertItem respondsToSelector:NSSelectorFromString(@"requesterIdentifier")]) {
-            requester = [alertItem requesterIdentifier];
+        SEL requesterSel = NSSelectorFromString(@"requesterIdentifier");
+        if ([alertItem respondsToSelector:requesterSel]) {
+            requester = ((id (*)(id, SEL))objc_msgSend)(alertItem, requesterSel);
         }
     } @catch (NSException *exception) {
         requester = nil;
@@ -233,8 +234,9 @@ static id BCSPostPresentable(id self, SEL _cmd, id specification, id options, id
     if (BCSPasteAlertEnabled()) {
         id requester = nil;
         @try {
-            if ([specification respondsToSelector:NSSelectorFromString(@"requesterIdentifier")]) {
-                requester = [specification requesterIdentifier];
+            SEL requesterSel = NSSelectorFromString(@"requesterIdentifier");
+            if ([specification respondsToSelector:requesterSel]) {
+                requester = ((id (*)(id, SEL))objc_msgSend)(specification, requesterSel);
             }
         } @catch (NSException *exception) {
             requester = nil;
