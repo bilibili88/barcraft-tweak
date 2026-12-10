@@ -36,6 +36,10 @@
 #import <unistd.h>
 #import <stdio.h>
 #import <time.h>
+#import <sys/sysctl.h>
+#import <sys/types.h>
+#import <sys/proc.h>
+#import <libproc.h>
 
 static NSString *const BCCleanerSuite = @"com.research.barcraft.prefs";
 static NSInteger const kBCCleanButtonTag = 0x42434C42; // "BCLB"
@@ -188,10 +192,85 @@ static int BCAppPid(id app) {
             if (pid > 1) return pid;
         } @catch (__unused NSException *e) {}
     }
-    // ivar 兜底
-    Ivar iv = class_getInstanceVariable([app class], "_pid");
-    if (iv) return object_getIvar(app, iv) ? ((int (*)(id, SEL))objc_msgSend)(object_getIvar(app, iv), NSSelectorFromString(@"intValue")) : 0;
     return 0;
+}
+
+#pragma mark - 进程枚举兜底（sysctl，不依赖 SpringBoard 私有 API）
+
+
+/// 枚举所有正在运行的 pid。
+static NSArray *BCAllRunningPids(void) {
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0 };
+    size_t len = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) != 0 || len == 0) return @[];
+    int count = (int)(len / sizeof(struct kinfo_proc));
+    if (count <= 0) return @[];
+    struct kinfo_proc *procs = (struct kinfo_proc *)calloc((size_t)count, sizeof(struct kinfo_proc));
+    if (!procs) return @[];
+    NSMutableArray *out = [NSMutableArray array];
+    if (sysctl(mib, 4, procs, &len, NULL, 0) == 0) {
+        int n = (int)(len / sizeof(struct kinfo_proc));
+        for (int i = 0; i < n; i++) {
+            if (procs[i].kp_proc.p_pid > 1) [out addObject:@(procs[i].kp_proc.p_pid)];
+        }
+    }
+    free(procs);
+    return out;
+}
+
+/// 取 pid 的可执行路径（用户 app 位于 /private/var/containers/Bundle/Application/...）。
+static NSString *BCPidExecutablePath(pid_t pid) {
+    char buf[PROC_PIDPATHINFO_MAXSIZE];
+    int size = proc_pidpath(pid, buf, sizeof(buf));
+    if (size <= 0) return nil;
+    return [NSString stringWithUTF8String:buf];
+}
+
+/// 是否为用户安装的 app（容器里的 .app）。
+static NSString *BCPidAppBundlePath(pid_t pid) {
+    NSString *path = BCPidExecutablePath(pid);
+    if (![path length]) return nil;
+    NSRange r = [path rangeOfString:@"/.app/"];
+    if (r.location == NSNotFound) {
+        if ([path hasSuffix:@".app"]) return path;
+        return nil;
+    }
+    NSString *appPath = [path substringToIndex:r.location + 5]; // 含 ".app"
+    return appPath;
+}
+
+/// 从 app 可执行路径反查 bundleIdentifier（读 Info.plist）。
+static NSString *BCBidFromAppPath(NSString *appPath) {
+    if (![appPath length]) return nil;
+    NSString *plist = [appPath stringByAppendingPathComponent:@"Info.plist"];
+    NSData *d = [NSData dataWithContentsOfFile:plist];
+    if (!d) return nil;
+    id plistObj = [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL];
+    if (![plistObj isKindOfClass:[NSDictionary class]]) return nil;
+    id bid = ((NSDictionary *)plistObj)[@"CFBundleIdentifier"];
+    return [bid isKindOfClass:[NSString class]] ? (NSString *)bid : nil;
+}
+
+/// 兜底清理层：枚举进程，杀掉所有后台用户 app。
+static NSUInteger BCKillByProcessEnum(NSSet *white, NSString *frontBid) {
+    NSUInteger killed = 0;
+    for (id pidObj in BCAllRunningPids()) {
+        pid_t pid = (pid_t)[pidObj intValue];
+        if (pid <= 1) continue;
+        NSString *appPath = BCPidAppBundlePath(pid);
+        if (![appPath length]) continue;                    // 非 app 进程（系统/daemon）不碰
+        NSString *bid = BCBidFromAppPath(appPath);
+        if (![bid length]) continue;
+        if ([bid isEqualToString:frontBid]) continue;      // 前台 app 不杀
+        if ([bid hasPrefix:@"com.apple."]) continue;        // 系统 app 不碰
+        if ([white containsObject:bid]) continue;           // 白名单
+        if (BCIsAudioProtected(bid)) continue;              // 播放/录音保护
+        if (kill(pid, SIGKILL) == 0) {
+            killed++;
+            BCCleanerLog([NSString stringWithFormat:@"enum-killed %@ pid=%d", bid, pid]);
+        }
+    }
+    return killed;
 }
 
 void BCCleanNow(void) {
@@ -204,7 +283,7 @@ void BCCleanNow(void) {
         id v = BCCall(ctrl, key);
         if ([v isKindOfClass:[NSArray class]]) { apps = (NSArray *)v; break; }
     }
-    NSUInteger killed = 0, skipped = 0;
+    NSUInteger killed = 0, skipped = 0, noPid = 0;
     for (id app in apps) {
         NSString *bid = BCCall(app, @"bundleIdentifier");
         if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) continue;
@@ -213,16 +292,21 @@ void BCCleanNow(void) {
         if ([white containsObject:bid]) { skipped++; continue; }            // 白名单
         if (BCIsAudioProtected(bid)) { skipped++; continue; }               // 播放/录音保护
         int pid = BCAppPid(app);
-        if (pid <= 1) continue;
-        // 真正终止进程
+        if (pid <= 1) { noPid++; continue; }
         if (kill(pid, SIGKILL) == 0) {
             killed++;
             BCCleanerLog([NSString stringWithFormat:@"killed %@ pid=%d", bid, pid]);
         }
     }
-    BCCleanerLog([NSString stringWithFormat:@"cleanup killed=%lu skipped=%lu front=%@ total=%lu",
-                  (unsigned long)killed, (unsigned long)skipped,
-                  frontBid ?: @"(home)", (unsigned long)([apps isKindOfClass:[NSArray class]] ? apps.count : 0)]);
+    // 兜底层：SBApplication 拿不到 pid 时，用进程枚举杀
+    NSUInteger enumKilled = 0;
+    if (killed == 0) {
+        enumKilled = BCKillByProcessEnum(white, frontBid);
+    }
+    BCCleanerLog([NSString stringWithFormat:@"cleanup killed=%lu enumKilled=%lu skipped=%lu noPid=%lu front=%@ apps=%lu",
+                  (unsigned long)killed, (unsigned long)enumKilled, (unsigned long)skipped,
+                  (unsigned long)noPid, frontBid ?: @"(home)",
+                  (unsigned long)([apps isKindOfClass:[NSArray class]] ? apps.count : 0)]);
 }
 
 #pragma mark - X 按钮（非桌面 app 显示，桌面立即隐藏）
@@ -396,4 +480,10 @@ BOOL BCCleanerHandleURL(id url) {
     BCCleanerLog(@"trigger: system://cleanprocess");
     BCCleanNow();
     return YES;
+}
+
+void BCCleanerHandleStatusBarPullDown(void) {
+    if (!BCCleanerEnabled() || !BCPulldownWayEnabled()) return;
+    BCCleanerLog(@"trigger: statusbar pulldown");
+    BCCleanNow();
 }

@@ -233,8 +233,9 @@ static void BCRegisterPrefsObserver(void);
 ///   - applyUpdate:toDisplayItem:    把更新应用到单个 display item
 ///   - canEnableDisplayItem:fromData: 控制 item 启用（系统图标开关）
 ///   - layoutSubviews                视图布局完成后兜底注册
-/// 时间项用 shortTimeDisplayIdentifier / itemWithIdentifier: 精确定位，
-/// 而不是遍历 view tree 找冒号文本（那会命中锁屏大时间等其它 label，导致不生效）。
+/// 状态栏下拉手势的起点（用于判定向下位移）。
+static CGPoint BCStatusBarTouchBegin = {0, 0};
+
 %hook _UIStatusBar
 
 - (void)layoutSubviews {
@@ -262,6 +263,28 @@ static void BCRegisterPrefsObserver(void);
         return;
     }
     %orig;
+}
+
+/// 状态栏下拉手势 -> 清理后台应用（原包 1.5.9 起沿用状态栏触摸判定；
+/// 1.6.3 起改由 BCCleaner 统一处理触发方式）。
+- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
+    for (UITouch *t in touches) {
+        BCStatusBarTouchBegin = [t locationInView:self];
+        break;
+    }
+    %orig;
+}
+
+- (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
+    %orig;
+    for (UITouch *t in touches) {
+        CGPoint p = [t locationInView:self];
+        // 起点在状态栏内、向下位移超过 24pt -> 视为下拉
+        if (BCStatusBarTouchBegin.y >= 0.0 && (p.y - BCStatusBarTouchBegin.y) > 24.0) {
+            BCCleanerHandleStatusBarPullDown();
+            break;
+        }
+    }
 }
 
 %end

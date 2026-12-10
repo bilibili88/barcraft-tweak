@@ -10,3 +10,6 @@ void BCCleanNow(void);
 
 /// Handle system://cleanprocess URL. Returns YES if consumed.
 BOOL BCCleanerHandleURL(id url);
+
+/// Trigger a cleanup pass from a status-bar pull-down gesture.
+void BCCleanerHandleStatusBarPullDown(void);
