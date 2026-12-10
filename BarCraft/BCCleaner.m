@@ -618,15 +618,71 @@ static void BCProbeSwitcherTree(void) {
     }
 }
 
+/// 关闭动画 v1.6.24（hook13 tree dump 定位真实卡片 = SBAppSwitcherPageView，
+/// 每页一张全屏 frame + 系统 transform scale 缩小显示）：
+///   - 逐页交错（每页 delay 0.05s）0.25s 左移 0.55 页宽 + 淡出 = 原版"逐个滑出"
+///   - 安全护栏：只对「系统未在动画它（layer.animationKeys 空）+ window 非空 +
+///     父视图不同类」的 page 动；不碰 header/accessory（系统正在动画，v1.6.22 崩因）
+///   - 0.35s 动画全部完成后才同步执行删除（删除单 runloop 迭代完成，无重入）
+static void BCAnimateCardsLeft(void) {
+    @try {
+        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+        if (!coord) return;
+        id swWindow = BCCall(coord, @"mainSwitcherWindow");
+        id root = swWindow ? BCCall(swWindow, @"rootViewController") : nil;
+        if (!root) return;
+        UIView *base = nil;
+        if ([root isKindOfClass:[UIView class]]) base = root;
+        else { id v = BCCall(root, @"view"); if ([v isKindOfClass:[UIView class]]) base = v; }
+        if (!base) return;
+
+        Class pageCls = NSClassFromString(@"SBAppSwitcherPageView");
+        if (!pageCls) { BCCleanerLog(@"cards-anim: SBAppSwitcherPageView missing"); return; }
+        NSMutableArray *pages = [NSMutableArray array];
+        NSMutableArray *stack = [NSMutableArray arrayWithObject:base];
+        while (stack.count) {
+            UIView *v = [stack lastObject];
+            [stack removeLastObject];
+            for (UIView *sub in v.subviews) {
+                if ([sub isKindOfClass:pageCls] && ![sub.superview isKindOfClass:pageCls]) {
+                    [pages addObject:sub];
+                }
+                [stack addObject:sub];
+            }
+        }
+        if (pages.count == 0) { BCCleanerLog(@"cards-anim: no pages found"); return; }
+        CGFloat pw = [UIScreen mainScreen].bounds.size.width;
+        CGFloat dx = -(pw * 0.55 + 40.0);
+        NSUInteger n = 0;
+        for (UIView *pg in pages) {
+            if (pg.window == nil) continue;
+            if (pg.layer.animationKeys.count > 0) continue; // 系统正在动画它，跳过
+            CGFloat delay = 0.05 * n++;
+            [UIView animateWithDuration:0.25
+                                  delay:delay
+                                options:(UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState)
+                             animations:^{
+                pg.transform = CGAffineTransformTranslate(pg.transform, dx, 0);
+                pg.alpha = 0.0;
+            } completion:nil];
+        }
+        BCCleanerLog(@"cards-anim: %lu pages slide left (of %lu)", (unsigned long)n, (unsigned long)pages.count);
+    } @catch (NSException *e) {
+        BCCleanerLog(@"cards-anim exception: %@", e.reason);
+    }
+}
+
 void BCCleanNow(void) {
     if (!BCCleanerEnabled() && !BCButtonWayEnabled() && !BCPulldownWayEnabled() && !BCLockWayEnabled()) return;
     @try {
-        // hook12 证实：对 switcher 内部视图做手动动画会与删除引发的系统转场冲突崩溃。
-        // 手动动画已移除，关闭动画交给系统删除 API 自带（delegate delete /
-        // _deleteAppLayoutsMatchingBundleIdentifier: 的移除动画）。
-        BCProbeSwitcherTree();
-        BCCleanNowInner();
-    } @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
+        BCAnimateCardsLeft();
+        // 动画最长 0.05*(n-1)+0.25s，0.4s 后同步删除（单 runloop 迭代完成，无重入）
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.40 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            @try { BCCleanNowInner(); }
+            @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
+        });
+    } @catch (NSException *e) { BCCleanerLog(@"clean-anim exception: %@", e.reason); }
 }
 
 static void BCCleanNowInner(void) {
