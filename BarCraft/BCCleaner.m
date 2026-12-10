@@ -114,6 +114,27 @@ static id BCCall1(id r, NSString *sel, id a) {
 }
 static BOOL BCHas(id r, NSString *sel) { return r && [r respondsToSelector:NSSelectorFromString(sel)]; }
 
+/// 与 BCSystemHooks 一致的安全换 IMP：
+///   - 类自身实现了该方法  -> method_setImplementation
+///   - 方法继承自父类      -> class_addMethod 在本类加覆盖，父类 IMP 不动
+/// （1.5.6 安全模式的根因就是替换了父类方法。）
+static IMP BCInstallHook(Class cls, NSString *selectorName, IMP newIMP) {
+    if (cls == Nil) return NULL;
+    SEL sel = NSSelectorFromString(selectorName);
+    if (sel == NULL) return NULL;
+    Method m = class_getInstanceMethod(cls, sel);
+    if (m == NULL) return NULL;
+    IMP orig = method_getImplementation(m);
+    const char *types = method_getTypeEncoding(m);
+    BOOL own = NO;
+    unsigned int n = 0; Method *list = class_copyMethodList(cls, &n);
+    for (unsigned int i = 0; i < n; i++) if (method_getName(list[i]) == sel) { own = YES; break; }
+    if (list) free(list);
+    if (own) method_setImplementation(m, newIMP);
+    else if (!class_addMethod(cls, sel, newIMP, types)) return NULL;
+    return orig;
+}
+
 #pragma mark - 前台 app 判断（决定 X 显隐）
 
 /// 返回前台 app 的 bundleIdentifier；桌面/锁屏返回 nil 或 com.apple.springboard。
@@ -138,7 +159,11 @@ static NSString *BCFrontmostBid(void) {
             id app = BCCall(obj, sel);
             if (!app) continue;
             NSString *bid = BCCall(app, @"bundleIdentifier");
-            if ([bid isKindOfClass:[NSString class]] && [bid length]) return bid;
+            if ([bid isKindOfClass:[NSString class]] && [bid length]) {
+                BCCleanerLog([NSString stringWithFormat:@"front: %@ -> %@",
+                              NSStringFromClass([obj class]), bid]);
+                return bid;
+            }
         }
     }
     // 兜底：从所有 window 的 rootViewController 找前台 app 场景的 bundleID
@@ -146,16 +171,51 @@ static NSString *BCFrontmostBid(void) {
         if (!w.isKeyWindow) continue;
         id root = w.rootViewController;
         NSString *bid = BCCall(root, @"bundleIdentifier");
-        if ([bid isKindOfClass:[NSString class]] && [bid length]) return bid;
+        if ([bid isKindOfClass:[NSString class]] && [bid length]) {
+            BCCleanerLog([NSString stringWithFormat:@"front: keyWindow root -> %@", bid]);
+            return bid;
+        }
     }
+    BCCleanerLog(@"front: none found");
     return nil; // 视作桌面
 }
 
-static BOOL BCIsHomeScreen(void) {
-    NSString *bid = BCFrontmostBid();
-    if (![bid length]) return YES;
-    if ([bid isEqualToString:@"com.apple.springboard"]) return YES;
-    return NO;
+/// 诊断：把系统环境一次性 dump 出来，定位 X 不显示的原因。
+static void BCDumpEnvironment(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSArray *probe = @[@"SBSwitcherAppSuggestionContentView", @"SBMainSwitcherControllerCoordinator",
+                           @"SBFluidSwitcherViewController", @"SBDeckSwitcherViewController",
+                           @"SBSwitcherViewController", @"SBUIController", @"SBMainWorkspace",
+                           @"SBApplicationController", @"SBWorkspace", @"LSApplicationWorkspace"];
+        for (NSString *cn in probe) {
+            Class c = NSClassFromString(cn);
+            if (!c) { BCCleanerLog([NSString stringWithFormat:@"env: class %@ MISSING", cn]); continue; }
+            id inst = BCCall(c, @"sharedInstance");
+            if (!inst) inst = BCCall(c, @"defaultWorkspace");
+            if (!inst) inst = BCCall(c, @"sharedApplicationWorkspace");
+            NSMutableString *flags = [NSMutableString string];
+            for (NSString *sel in @[@"currentApplication", @"activeApplication", @"frontmostApplication",
+                                     @"allItems", @"recentAppLayouts", @"appSuggestionController",
+                                     @"mainSwitcherWindow", @"allApplications"]) {
+                if (BCHas(inst, sel)) [flags appendFormat:@" %@", sel];
+            }
+            BCCleanerLog([NSString stringWithFormat:@"env: class %@ inst=%@ has:%@",
+                          cn, inst ? NSStringFromClass([inst class]) : @"nil", flags]);
+        }
+        // 窗口清单
+        NSMutableString *wins = [NSMutableString string];
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            [wins appendFormat:@"[%@ lvl=%.0f key=%d hid=%d alpha=%.2f] ",
+                         NSStringFromClass([w class]), w.windowLevel, w.isKeyWindow, w.hidden, w.alpha];
+        }
+        BCCleanerLog([NSString stringWithFormat:@"env: windows %@", wins]);
+        // 偏好
+        id en = [BCCleanerDefaults() objectForKey:@"cleanrecentlyapp"];
+        id ways = [BCCleanerDefaults() objectForKey:@"cleanrecentlyappinway"];
+        BCCleanerLog([NSString stringWithFormat:@"env: cleanrecentlyapp=%@ ways=%@",
+                      en, ways]);
+    });
 }
 
 #pragma mark - 清理：真正终止后台进程
@@ -296,11 +356,28 @@ static UIWindow *BCKeyWindow(void) {
     return w;
 }
 
+/// 宿主窗口：SpringBoard 里有多个窗口（状态栏、桌面、dock、overlay），
+/// keyWindow 往往不是覆盖全屏的那个。这里挑「覆盖全屏 + 层级最高 + 可见」的窗口，
+/// 这样 X 才能像原包一样浮在所有 app 界面上方。
+static UIWindow *BCHostWindow(void) {
+    UIWindow *best = nil;
+    CGFloat screenW = [UIScreen mainScreen].bounds.size.width;
+    CGFloat screenH = [UIScreen mainScreen].bounds.size.height;
+    for (UIWindow *w in [UIApplication sharedApplication].windows) {
+        if (w.hidden || w.alpha < 0.05) continue;
+        CGRect b = w.bounds;
+        if (CGRectGetWidth(b) < screenW * 0.9 || CGRectGetHeight(b) < screenH * 0.9) continue;
+        if (!best || w.windowLevel > best.windowLevel) best = w;
+    }
+    if (best) return best;
+    return BCKeyWindow();
+}
+
 static void BCSetBtnVisible(BOOL show) {
-    UIWindow *key = BCKeyWindow();
-    if (!key) return;
+    UIWindow *host = BCHostWindow();
+    if (!host) return;
     BCCleanButton *btn = nil;
-    id found = [key viewWithTag:kBCCleanButtonTag];
+    id found = [host viewWithTag:kBCCleanButtonTag];
     if ([found isKindOfClass:[BCCleanButton class]]) btn = (BCCleanButton *)found;
 
     if (!show) {
@@ -327,16 +404,17 @@ static void BCSetBtnVisible(BOOL show) {
             initWithTarget:BCProxy() action:@selector(bcCleanSwipeDown:)];
         sw.direction = UISwipeGestureRecognizerDirectionDown;
         [btn addGestureRecognizer:sw];
-        [key addSubview:btn];
-        BCCleanerLog(@"cleanbtn created");
+        [host addSubview:btn];
+        BCCleanerLog([NSString stringWithFormat:@"cleanbtn created on %@ lvl=%.0f",
+                      NSStringFromClass([host class]), host.windowLevel]);
     }
-    CGFloat w = CGRectGetWidth(key.bounds), h = CGRectGetHeight(key.bounds);
+    CGFloat w = CGRectGetWidth(host.bounds), h = CGRectGetHeight(host.bounds);
     btn.frame = CGRectMake((w - 44.0)/2.0, h - 92.0, 44.0, 44.0);
     if (btn.hidden || btn.alpha < 0.99) {
         btn.hidden = NO; btn.alpha = 1.0;
         BCCleanerLog(@"cleanbtn shown");
     }
-    [key bringSubviewToFront:btn];
+    [host bringSubviewToFront:btn];
 }
 
 #pragma mark - 触发代理
@@ -402,10 +480,42 @@ static void BCInstallPullDown(void) {
 @implementation BCCleanerTicker
 - (void)tick {
     BOOL enabled = BCCleanerEnabled() && BCButtonWayEnabled();
-    BOOL home = BCIsHomeScreen();
-    BCSetBtnVisible(enabled && !home);
+    if (!enabled) { BCSetBtnVisible(NO); return; }
+    NSString *bid = BCFrontmostBid();
+    // 桌面判定：SpringBoard 自身 / 判定不出来时都视为桌面
+    BOOL home = (![bid length]) || [bid isEqualToString:@"com.apple.springboard"];
+    BCSetBtnVisible(!home);
 }
 @end
+
+#pragma mark - 原包 1:1：hook SBSwitcherAppSuggestionContentView.didMoveToWindow
+// 原包 ctor 0x2f8bc：MSHookMessageEx(SBSwitcherAppSuggestionContentView,
+// didMoveToWindow, IMP=0x32fb0)。该 hook 在 switcher 视图进入 window 时
+// 显示 cleanbtn（cleanbtn 是该视图的子视图），离开时隐藏。
+
+static IMP gOrigSwitcherDidMove = NULL;
+
+static void BCSwitcherDidMoveToWindow(id self_, SEL sel) {
+    if (gOrigSwitcherDidMove) ((void (*)(id, SEL))gOrigSwitcherDidMove)(self_, sel);
+    UIView *v = (UIView *)self_;
+    UIWindow *win = v.window;
+    if (win == nil) {
+        // 视图离开 window（多任务收起）-> 隐藏按钮
+        UIView *btn = [v viewWithTag:kBCCleanButtonTag];
+        if (btn && !btn.hidden) {
+            [UIView animateWithDuration:0.2 animations:^{ btn.alpha = 0.0; }
+                             completion:^(BOOL f){ btn.hidden = YES; }];
+            BCCleanerLog(@"cleanbtn setAlpha:0 (switcher left)");
+        }
+        return;
+    }
+    // 视图进入 window（多任务打开）-> 按开关显示按钮
+    if (!BCCleanerEnabled() || !BCButtonWayEnabled()) return;
+    NSArray *layouts = BCCall(v, @"recentAppLayouts");
+    if (!([layouts isKindOfClass:[NSArray class]] && layouts.count > 0)) return;
+    if ([v viewWithTag:kBCCleanButtonTag]) return;
+    BCCleanerLog(@"switcher view appeared, layouts=%lu", (unsigned long)layouts.count);
+}
 
 static void BCLockCallback(CFNotificationCenterRef center, void *observer,
                            CFStringRef name, const void *object, CFDictionaryRef userInfo) {
@@ -420,10 +530,23 @@ static void BCLockCallback(CFNotificationCenterRef center, void *observer,
 void BCCleanerInstall(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        // 环境诊断（一次）
+        dispatch_async(dispatch_get_main_queue(), ^{ BCDumpEnvironment(); });
+
         // 锁屏后触发
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
             BCLockCallback, CFSTR("com.apple.springboard.lockcomplete"), NULL,
             CFNotificationSuspensionBehaviorDeliverImmediately);
+
+        // 原包 1:1：hook SBSwitcherAppSuggestionContentView.didMoveToWindow
+        Class switcherView = NSClassFromString(@"SBSwitcherAppSuggestionContentView");
+        if (switcherView) {
+            gOrigSwitcherDidMove = BCInstallHook(switcherView, @"didMoveToWindow",
+                                                  (IMP)BCSwitcherDidMoveToWindow);
+            BCCleanerLog([NSString stringWithFormat:@"hooked switcher didMoveToWindow orig=%p", gOrigSwitcherDidMove]);
+        } else {
+            BCCleanerLog(@"SBSwitcherAppSuggestionContentView MISSING");
+        }
 
         // CADisplayLink：只在状态切换时更新 UI，返回桌面立即隐藏
         BCCleanerTicker *ticker = [BCCleanerTicker new];
@@ -441,7 +564,7 @@ void BCCleanerInstall(void) {
             object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *n) {
             BCInstallPullDown(); [ticker tick];
         }];
-        BCCleanerLog(@"installed (home-screen-scoped cleanbtn + pid-kill cleaner)");
+        BCCleanerLog(@"installed (host-window cleanbtn + pid-kill cleaner + diagnostics)");
     });
 }
 
