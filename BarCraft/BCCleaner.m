@@ -397,55 +397,90 @@ static NSArray *BCRecentAppLayouts(void) {
     return nil;
 }
 
-/// 原包 1:1 主清理路径：对 coordinator 调 delete API（等价原包 killprocess: 的
-/// switcherContentController:deletedDisplayItem:inAppLayout:forReason: 回调，
-/// hook_6 确认 coordinator 实现了该方法）。
+/// 原包 1:1 getDeviceDeckMvc（0x219040 逐指令核实）：
+/// sharedApplication -> connectedScenes -> keyWindow.rootViewController ->
+/// 递归 childViewControllers，找到「响应 allItems 且 item 有 bundleIdentifier」
+/// 的 deck MVC。hook_8 证实 recentAppLayouts 的对象没有 displayItem/bid，
+/// 原包真正删除的对象来自 deck MVC 的 allItems（SBDisplayItem）。
+static BOOL BCLooksLikeDeckMvc(id vc) {
+    if (![vc respondsToSelector:@selector(allItems)]) return NO;
+    id items = BCCall(vc, @"allItems");
+    if (![items isKindOfClass:[NSArray class]] || ((NSArray *)items).count == 0) return NO;
+    id first = ((NSArray *)items).firstObject;
+    return [first respondsToSelector:@selector(bundleIdentifier)];
+}
+
+static id BCGetDeviceDeckMvc(void) {
+    @try {
+        NSMutableArray *queue = [NSMutableArray array];
+        NSMutableSet *visited = [NSMutableSet set];
+        NSArray *scenes = [UIApplication sharedApplication].connectedScenes;
+        for (id scene in scenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+            for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+                id root = BCCall(w, @"rootViewController");
+                if (root) [queue addObject:root];
+            }
+        }
+        while (queue.count) {
+            id vc = queue.firstObject;
+            [queue removeObjectAtIndex:0];
+            if (!vc || [visited containsObject:vc]) continue;
+            [visited addObject:vc];
+            if (BCLooksLikeDeckMvc(vc)) {
+                BCCleanerLog(@"deckMvc found: %@ (visited=%lu)",
+                             NSStringFromClass([vc class]), (unsigned long)visited.count);
+                return vc;
+            }
+            id children = BCHas(vc, @"childViewControllers") ? BCCall(vc, @"childViewControllers") : nil;
+            if ([children isKindOfClass:[NSArray class]]) [queue addObjectsFromArray:children];
+            id presented = BCHas(vc, @"presentedViewController") ? BCCall(vc, @"presentedViewController") : nil;
+            if (presented) [queue addObject:presented];
+        }
+        BCCleanerLog(@"deckMvc not found (visited=%lu)", (unsigned long)visited.count);
+    } @catch (NSException *e) {
+        BCCleanerLog(@"deckMvc exception: %@", e.reason);
+    }
+    return nil;
+}
+
+/// 原包 1:1 主清理路径：deck MVC allItems -> SBDisplayItem(bundleIdentifier) ->
+/// [coordinator deleteAppLayoutForDisplayItem:]（hook_6/hook_8 确认 coordinator
+/// 实现该方法；等价原包 mvcdelegate switcherContentController:deletedDisplayItem:...）。
 static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
     id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
     if (!coord) { BCCleanerLog(@"coord: no sharedInstance"); return 0; }
-    NSArray *layouts = BCCall(coord, @"recentAppLayouts");
-    if (![layouts isKindOfClass:[NSArray class]] || layouts.count == 0) {
-        BCCleanerLog(@"coord: no layouts");
+    id deck = BCGetDeviceDeckMvc();
+    if (!deck) return 0;
+    id items = BCCall(deck, @"allItems");
+    if (![items isKindOfClass:[NSArray class]]) {
+        BCCleanerLog(@"deck %@ allItems not array", NSStringFromClass([deck class]));
         return 0;
     }
     SEL delSel = NSSelectorFromString(@"deleteAppLayoutForDisplayItem:");
-    NSUInteger deleted = 0, idx = 0, skipped = 0;
-    for (id layout in layouts) {
-        BOOL isFirst = (idx == 0);
-        idx++;
-        id di = BCHas(layout, @"displayItem") ? BCCall(layout, @"displayItem") : nil;
-        NSString *bid = BCLayoutBid(layout);
-        if (isFirst) { skipped++; continue; }   // layouts[0] = 最近使用（当前界面）保留
-        if ([bid length] && [bid isEqualToString:frontBid]) { skipped++; continue; }
-        if ([bid length] && [bid hasPrefix:@"com.apple."]) { skipped++; continue; }
-        if ([bid length] && [white containsObject:bid]) { skipped++; continue; }
-        if ([bid length] && BCIsAudioProtected(bid)) { skipped++; continue; }
-        if (di && [coord respondsToSelector:delSel]) {
+    NSUInteger deleted = 0, skipped = 0, noBid = 0;
+    for (id item in (NSArray *)items) {
+        NSString *bid = BCCall(item, @"bundleIdentifier");
+        if (![bid isKindOfClass:[NSString class]] || ![(NSString *)bid length]) { noBid++; continue; }
+        if ([frontBid length] && [bid isEqualToString:frontBid]) { skipped++; continue; }
+        if ([bid hasPrefix:@"com.apple."]) { skipped++; continue; }
+        if ([white containsObject:bid]) { skipped++; continue; }
+        if (BCIsAudioProtected(bid)) { skipped++; continue; }
+        if ([coord respondsToSelector:delSel]) {
             @try {
-                ((void (*)(id, SEL, id))objc_msgSend)(coord, delSel, di);
+                ((void (*)(id, SEL, id))objc_msgSend)(coord, delSel, item);
                 deleted++;
-                BCCleanerLog([NSString stringWithFormat:@"coord-deleted %@ di=%@ idx=%lu",
-                              bid ?: @"(no-bid)", NSStringFromClass([di class]), (unsigned long)(idx-1)]);
-                continue;
+                BCCleanerLog([NSString stringWithFormat:@"coord-deleted %@ (item=%@)", bid, NSStringFromClass([item class])]);
             } @catch (NSException *e) {
                 BCCleanerLog(@"coord delete exception: %@", e.reason);
             }
-        }
-        // delete API 无效时对该 layout 走 pid kill
-        id app = BCCall(layout, @"application");
-        if (!app) app = BCCall(layout, @"app");
-        int pid = app ? BCAppPid(app) : 0;
-        if (pid > 1 && kill(pid, SIGKILL) == 0) {
-            deleted++;
-            BCCleanerLog([NSString stringWithFormat:@"layout-killed %@ pid=%d", bid ?: @"(no-bid)", pid]);
         } else {
-            skipped++;
-            BCCleanerLog([NSString stringWithFormat:@"coord-skip %@ di=%@ pid=%d",
-                          bid ?: @"(no-bid)", di ? @"yes" : @"no", pid]);
+            BCCleanerLog(@"coord does not respond deleteAppLayoutForDisplayItem:");
         }
     }
-    BCCleanerLog([NSString stringWithFormat:@"coord: layouts=%lu deleted=%lu skipped=%lu",
-                  (unsigned long)layouts.count, (unsigned long)deleted, (unsigned long)skipped]);
+    BCCleanerLog([NSString stringWithFormat:@"coord: deck=%@ items=%lu deleted=%lu skipped=%lu noBid=%lu",
+                  NSStringFromClass([deck class]), (unsigned long)[(NSArray *)items count],
+                  (unsigned long)deleted, (unsigned long)skipped, (unsigned long)noBid]);
     return deleted;
 }
 
@@ -768,9 +803,21 @@ static UIButton *BCSwitcherCleanBtn(id selfView) {
     return btn;
 }
 
+/// switcher 当前是否可见（hook_8 确认 coordinator 有 isMainSwitcherVisible）。
+/// 进 app 的转场期间 switcher 窗口尚未拆除，若只看 view.window 会把 X 又显示出来
+/// （这正是"点进 app 后 X 慢慢消失"的原因），必须用 coordinator 的可见状态门控。
+static BOOL BCSwitcherVisible(void) {
+    @try {
+        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+        id v = BCHas(coord, @"isMainSwitcherVisible") ? BCCall(coord, @"isMainSwitcherVisible") : nil;
+        if ([v respondsToSelector:@selector(boolValue)]) return [v boolValue];
+    } @catch (__unused NSException *e) {}
+    return YES;
+}
+
 static void BCSwitcherRefresh(id selfView) {
-    // 原包判定：cleanrecentlyapp 开 + button 方式 才显示
-    BOOL show = BCCleanerEnabled() && BCButtonWayEnabled();
+    // 原包判定：cleanrecentlyapp 开 + button 方式 才显示；且 switcher 必须处于可见状态
+    BOOL show = BCCleanerEnabled() && BCButtonWayEnabled() && BCSwitcherVisible();
     UIWindow *w = ((UIView *)selfView).window;
     if (!w || !show) {
         BCSwitcherSetBtnAlpha(selfView, 0.0);
