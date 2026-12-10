@@ -67,26 +67,11 @@ static BOOL BCUFlag(NSString *key) {
 }
 %end
 
-#pragma mark - 负一屏 / 资源库
-
-// SBTodayViewController 是 UIViewController，不是 UIView：
-// 原判断永远为 NO，开关不会生效。改为取它的 view 再隐藏。
-%hook SBTodayViewController
-- (void)viewDidLoad {
-    %orig;
-    if (BCUFlag(@"disabletodayView")) {
-        UIView *view = (UIView *)[(id)self performSelector:@selector(view)];
-        view.hidden = YES;
-    }
-}
-%end
-
-%hook SBHLibraryOverscrollViewController
-- (void)viewDidLoad {
-    %orig;
-    if (BCUFlag(@"disableapplibrary")) {
-        UIView *view = (UIView *)[(id)self performSelector:@selector(view)];
-        view.hidden = YES;
-    }
-}
-%end
+#pragma mark - 负一屏 / 资源库 / 粘贴提示
+//
+// 这三项按原包 BarXSBoard.dylib 的真实实现迁移到 BCSystemHooks.m：
+//   - 原包 hook 的是 spotlightPresenterAllowsPullToSearch: / isAppLibrarySupported
+//     / allowsHomeScreenOverlay / SBHLibraryOverscrollViewController.init，
+//     而不是隐藏 viewDidLoad 的视图（原包没有这两处 viewDidLoad hook）。
+//   - 粘贴提示走 SBAlertItemsController + _alertSource=="pasted" 判定。
+// 见 BCSystemHooks.m 内的反汇编地址注释。
