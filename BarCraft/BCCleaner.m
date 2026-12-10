@@ -505,7 +505,7 @@ static NSUInteger BCDeleteViaCoordinator(NSSet *white, NSString *frontBid) {
             if (!ok && hasDelegateDel) {
                 // 原包 mvcdelegate 调用形式；inAppLayout 位传 0（BOOL/nil 两种解释均安全）
                 @try {
-                    ((void (*)(id, SEL, id, id, int))objc_msgSend)(coord, delegateDelSel, cc, item, nil, 0);
+                    ((void (*)(id, SEL, id, id, id, int))objc_msgSend)(coord, delegateDelSel, cc, item, nil, 0);
                     ok = YES;
                 } @catch (NSException *e) { BCCleanerLog(@"delegateDelete exception: %@", e.reason); }
             }
