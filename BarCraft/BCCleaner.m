@@ -1196,6 +1196,16 @@ static void BCInstallSwitcherHook(void) {
 static void BCLockCallback(CFNotificationCenterRef center, void *observer,
                            CFStringRef name, const void *object, CFDictionaryRef userInfo) {
     if (!BCCleanerEnabled() || !BCLockWayEnabled()) return;
+    // respring（注销）保护：SpringBoard 重启后处于锁定状态会立即发
+    // com.apple.springboard.lockcomplete —— 那是初始化锁定，不是用户主动锁屏。
+    // 启动后 15 秒内的锁定通知忽略，否则每次注销后台都会被清掉（用户反馈的 bug）。
+    static double installTime = 0;
+    if (installTime == 0) installTime = CFAbsoluteTimeGetCurrent();
+    double now = CFAbsoluteTimeGetCurrent();
+    if (now - installTime < 15.0) {
+        BCCleanerLog(@"lock trigger skipped (within 15s of respring)");
+        return;
+    }
     double d = BCLockDelay();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.0,d)*NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
