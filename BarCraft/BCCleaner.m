@@ -1116,10 +1116,19 @@ static BOOL BCSwitcherVisible(void) {
 }
 
 static void BCSwitcherRefresh(id selfView) {
-    // 原包判定：cleanrecentlyapp 开 + button 方式 才显示；且 switcher 必须处于可见状态
-    BOOL show = BCCleanerEnabled() && BCButtonWayEnabled() && BCSwitcherVisible();
+    // 原包 0x332f4-0x33328：recentAppLayouts -> count -> count!=0 才走到 cleanbtn。
+    // 空后台任务栏不显示 X；与原包的开关/方式/switcher 可见状态共同门控。
+    NSArray *layouts = BCRecentAppLayouts();
+    BOOL hasTasks = [layouts isKindOfClass:[NSArray class]] && layouts.count > 0;
+    BOOL show = BCCleanerEnabled() && BCButtonWayEnabled() && BCSwitcherVisible() && hasTasks;
     UIWindow *w = ((UIView *)selfView).window;
     if (!w || !show) {
+        static BOOL loggedNoTask = NO;
+        if (!hasTasks && w && !loggedNoTask) {
+            BCCleanerLog(@"switcher cleanbtn hidden: no recent apps");
+            loggedNoTask = YES;
+        }
+        if (hasTasks) loggedNoTask = NO;
         BCSwitcherSetBtnAlpha(selfView, 0.0);
         return;
     }
