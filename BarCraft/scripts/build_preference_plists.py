@@ -28,11 +28,16 @@ def track(key, typ):
     KEYS[key] = typ
 
 
-def sw(label, key, default=False, icon=None, sub=None):
+def sw(label, key, default=False, icon=None, sub=None, visible_when=None, visible_value=True):
     track(key, "bool")
     d = {"cell":"PSSwitchCell","label":label,"defaults":DOMAIN,"key":key,"default":default}
     if icon: d["icon"] = icon
     if sub: d["sub"] = sub
+    # 原包 XLForm hidden predicate "$<parent> == 0" -> 父开关关闭时隐藏该行。
+    # BarCraft 等价机制：bcVisibleWhenKey + bcVisibleWhenValue。
+    if visible_when:
+        d["bcVisibleWhenKey"] = visible_when
+        d["bcVisibleWhenValue"] = visible_value
     return d
 
 
@@ -44,10 +49,14 @@ def txt(label, key, default="", numeric=False, sub=None):
     return d
 
 
-def sel(label, key, titles, values, default=0):
+def sel(label, key, titles, values, default=0, visible_when=None, visible_value=True):
     track(key, "int")
-    return {"cell":"PSMultiValueSpecifier","label":label,"defaults":DOMAIN,"key":key,
-            "default":default,"titles":titles,"values":values}
+    d = {"cell":"PSMultiValueSpecifier","label":label,"defaults":DOMAIN,"key":key,
+         "default":default,"titles":titles,"values":values}
+    if visible_when:
+        d["bcVisibleWhenKey"] = visible_when
+        d["bcVisibleWhenValue"] = visible_value
+    return d
 
 
 def grp(label=None, footer=None):
@@ -70,12 +79,12 @@ PAGES = {}
 PAGES["Time"] = page("时间设置", [
  grp("时间样式"),
  sw("自定时间样式","timeCustomStyle",True,icon="bc_time.png",sub="支持显示星期,日期,农历等信息"),
- sw("每秒刷新一次","timeRefreshEverySecond",False,sub="时间代码里加入 HH:mm:ss 可以显示秒钟"),
- sw("锁屏显示时间","timeLockScreenShow",False,sub="在锁屏界面将运营商名字替换为时间"),
- sel("铃铛图标位置","timeBellPosition",["不使用","左","右"],[0,1,2]),
- sw("活动视图时间","timeActivityView",False,sub="在导航/热点/通话时左上角显示自定义时间"),
- sw("水平自动适应","timeAutoFit",False,sub="模块水平位置和宽度由系统控制"),
- sw("显示系统图标","timeShowSystemIcons",False,sub="在时间后面显示定位,勿扰模式等图标"),
+ sw("每秒刷新一次","timeRefreshEverySecond",False,sub="时间代码里加入 HH:mm:ss 可以显示秒钟",visible_when="timeCustomStyle"),
+ sw("锁屏显示时间","timeLockScreenShow",False,sub="在锁屏界面将运营商名字替换为时间",visible_when="timeCustomStyle"),
+ sel("铃铛图标位置","timeBellPosition",["不使用","左","右"],[0,1,2],visible_when="timeCustomStyle"),
+ sw("活动视图时间","timeActivityView",False,sub="在导航/热点/通话时左上角显示自定义时间",visible_when="timeCustomStyle"),
+ sw("水平自动适应","timeAutoFit",False,sub="模块水平位置和宽度由系统控制",visible_when="timeCustomStyle"),
+ sw("显示系统图标","timeShowSystemIcons",False,sub="在时间后面显示定位,勿扰模式等图标",visible_when="timeCustomStyle"),
  grp("设置模块的位置 / 宽度 / 高度 / 字体等信息"),
  txt("距左","timeXOffset",0,numeric=True),
  txt("距上","timeYOffset",0,numeric=True),

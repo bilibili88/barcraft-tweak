@@ -1082,6 +1082,23 @@ static void BCPostPrefsChanged(void) {
             NSString *dependencyKey = row.extras[@"bcVisibleWhenKey"];
             if (dependencyKey.length > 0) {
                 id actual = [[[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite] objectForKey:dependencyKey];
+                if (actual == nil) {
+                    // 首次安装未落值时回退到依赖行自身的 plist default，
+                    // 对齐原包 XLForm getValueByRow 的 default 语义。
+                    // 例：timeCustomStyle plist default=YES，HBPreferences 未写值时
+                    // 不能当成 NO，否则主开关显示开但子行全隐藏。
+                    for (BCPaneSection *src in self.allPaneSections ?: @[]) {
+                        BOOL found = NO;
+                        for (BCPaneRow *dep in src.rows) {
+                            if ([dep.key isEqualToString:dependencyKey]) {
+                                actual = dep.defaultValue;
+                                found = YES;
+                                break;
+                            }
+                        }
+                        if (found) break;
+                    }
+                }
                 if (actual == nil) actual = @NO;
                 id expected = row.extras[@"bcVisibleWhenValue"] ?: @YES;
                 if (![actual isEqual:expected]) continue;

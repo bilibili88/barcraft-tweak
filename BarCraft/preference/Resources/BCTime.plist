@@ -25,6 +25,10 @@
 			<string>支持显示星期,日期,农历,等信息</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -39,6 +43,10 @@
 			<string>时间代码里加入 HH:mm:ss 可以显示秒钟</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -53,6 +61,10 @@
 			<string>在锁屏界面将运营商名字替换为时间</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -67,6 +79,10 @@
 			<string>自定义第三方插件 Minotaur 的铃铛图标位置</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -81,6 +97,10 @@
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -95,6 +115,10 @@
 			<string>开启后模块水平位置和模块宽度将由系统控制,可自适应灵动岛或在时间后面显示原生勿扰模式等图标</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -478,6 +502,10 @@
 			<string>支持显示星期,日期,农历,等信息</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -492,6 +520,10 @@
 			<string>时间代码里加入 HH:mm:ss 可以显示秒钟</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -506,6 +538,10 @@
 			<string>在锁屏界面将运营商名字替换为时间</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -520,6 +556,10 @@
 			<string>自定义第三方插件 Minotaur 的铃铛图标位置</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -534,6 +574,10 @@
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -548,6 +592,10 @@
 			<string>开启后模块水平位置和模块宽度将由系统控制,可自适应灵动岛或在时间后面显示原生勿扰模式等图标</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>timeCustomStyle</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
