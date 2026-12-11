@@ -415,43 +415,54 @@ static NSArray *BCRecentAppLayouts(void) {
 static BOOL BCLooksLikeDeckMvc(id vc) {
     if (![vc respondsToSelector:@selector(allItems)]) return NO;
     id items = BCCall(vc, @"allItems");
-    if (![items isKindOfClass:[NSArray class]] || ((NSArray *)items).count == 0) return NO;
-    id first = ((NSArray *)items).firstObject;
-    return [first respondsToSelector:@selector(bundleIdentifier)];
+    if (![items isKindOfClass:[NSArray class]]) return NO;
+    return YES;
 }
 
+/// v1.6.35 对齐原包 getDeviceDeckMvc（0x217e08 逆向）：
+///   coord.mainSwitcherWindow -> rootViewController -> 递归 childViewControllers，
+///   找响应 allItems 的 VC。
+/// 旧版（v1.6.x）从 connectedScenes.windows 全局搜——SBMainSwitcherWindow 不在
+/// connectedScenes.windows 里，必然 not found -> 走路径 C
+/// (_deleteAppLayoutsMatchingBundleIdentifier: 非 switcher 页面回调，系统不知道
+/// 卡片没了 -> SBMainSwitcherWindow 残留黑屏 + statusbar 不恢复)。
+/// 原包 killprocess（0xec37c）就是用这个 deckMvc 拿 allItems 走 delegateDelete，
+/// 系统播卡片移除动画并在删完后自动收起 switcher——这才是原包动画的来源。
 static id BCGetDeviceDeckMvc(void) {
     @try {
-        NSMutableArray *queue = [NSMutableArray array];
+        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+        id swWindow = coord ? BCCall(coord, @"mainSwitcherWindow") : nil;
+        id root = swWindow ? BCCall(swWindow, @"rootViewController") : nil;
+        if (!root) { BCCleanerLog(@"deckMvc: no mainSwitcherWindow root"); return nil; }
+        NSMutableArray *queue = [NSMutableArray arrayWithObject:root];
         NSMutableSet *visited = [NSMutableSet set];
-        NSArray *scenes = [UIApplication sharedApplication].connectedScenes;
-        for (id scene in scenes) {
-            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-            for (UIWindow *w in ((UIWindowScene *)scene).windows) {
-                id root = BCCall(w, @"rootViewController");
-                if (root) [queue addObject:root];
-            }
-        }
-        NSMutableString *tree = [NSMutableString string];
+        id looseMatch = nil; // 响应 allItems 但当前为空的 VC（单卡场景兜底）
         while (queue.count) {
             id vc = queue.firstObject;
             [queue removeObjectAtIndex:0];
             if (!vc || [visited containsObject:vc]) continue;
             [visited addObject:vc];
-            if (tree.length < 900) [tree appendFormat:@"[%@->%@] ",
-                                   NSStringFromClass([vc class]),
-                                   BCLooksLikeDeckMvc(vc) ? @"DECK" : @"no"];
             if (BCLooksLikeDeckMvc(vc)) {
-                BCCleanerLog(@"deckMvc found: %@ (visited=%lu)",
-                             NSStringFromClass([vc class]), (unsigned long)visited.count);
-                return vc;
+                id items = BCCall(vc, @"allItems");
+                id first = [(NSArray *)items firstObject];
+                if ([items count] > 0 && [first respondsToSelector:@selector(bundleIdentifier)]) {
+                    BCCleanerLog(@"deckMvc found: %@ (items=%lu, visited=%lu)",
+                                 NSStringFromClass([vc class]),
+                                 (unsigned long)[items count], (unsigned long)visited.count);
+                    return vc;
+                }
+                if (!looseMatch) looseMatch = vc;
             }
             id children = BCHas(vc, @"childViewControllers") ? BCCall(vc, @"childViewControllers") : nil;
             if ([children isKindOfClass:[NSArray class]]) [queue addObjectsFromArray:children];
-            id presented = BCHas(vc, @"presentedViewController") ? BCCall(vc, @"presentedViewController") : nil;
-            if (presented) [queue addObject:presented];
         }
-        BCCleanerLog(@"deckMvc not found (visited=%lu) tree: %@", (unsigned long)visited.count, tree);
+        if (looseMatch) {
+            BCCleanerLog(@"deckMvc loose match: %@ (allItems empty)",
+                         NSStringFromClass([looseMatch class]));
+            return looseMatch;
+        }
+        BCCleanerLog(@"deckMvc not found under mainSwitcherWindow (visited=%lu)",
+                     (unsigned long)visited.count);
     } @catch (NSException *e) {
         BCCleanerLog(@"deckMvc exception: %@", e.reason);
     }
@@ -630,80 +641,21 @@ static void BCProbeSwitcherTree(void) {
     }
 }
 
-/// 收起 switcher 回桌面（用户方案：点 X 直接复用"点击空白处返回桌面"的系统
-/// 收起动画——纯系统转场，零冲突、绝对流畅；收起完成后清除全部任务）。
-/// hook15 早期 env dump 的 SBMainSwitcherControllerCoordinator 完整方法表证实
-/// 存在 dismissMainSwitcherNoninteractivelyAnimated:（系统非交互收起路径）。
-static BOOL BCDismissSwitcherAnimated(void) {
-    @try {
-        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
-        if (!coord) return NO;
-        // 仅在 switcher 可见时收起（桌面/锁屏触发的清理无需收起）
-        if (BCHas(coord, @"isMainSwitcherVisible") && !BCCallBool(coord, @"isMainSwitcherVisible")) {
-            BCCleanerLog(@"dismiss switcher: not visible, skip");
-            return NO;
-        }
-        // 首选：系统非交互收起主 switcher（BOOL animated=YES）
-        SEL sel1 = NSSelectorFromString(@"dismissMainSwitcherNoninteractivelyAnimated:");
-        if ([coord respondsToSelector:sel1]) {
-            BCCleanerLog(@"dismiss switcher via dismissMainSwitcherNoninteractivelyAnimated:YES");
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(coord, sel1, YES);
-            return YES;
-        }
-        SEL sel2 = NSSelectorFromString(@"dismissAllSwitchersNoninteractivelyAnimated:");
-        if ([coord respondsToSelector:sel2]) {
-            BCCleanerLog(@"dismiss switcher via dismissAllSwitchersNoninteractivelyAnimated:YES");
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(coord, sel2, YES);
-            return YES;
-        }
-        BCCleanerLog(@"dismiss switcher: no selector hit");
-        return NO;
-    } @catch (NSException *e) {
-        BCCleanerLog(@"dismiss switcher exception: %@", e.reason);
-        return NO;
-    }
-}
-
-/// v1.6.34：等收起转场真正结束再删除。旧版固定 0.6s，单卡片时收起转场
-/// 时长不稳定（有时 >0.6s），删除落在动画中途 → 用户看到"像点进程序的
-/// 放大动画 + 卡一下"。改为轮询 isMainSwitcherVisible：变 NO（switcher
-/// 确已关闭）后留 0.12s 缓冲再删；1.2s（12 次 x 0.1s）超时兜底强制删。
-static void BCCleanAfterDismissSettled(int attempt) {
-    if (attempt < 12) {
-        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
-        BOOL visible = (coord && BCHas(coord, @"isMainSwitcherVisible"))
-            ? BCCallBool(coord, @"isMainSwitcherVisible") : NO;
-        if (visible) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                BCCleanAfterDismissSettled(attempt + 1);
-            });
-            return;
-        }
-    }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        @try { BCCleanNowInner(); }
-        @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
-    });
-}
+// v1.6.35：BCDismissSwitcherAnimated 已移除——原包无任何 switcher dismiss 调用
+// （逆向确认），收起动画来自 delegateDelete 删除回调本身。见 BCCleanNow 注释。
 
 void BCCleanNow(void) {
     if (!BCCleanerEnabled() && !BCButtonWayEnabled() && !BCPulldownWayEnabled() && !BCLockWayEnabled()) return;
     @try {
-        // v1.6.25（用户方案）：手动动画已全部移除（v1.6.24 逐页动画与原版差异大
-        // 且程序多时卡）。点 X = 系统收起动画回桌面（与"点击空白处返回桌面"同一
-        // 动画）。v1.6.34：删除时机从固定 0.6s 改为"收起转场结束"事件驱动，
-        // 动画未结束绝不删，任何卡片数下都不会打断系统转场。
-        // 未命中收起 selector 时（桌面/锁屏触发）退回直接删除行为。
-        BOOL dismissed = BCDismissSwitcherAnimated();
-        BCCleanerLog(@"clean: dismissed=%d, wait until collapse settled", dismissed ? 1 : 0);
-        if (dismissed) {
-            BCCleanAfterDismissSettled(0);
-        } else {
-            @try { BCCleanNowInner(); }
-            @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
-        }
+        // v1.6.35 对齐原包（逆向结论）：原包二进制中不存在任何 switcher dismiss
+        // 调用（objc 索引只有 dismissToast/dismissMenu 等无关方法）。原包点 X =
+        // getDeviceDeckMvc -> allItems -> switcherContentController:deletedDisplayItem:
+        // inAppLayout:forReason:（killprocess 0xec37c），系统自己播卡片移除动画并在
+        // 删完后自动收起 switcher——原包动画来自删除回调本身，不是 dismiss。
+        // v1.6.26-v1.6.34 的 dismissMainSwitcherNoninteractivelyAnimated: + 延时删除
+        // 是自创路径，黑屏（删除打断 dismiss 转场，SBMainSwitcherWindow 卡半关）
+        // 与卡顿均源于此，全部移除。
+        BCCleanNowInner();
     } @catch (NSException *e) { BCCleanerLog(@"clean-anim exception: %@", e.reason); }
 }
 
