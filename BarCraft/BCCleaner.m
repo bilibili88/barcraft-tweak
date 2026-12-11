@@ -412,57 +412,49 @@ static NSArray *BCRecentAppLayouts(void) {
 /// 递归 childViewControllers，找到「响应 allItems 且 item 有 bundleIdentifier」
 /// 的 deck MVC。hook_8 证实 recentAppLayouts 的对象没有 displayItem/bid，
 /// 原包真正删除的对象来自 deck MVC 的 allItems（SBDisplayItem）。
-static BOOL BCLooksLikeDeckMvc(id vc) {
-    if (![vc respondsToSelector:@selector(allItems)]) return NO;
-    id items = BCCall(vc, @"allItems");
-    if (![items isKindOfClass:[NSArray class]]) return NO;
-    return YES;
-}
-
-/// v1.6.35 对齐原包 getDeviceDeckMvc（0x217e08 逆向）：
-///   coord.mainSwitcherWindow -> rootViewController -> 递归 childViewControllers，
-///   找响应 allItems 的 VC。
-/// 旧版（v1.6.x）从 connectedScenes.windows 全局搜——SBMainSwitcherWindow 不在
-/// connectedScenes.windows 里，必然 not found -> 走路径 C
-/// (_deleteAppLayoutsMatchingBundleIdentifier: 非 switcher 页面回调，系统不知道
-/// 卡片没了 -> SBMainSwitcherWindow 残留黑屏 + statusbar 不恢复)。
-/// 原包 killprocess（0xec37c）就是用这个 deckMvc 拿 allItems 走 delegateDelete，
-/// 系统播卡片移除动画并在删完后自动收起 switcher——这才是原包动画的来源。
+/// v1.6.36 对齐原包 getDeviceDeckMvc（unicorn 静态模拟 0x217e08 实证）：
+///   coord = [SBMainSwitcherControllerCoordinator sharedInstance]
+///   window = [coord mainSwitcherWindow]
+///   root = [window performSelector:@selector(rootViewController)]
+///   if ([root isKindOfClass:"SBSwitcherViewController"]) -> 再遍历 root.childViewControllers
+///       找 isKindOfClass:"SBDeckSwitcherViewController" -> 命中即返回该 deck（模拟返回值 deckChild）
+///   若 root 本身不是 SBSwitcherViewController，则 root 入队继续 BFS。
+/// 旧版"响应 allItems 且非空"判定过严（hook19 日志 visited=3/4 就 not found），
+/// 且 root 命中即 return 也不对——原包继续下潜拿 SBDeckSwitcherViewController。
 static id BCGetDeviceDeckMvc(void) {
     @try {
+        Class swVC = NSClassFromString(@"SBSwitcherViewController");
+        Class deckVC = NSClassFromString(@"SBDeckSwitcherViewController");
+        if (!swVC && !deckVC) { BCCleanerLog(@"deckMvc: switcher classes missing"); return nil; }
         id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
         id swWindow = coord ? BCCall(coord, @"mainSwitcherWindow") : nil;
         id root = swWindow ? BCCall(swWindow, @"rootViewController") : nil;
         if (!root) { BCCleanerLog(@"deckMvc: no mainSwitcherWindow root"); return nil; }
         NSMutableArray *queue = [NSMutableArray arrayWithObject:root];
         NSMutableSet *visited = [NSMutableSet set];
-        id looseMatch = nil; // 响应 allItems 但当前为空的 VC（单卡场景兜底）
+        id swRoot = nil;
         while (queue.count) {
             id vc = queue.firstObject;
             [queue removeObjectAtIndex:0];
             if (!vc || [visited containsObject:vc]) continue;
             [visited addObject:vc];
-            if (BCLooksLikeDeckMvc(vc)) {
-                id items = BCCall(vc, @"allItems");
-                id first = [(NSArray *)items firstObject];
-                if ([items count] > 0 && [first respondsToSelector:@selector(bundleIdentifier)]) {
-                    BCCleanerLog(@"deckMvc found: %@ (items=%lu, visited=%lu)",
-                                 NSStringFromClass([vc class]),
-                                 (unsigned long)[items count], (unsigned long)visited.count);
-                    return vc;
-                }
-                if (!looseMatch) looseMatch = vc;
+            // 原包优先目标：SBDeckSwitcherViewController
+            if (deckVC && [vc isKindOfClass:deckVC]) {
+                BCCleanerLog(@"deckMvc found deck: %@ (visited=%lu)",
+                             NSStringFromClass([vc class]), (unsigned long)visited.count);
+                return vc;
             }
+            if (swVC && [vc isKindOfClass:swVC] && !swRoot) swRoot = vc;
             id children = BCHas(vc, @"childViewControllers") ? BCCall(vc, @"childViewControllers") : nil;
             if ([children isKindOfClass:[NSArray class]]) [queue addObjectsFromArray:children];
         }
-        if (looseMatch) {
-            BCCleanerLog(@"deckMvc loose match: %@ (allItems empty)",
-                         NSStringFromClass([looseMatch class]));
-            return looseMatch;
+        // 原包模拟：root 是 SBSwitcherViewController 但无 deck child 时返回 swRoot
+        if (swRoot) {
+            BCCleanerLog(@"deckMvc found switcher root (no deck child): %@",
+                         NSStringFromClass([swRoot class]));
+            return swRoot;
         }
-        BCCleanerLog(@"deckMvc not found under mainSwitcherWindow (visited=%lu)",
-                     (unsigned long)visited.count);
+        BCCleanerLog(@"deckMvc not found (visited=%lu)", (unsigned long)visited.count);
     } @catch (NSException *e) {
         BCCleanerLog(@"deckMvc exception: %@", e.reason);
     }
@@ -641,21 +633,148 @@ static void BCProbeSwitcherTree(void) {
     }
 }
 
-// v1.6.35：BCDismissSwitcherAnimated 已移除——原包无任何 switcher dismiss 调用
-// （逆向确认），收起动画来自 delegateDelete 删除回调本身。见 BCCleanNow 注释。
+// ===== v1.6.36：原包真实清理链（unicorn 静态模拟 killprocess 0xec37c 证实）=====
+// 原包顺序（trace_kill.json 带 PC）：
+//   0xedb4c coord.sharedInstance
+//   0xedb6c layouts = coord.recentAppLayouts
+//   0xee360 item = [layout allItems][0]，bid = [item bundleIdentifier]
+//   0xed5a0 dict = @{id:bid, item:item, layout:layout}; 0xed5c8 加入待删数组
+//   0xedf6c deck = [UCS14d... getDeviceDeckMvc]（即我们的 BCGetDeviceDeckMvc）
+//   0xec938 gr = [deck valueForKey:@"_dismissTapGestureRecognizer"]
+//   0xec958 [gr setState:3]; 0xec964 [deck _handleDismissTapGesture:gr]
+//   0xec980 dispatch_after(0.5s, ^{ ... })
+//   0xedfd8 [coord switcherContentController:deck deletedDisplayItem:dict[@"item"]
+//                                  inAppLayout:dict[@"layout"] forReason:1]
+// 关键纠错：
+//   - receiver 是 coord，第一个参数是 deck（不是 rootVC）。
+//   - 待删字典在 dismiss 之前构造并持有，不能用 0.5s 后重新读的 recentAppLayouts。
+//   - dismiss 接收者是 getDeviceDeckMvc 返回的 deck MVC，不是 window root 的 view。
+//   - 旧版 dismissMainSwitcherNoninteractivelyAnimated: 与 (cc,item,nil,0) 全是自创路径。
+static NSArray *BCBuildOriginalDeleteList(void) {
+    @try {
+        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+        NSArray *layouts = coord ? BCCall(coord, @"recentAppLayouts") : nil;
+        if (![layouts isKindOfClass:[NSArray class]] || layouts.count == 0) {
+            BCCleanerLog(@"original list: no recentAppLayouts");
+            return @[];
+        }
+        NSSet *white = BCWhitelist();
+        NSMutableArray *list = [NSMutableArray arrayWithCapacity:layouts.count];
+        for (id layout in layouts) {
+            NSArray *items = BCCall(layout, @"allItems");
+            id item = ([items isKindOfClass:[NSArray class]] && items.count) ? items.firstObject : nil;
+            if (!item) continue;
+            NSString *bid = BCCall(item, @"bundleIdentifier");
+            if (![bid isKindOfClass:[NSString class]] || bid.length == 0) continue;
+            if ([bid isEqualToString:@"com.apple.springboard"]) continue;
+            if ([white containsObject:bid]) continue;
+            if (BCIsAudioProtected(bid)) continue;
+            // 原包 0xed5a0：字典 key 是 id / item / layout。item 与 layout 必须成对保留，
+            // 否则系统不知道卡片从哪个 appLayout 移除，动画就会变成"直接删黑"。
+            [list addObject:@{@"id": bid, @"item": item, @"layout": layout}];
+        }
+        BCCleanerLog(@"original list: layouts=%lu targets=%lu",
+                     (unsigned long)layouts.count, (unsigned long)list.count);
+        return list;
+    } @catch (NSException *e) {
+        BCCleanerLog(@"original list exception: %@", e.reason);
+        return @[];
+    }
+}
+
+static BOOL BCOriginalDismiss(id deck) {
+    @try {
+        if (!deck) { BCCleanerLog(@"original dismiss: no deck"); return NO; }
+        SEL dismissSel = NSSelectorFromString(@"_handleDismissTapGesture:");
+        SEL setStateSel = NSSelectorFromString(@"setState:");
+        if (![deck respondsToSelector:dismissSel]) {
+            BCCleanerLog(@"original dismiss: deck does not respond");
+            return NO;
+        }
+        // 原包 ec93c 用 dismiss key 对 deck 做 KVC，不是对 window.rootViewController.view。
+        id gr = nil;
+        @try { gr = [deck valueForKey:@"_dismissTapGestureRecognizer"]; }
+        @catch (NSException *e) { BCCleanerLog(@"original dismiss KVC: %@", e.reason); return NO; }
+        if (!gr) { BCCleanerLog(@"original dismiss: no gesture on deck"); return NO; }
+        if ([gr respondsToSelector:setStateSel]) {
+            // UIGestureRecognizerStateEnded = 3，原包 ec95c 常量 w2=3。
+            ((void (*)(id, SEL, long))objc_msgSend)(gr, setStateSel, 3);
+        }
+        ((void (*)(id, SEL, id))objc_msgSend)(deck, dismissSel, gr);
+        BCCleanerLog(@"original dismiss: %@ via _handleDismissTapGesture:",
+                     NSStringFromClass([deck class]));
+        return YES;
+    } @catch (NSException *e) {
+        BCCleanerLog(@"original dismiss exception: %@", e.reason);
+        return NO;
+    }
+}
+
+static NSUInteger BCOriginalDelete(NSArray *deleteList, id deck) {
+    @try {
+        if (deleteList.count == 0 || !deck) return 0;
+        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+        if (!coord) return 0;
+        SEL sel = NSSelectorFromString(@"switcherContentController:deletedDisplayItem:inAppLayout:forReason:");
+        if (![coord respondsToSelector:sel]) { BCCleanerLog(@"original delete: selector missing"); return 0; }
+        NSUInteger deleted = 0;
+        for (NSDictionary *entry in deleteList) {
+            id item = entry[@"item"];
+            id layout = entry[@"layout"];
+            NSString *bid = entry[@"id"];
+            if (!item || !layout) continue;
+            @try {
+                // 原包 edfd8：reason 传 1（不是 0），第一参数是 deck MVC。
+                ((void (*)(id, SEL, id, id, id, int))objc_msgSend)(coord, sel, deck, item, layout, 1);
+                deleted++;
+                BCCleanerLog([NSString stringWithFormat:@"original-deleted %@ (controller=%@ layout=%@)",
+                              bid, NSStringFromClass([deck class]), NSStringFromClass([layout class])]);
+            } @catch (NSException *e) {
+                BCCleanerLog([NSString stringWithFormat:@"original delete exception %@: %@", bid, e.reason]);
+            }
+        }
+        BCCleanerLog(@"original delete: targets=%lu deleted=%lu",
+                     (unsigned long)deleteList.count, (unsigned long)deleted);
+        return deleted;
+    } @catch (NSException *e) {
+        BCCleanerLog(@"original delete exception: %@", e.reason);
+        return 0;
+    }
+}
 
 void BCCleanNow(void) {
     if (!BCCleanerEnabled() && !BCButtonWayEnabled() && !BCPulldownWayEnabled() && !BCLockWayEnabled()) return;
     @try {
-        // v1.6.35 对齐原包（逆向结论）：原包二进制中不存在任何 switcher dismiss
-        // 调用（objc 索引只有 dismissToast/dismissMenu 等无关方法）。原包点 X =
-        // getDeviceDeckMvc -> allItems -> switcherContentController:deletedDisplayItem:
-        // inAppLayout:forReason:（killprocess 0xec37c），系统自己播卡片移除动画并在
-        // 删完后自动收起 switcher——原包动画来自删除回调本身，不是 dismiss。
-        // v1.6.26-v1.6.34 的 dismissMainSwitcherNoninteractivelyAnimated: + 延时删除
-        // 是自创路径，黑屏（删除打断 dismiss 转场，SBMainSwitcherWindow 卡半关）
-        // 与卡顿均源于此，全部移除。
-        BCCleanNowInner();
+        // 先快照待删卡片和 deck，再决定走带 dismiss 的原包分支。
+        // switcher 可见 = X 点击/下拉；此时严格按原包：dismiss -> 0.5s -> delete，
+        // 不跑 legacy 249 全删（那条路会打断转场，正是黑屏根因）。
+        NSArray *deleteList = BCBuildOriginalDeleteList();
+        if (deleteList.count == 0) { BCCleanerLog(@"clean: no targets"); return; }
+        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+        id deck = BCGetDeviceDeckMvc();
+        BOOL visible = BCCallBool(coord, @"isMainSwitcherVisible");
+        BCCleanerLog(@"clean: targets=%lu deck=%@ switcherVisible=%d",
+                     (unsigned long)deleteList.count,
+                     deck ? NSStringFromClass([deck class]) : @"(none)", visible ? 1 : 0);
+        if (!deck) {
+            // 锁屏清理时 switcher 本来就不显示，拿不到 deck 才走原来的兜底层。
+            if (!visible) BCCleanNowInner();
+            return;
+        }
+        if (visible) {
+            BOOL dismissed = BCOriginalDismiss(deck);
+            BCCleanerLog(@"clean: original dismiss=%d, delete after 0.5s", dismissed ? 1 : 0);
+            NSArray *capturedList = deleteList;
+            id capturedDeck = deck;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                @try { BCOriginalDelete(capturedList, capturedDeck); }
+                @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
+            });
+        } else {
+            NSUInteger n = BCOriginalDelete(deleteList, deck);
+            if (n == 0) BCCleanNowInner();
+        }
     } @catch (NSException *e) { BCCleanerLog(@"clean-anim exception: %@", e.reason); }
 }
 
@@ -785,6 +904,36 @@ static UIWindow *BCHostWindow(void) {
     return best ?: BCKeyWindow();
 }
 
+static BCCleanButton *BCMakeCleanBtnCommon(void) {
+    // v1.6.36 对齐原包按钮样式（0x33550 逆向）：[UIImage sysimage:
+    // "xmark.circle.fill" bold:0 size:45] + imageWithRenderingMode:AlwaysTemplate，
+    // 无 backgroundColor（圆底来自图标本身），颜色随 tintColor。
+    // 视频原版效果：白色实心圆 + 镂空 X（透出背景）。
+    BCCleanButton *btn = [BCCleanButton buttonWithType:UIButtonTypeCustom];
+    btn.tag = kBCCleanButtonTag;
+    CGFloat s = 48.0;
+    btn.layer.cornerRadius = s / 2.0;
+    btn.tintColor = [UIColor whiteColor];
+    UIImage *x = nil;
+    if (@available(iOS 13.0, *)) {
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration
+            configurationWithPointSize:44.0 weight:UIImageSymbolWeightRegular];
+        x = [UIImage systemImageNamed:@"xmark.circle.fill" withConfiguration:cfg];
+    }
+    if (x) {
+        btn.backgroundColor = [UIColor clearColor];
+        [btn setImage:[x imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
+            forState:UIControlStateNormal];
+    } else {
+        // 兜底：老系统拿不到 xmark.circle.fill，用灰底 + 线条 X 保证可见
+        btn.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.55];
+        UIImage *fallback = [UIImage systemImageNamed:@"xmark"];
+        if (fallback) [btn setImage:fallback forState:UIControlStateNormal];
+        else [btn setTitle:@"✕" forState:UIControlStateNormal];
+    }
+    return btn;
+}
+
 static void BCSetBtnVisible(BOOL show) {
     @try {
     UIWindow *host = BCHostWindow();
@@ -801,15 +950,8 @@ static void BCSetBtnVisible(BOOL show) {
         return;
     }
     if (!btn) {
-        btn = [BCCleanButton buttonWithType:UIButtonTypeCustom];
-        btn.tag = kBCCleanButtonTag;
-        CGFloat s = 44.0;
-        btn.layer.cornerRadius = s/2.0;
-        btn.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.55];
-        btn.tintColor = [UIColor whiteColor];
-        UIImage *x = [UIImage systemImageNamed:@"xmark"];
-        if (x) [btn setImage:x forState:UIControlStateNormal];
-        else [btn setTitle:@"✕" forState:UIControlStateNormal];
+        // v1.6.36：样式对齐原包（xmark.circle.fill 模板渲染，圆底来自图标本身）
+        btn = BCMakeCleanBtnCommon();
         [btn addTarget:BCProxy() action:@selector(bcCleanTapped)
           forControlEvents:UIControlEventTouchUpInside];
         // 按钮上下拉也触发清理
@@ -822,7 +964,7 @@ static void BCSetBtnVisible(BOOL show) {
                       NSStringFromClass([host class]), host.windowLevel]);
     }
     CGFloat w = CGRectGetWidth(host.bounds), h = CGRectGetHeight(host.bounds);
-    btn.frame = CGRectMake((w - 44.0)/2.0, h - 92.0, 44.0, 44.0);
+    btn.frame = CGRectMake((w - 48.0)/2.0, h - 94.0, 48.0, 48.0);
     if (btn.hidden || btn.alpha < 0.99) {
         btn.hidden = NO; btn.alpha = 1.0;
         BCCleanerLog(@"cleanbtn shown");
@@ -935,15 +1077,8 @@ static UIButton *BCSwitcherCleanBtn(id selfView) {
     static char kBtnKey;
     UIButton *btn = objc_getAssociatedObject(selfView, &kBtnKey);
     if (!btn) {
-        btn = [UIButton buttonWithType:UIButtonTypeCustom];
-        btn.tag = kBCCleanButtonTag;
-        CGFloat s = 44.0;
-        btn.layer.cornerRadius = s / 2.0;
-        btn.backgroundColor = [[UIColor grayColor] colorWithAlphaComponent:0.55];
-        btn.tintColor = [UIColor whiteColor];
-        UIImage *x = [UIImage systemImageNamed:@"xmark"];
-        if (x) [btn setImage:x forState:UIControlStateNormal];
-        else [btn setTitle:@"✕" forState:UIControlStateNormal];
+        // v1.6.36：样式对齐原包（xmark.circle.fill 模板渲染，圆底来自图标本身）
+        btn = BCMakeCleanBtnCommon();
         [btn addTarget:BCProxy() action:@selector(bcCleanTapped)
           forControlEvents:UIControlEventTouchUpInside];
         // 按钮上向下滑动同样触发清理（下拉方式）
@@ -957,14 +1092,14 @@ static UIButton *BCSwitcherCleanBtn(id selfView) {
     if (![btn superview]) {
         CGFloat w = ((UIView *)selfView).bounds.size.width;
         CGFloat h = ((UIView *)selfView).bounds.size.height;
-        btn.frame = CGRectMake((w - 44.0) / 2.0, h - 92.0, 44.0, 44.0);
+        btn.frame = CGRectMake((w - 48.0) / 2.0, h - 94.0, 48.0, 48.0);
         // 原包 0x33420: new -> setCleanbtn: -> addTarget -> insertSubview:atIndex:
         [(UIView *)selfView addSubview:btn];
     }
     // 位置随容器尺寸刷新（旋转/布局变化）
     CGFloat w2 = ((UIView *)selfView).bounds.size.width;
     CGFloat h2 = ((UIView *)selfView).bounds.size.height;
-    btn.frame = CGRectMake((w2 - 44.0) / 2.0, h2 - 92.0, 44.0, 44.0);
+    btn.frame = CGRectMake((w2 - 48.0) / 2.0, h2 - 94.0, 48.0, 48.0);
     return btn;
 }
 
