@@ -1134,6 +1134,113 @@ static void BCPostPrefsChanged(void) {
     [self.paneTable reloadData];
 }
 
+/// 行的稳定身份：优先偏好 key，其次 action，最后 label。
+/// 过滤前后 BCPaneRow 是同一批对象，但 diff 用字符串身份更可靠（重置/导入会换默认值）。
+- (NSString *)stableIdentityForRow:(BCPaneRow *)row {
+    if (row.key.length > 0) return [@"k:" stringByAppendingString:row.key];
+    if (row.action.length > 0) return [@"a:" stringByAppendingString:row.action];
+    return [@"l:" stringByAppendingString:row.label ?: @""];
+}
+
+/// 分组身份：子页面用 header；header 为空时用首行身份，避免重名分组误判。
+- (NSString *)stableIdentityForSection:(BCPaneSection *)section {
+    if (section.header.length > 0) return [@"h:" stringByAppendingString:section.header];
+    BCPaneRow *first = section.rows.firstObject;
+    return first ? [@"s:" stringByAppendingString:[self stableIdentityForRow:first]] : @"s:empty";
+}
+
+/// 原包 XLForm 的显隐动画（UCS184... 0x19c5b8/0x19c730/0x19c8a8/0x19c9c4）：
+///   tableView beginUpdates
+///     insertRowsAtIndexPaths:withRowAnimation:[self insertRowAnimationForRow:]  -> Fade(0)
+///     deleteRowsAtIndexPaths:withRowAnimation:[self deleteRowAnimationForRow:]  -> Fade(0)
+///     insertSections:withRowAnimation:  -> Automatic(100)
+///     deleteSections:withRowAnimation:  -> Automatic(100)
+///   tableView endUpdates
+/// 这里对过滤前后的 section/row 做同构 diff，然后用同样的增量 API + 动画类型刷新。
+/// 只在开关切换（行数变化）时调用；首次加载 / 导入 / 重置仍用无动画 reloadData。
+- (void)refreshVisibleRowsAnimated {
+    NSArray<BCPaneSection *> *oldSections = self.paneSections ?: @[];
+    NSArray<BCPaneSection *> *newSections = [self filteredSectionsFromSections:self.allPaneSections ?: @[]];
+
+    // diff 身份表
+    NSMutableDictionary<NSString *, NSNumber *> *oldSecIndex = [NSMutableDictionary dictionary];
+    for (NSUInteger i = 0; i < oldSections.count; i++) {
+        oldSecIndex[[self stableIdentityForSection:oldSections[i]]] = @(i);
+    }
+    NSMutableDictionary<NSString *, NSNumber *> *newSecIndex = [NSMutableDictionary dictionary];
+    for (NSUInteger i = 0; i < newSections.count; i++) {
+        newSecIndex[[self stableIdentityForSection:newSections[i]]] = @(i);
+    }
+
+    NSMutableIndexSet *insertedSections = [NSMutableIndexSet indexSet];
+    NSMutableIndexSet *deletedSections = [NSMutableIndexSet indexSet];
+    NSMutableArray<NSIndexPath *> *insertedRows = [NSMutableArray array];
+    NSMutableArray<NSIndexPath *> *deletedRows = [NSMutableArray array];
+
+    // section 增删
+    for (NSUInteger i = 0; i < newSections.count; i++) {
+        if (oldSecIndex[[self stableIdentityForSection:newSections[i]]] == nil) [insertedSections addIndex:i];
+    }
+    for (NSUInteger i = 0; i < oldSections.count; i++) {
+        if (newSecIndex[[self stableIdentityForSection:oldSections[i]]] == nil) [deletedSections addIndex:i];
+    }
+
+    // 两边都存在的 section 内做行 diff（索引用新/旧各自的数组）
+    for (NSUInteger ni = 0; ni < newSections.count; ni++) {
+        NSNumber *oldIdx = oldSecIndex[[self stableIdentityForSection:newSections[ni]]];
+        if (oldIdx == nil) continue;
+        NSUInteger oi = oldIdx.unsignedIntegerValue;
+        BCPaneSection *oldSec = oldSections[oi];
+        BCPaneSection *newSec = newSections[ni];
+
+        NSMutableSet<NSString *> *oldRowIDs = [NSMutableSet set];
+        for (BCPaneRow *r in oldSec.rows) [oldRowIDs addObject:[self stableIdentityForRow:r]];
+        NSMutableSet<NSString *> *newRowIDs = [NSMutableSet set];
+        for (BCPaneRow *r in newSec.rows) [newRowIDs addObject:[self stableIdentityForRow:r]];
+
+        for (NSUInteger r = 0; r < newSec.rows.count; r++) {
+            if (![oldRowIDs containsObject:[self stableIdentityForRow:newSec.rows[r]]]) {
+                [insertedRows addObject:[NSIndexPath indexPathForRow:r inSection:ni]];
+            }
+        }
+        for (NSUInteger r = 0; r < oldSec.rows.count; r++) {
+            if (![newRowIDs containsObject:[self stableIdentityForRow:oldSec.rows[r]]]) {
+                [deletedRows addObject:[NSIndexPath indexPathForRow:r inSection:oi]];
+            }
+        }
+    }
+
+    BOOL changed = insertedSections.count || deletedSections.count || insertedRows.count || deletedRows.count;
+    if (!changed) {
+        self.paneSections = newSections;
+        return;
+    }
+
+    // 先更新数据源，再提交增量动画；UIKit 要求 beginUpdates 前数据源已是目标状态。
+    self.paneSections = newSections;
+    UITableView *table = self.paneTable;
+    @try {
+        [table beginUpdates];
+        if (deletedRows.count) {
+            [table deleteRowsAtIndexPaths:deletedRows withRowAnimation:UITableViewRowAnimationFade];
+        }
+        if (insertedRows.count) {
+            [table insertRowsAtIndexPaths:insertedRows withRowAnimation:UITableViewRowAnimationFade];
+        }
+        if (deletedSections.count) {
+            [table deleteSections:deletedSections withRowAnimation:UITableViewRowAnimationAutomatic];
+        }
+        if (insertedSections.count) {
+            [table insertSections:insertedSections withRowAnimation:UITableViewRowAnimationAutomatic];
+        }
+        [table endUpdates];
+    } @catch (NSException *exception) {
+        // 增量索引与数据源不一致时 UIKit 会抛 InternalInconsistencyException；
+        // 数据源已是目标状态，直接整表刷新兜底，避免安全模式。
+        [table reloadData];
+    }
+}
+
 /// plist 里用 @VERSION@ 占位，运行时替换成真实版本号
 - (NSString *)resolveVersionPlaceholder:(NSString *)text {
     if (text.length == 0) return text;
@@ -1614,7 +1721,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
     [[self defaultsForRow:row] setBool:sender.isOn forKey:row.key];
-    [self refreshVisibleRows];
+    // 开关切换走原包 XLForm 的增量显隐动画（Fade 行 / Automatic 分组）。
+    [self refreshVisibleRowsAnimated];
 
     // 原包 NiceBarX：开启 iPadDock 时弹安全模式提醒（USE_IPAD_DOCK_DETAIL_MORE）。
     // 截图二确认是系统 Alert：标题「提示」+ 单按钮「确定」，开关保持打开。

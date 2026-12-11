@@ -41,11 +41,14 @@ def sw(label, key, default=False, icon=None, sub=None, visible_when=None, visibl
     return d
 
 
-def txt(label, key, default="", numeric=False, sub=None):
+def txt(label, key, default="", numeric=False, sub=None, visible_when=None, visible_value=True):
     track(key, "float" if numeric else "str")
     d = {"cell":"PSEditTextCell","label":label,"defaults":DOMAIN,"key":key,"default":default}
     if numeric: d["keyboardType"] = "UIKeyboardTypeNumbersAndPunctuation"
     if sub: d["sub"] = sub
+    if visible_when:
+        d["bcVisibleWhenKey"] = visible_when
+        d["bcVisibleWhenValue"] = visible_value
     return d
 
 
@@ -66,8 +69,12 @@ def grp(label=None, footer=None):
     return d
 
 
-def btn(label, action):
-    return {"cell":"PSButtonCell","label":label,"action":action}
+def btn(label, action, visible_when=None, visible_value=True):
+    d = {"cell":"PSButtonCell","label":label,"action":action}
+    if visible_when:
+        d["bcVisibleWhenKey"] = visible_when
+        d["bcVisibleWhenValue"] = visible_value
+    return d
 
 
 def page(title, rows):
@@ -86,35 +93,35 @@ PAGES["Time"] = page("时间设置", [
  sw("水平自动适应","timeAutoFit",False,sub="模块水平位置和宽度由系统控制",visible_when="timeCustomStyle"),
  sw("显示系统图标","timeShowSystemIcons",False,sub="在时间后面显示定位,勿扰模式等图标",visible_when="timeCustomStyle"),
  grp("设置模块的位置 / 宽度 / 高度 / 字体等信息"),
- txt("距左","timeXOffset",0,numeric=True),
- txt("距上","timeYOffset",0,numeric=True),
- txt("宽度","timeWidth",80,numeric=True),
- txt("高度","timeHeight",40,numeric=True),
- txt("模块圆角半径","timeCornerRadius",0,numeric=True),
- txt("模块背景透明度","timeBGAlpha",0,numeric=True),
- txt("文字行间距","timeLineSpacing",6,numeric=True),
- sel("文字对齐方式","timeTextAlignment",["左对齐","居中对齐","右对齐"],[0,1,2],1),
- txt("模块背景色","timeModuleBGColor","#CDCDCD"),
- sw("自定语言地区","timeCustomLocale",False),
- sw("自定星期显示","timeCustomWeekday",False),
- sel("农历显示类型","timeLunarType",["默认","农历","不显示"],[0,1,2]),
- sel("字体显示样式","timeFontStyle",["系统默认","粗体","细体"],[0,1,2]),
- sw("时间英文文言","timeEnglishText",False,sub="以英文风格显示时间文案"),
- sw("日历英文文言","timeCalendarEnglish",False,sub="公历 09/16 与农历 08/06 Sep.16 / 等于 + Spring Festival"),
+ txt("距左","timeXOffset",0,numeric=True, visible_when="timeCustomStyle"),
+ txt("距上","timeYOffset",0,numeric=True, visible_when="timeCustomStyle"),
+ txt("宽度","timeWidth",80,numeric=True, visible_when="timeCustomStyle"),
+ txt("高度","timeHeight",40,numeric=True, visible_when="timeCustomStyle"),
+ txt("模块圆角半径","timeCornerRadius",0,numeric=True, visible_when="timeCustomStyle"),
+ txt("模块背景透明度","timeBGAlpha",0,numeric=True, visible_when="timeCustomStyle"),
+ txt("文字行间距","timeLineSpacing",6,numeric=True, visible_when="timeCustomStyle"),
+ sel("文字对齐方式","timeTextAlignment",["左对齐","居中对齐","右对齐"],[0,1,2],1, visible_when="timeCustomStyle"),
+ txt("模块背景色","timeModuleBGColor","#CDCDCD", visible_when="timeCustomStyle"),
+ sw("自定语言地区","timeCustomLocale",False, visible_when="timeCustomStyle"),
+ sw("自定星期显示","timeCustomWeekday",False, visible_when="timeCustomStyle"),
+ sel("农历显示类型","timeLunarType",["默认","农历","不显示"],[0,1,2], visible_when="timeCustomStyle"),
+ sel("字体显示样式","timeFontStyle",["系统默认","粗体","细体"],[0,1,2], visible_when="timeCustomStyle"),
+ sw("时间英文文言","timeEnglishText",False,sub="以英文风格显示时间文案", visible_when="timeCustomStyle"),
+ sw("日历英文文言","timeCalendarEnglish",False,sub="公历 09/16 与农历 08/06 Sep.16 / 等于 + Spring Festival", visible_when="timeCustomStyle"),
  sel("时间格式预设","timeFormatPreset",
-     ["无预设"]+[f"格式{i}" for i in range(1,17)],[0]+list(range(1,17))),
- sw("自定格式开关","timeCustomFormatSwitch",False,sub="开启后使用下方时间代码"),
- sw("时间独立模块","timeIndependentModule",False,sub="增加随时间的位置而变化，将相当于时间的开并且显示在这个时间的右侧"),
- sw("模块跟随灵动岛","timeFollowDynamicIsland",False,sub="增加随时间的位置而变化，将相当于时间的开并且显示在这个时间的右侧"),
- txt("前缀标识","timePrefixMark","",sub="显示在时间前面，例如 [Time]"),
- txt("网速符号","timeNetSpeedSymbol","12",numeric=True,sub="驳接在时间右边 11-13；建议不要低于 10"),
- sw("仅在桌面显示","timeDesktopOnly",False,sub="开启后只在主屏幕显示，进入 App 后自动隐藏"),
- sel("横屏显示模式","timeLandscapeMode",["不使用","随设备旋转"],[0,1]),
- sel("旋转角度","timeLandscapeAngle",["自动","0°","90°","180°","270°"],[0,1,2,3,4]),
- txt("时间代码","timeCode","({text=HH:mm,size=14,weight=7})"),
+     ["无预设"]+[f"格式{i}" for i in range(1,17)],[0]+list(range(1,17)), visible_when="timeCustomStyle"),
+ sw("自定格式开关","timeCustomFormatSwitch",False,sub="开启后使用下方时间代码", visible_when="timeCustomStyle"),
+ sw("时间独立模块","timeIndependentModule",False,sub="增加随时间的位置而变化，将相当于时间的开并且显示在这个时间的右侧", visible_when="timeCustomStyle"),
+ sw("模块跟随灵动岛","timeFollowDynamicIsland",False,sub="增加随时间的位置而变化，将相当于时间的开并且显示在这个时间的右侧", visible_when="timeCustomStyle"),
+ txt("前缀标识","timePrefixMark","",sub="显示在时间前面，例如 [Time]", visible_when="timeCustomStyle"),
+ txt("网速符号","timeNetSpeedSymbol","12",numeric=True,sub="驳接在时间右边 11-13；建议不要低于 10", visible_when="timeCustomStyle"),
+ sw("仅在桌面显示","timeDesktopOnly",False,sub="开启后只在主屏幕显示，进入 App 后自动隐藏", visible_when="timeCustomStyle"),
+ sel("横屏显示模式","timeLandscapeMode",["不使用","随设备旋转"],[0,1], visible_when="timeCustomStyle"),
+ sel("旋转角度","timeLandscapeAngle",["自动","0°","90°","180°","270°"],[0,1,2,3,4], visible_when="timeCustomStyle"),
+ txt("时间代码","timeCode","({text=HH:mm,size=14,weight=7})", visible_when="timeCustomStyle"),
  grp("管理"),
- btn("时间样式管理","manageTimeStyles"),
- btn("重置本页设置","resetTime"),
+ btn("时间样式管理","manageTimeStyles", visible_when="timeCustomStyle"),
+ btn("重置本页设置","resetTime", visible_when="timeCustomStyle"),
 ])
 
 # ---------------- 天气 ----------------
