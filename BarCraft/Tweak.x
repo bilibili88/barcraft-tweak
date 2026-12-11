@@ -719,10 +719,11 @@ static void BCPowerToastShow(NSString *title, NSString *message, NSInteger perce
     UIView *old = [root viewWithTag:7788];
     if (old != nil) [old removeFromSuperview];
 
-    // 卡片：状态栏下方居中，深色圆角，宽度贴合内容
+    // 原包 0x25ba50 effectview 用系统 materialView，不写死深色；
+    // 这里改用系统动态背景色（浅色白/深色黑），跟随 traitCollection。
     UIView *card = [[UIView alloc] init];
     card.tag = 7788;
-    card.backgroundColor = [UIColor colorWithWhite:0.12 alpha:1.0];
+    card.backgroundColor = [UIColor secondarySystemBackgroundColor];
     card.layer.cornerRadius = 25.0;
     card.layer.masksToBounds = YES;
     card.alpha = 1.0;
@@ -731,7 +732,8 @@ static void BCPowerToastShow(NSString *title, NSString *message, NSInteger perce
     // 原包 headview：当前设备的 batteryWidgetGlyph，而非电池 SF Symbol。
     UIImageView *iconView = [[UIImageView alloc] initWithFrame:CGRectMake(10, 10, 35, 30)];
     iconView.contentMode = UIViewContentModeScaleAspectFit;
-    iconView.tintColor = UIColor.whiteColor;
+    // 原包 0x25b6cc/0x25b6e8：headview tintColor = [UIColor labelColor]
+    iconView.tintColor = [UIColor labelColor];
     @try {
         Class deviceClass = NSClassFromString(@"BCBatteryDeviceController");
         SEL shared = NSSelectorFromString(@"_sharedPowerSourceController");
@@ -755,13 +757,15 @@ static void BCPowerToastShow(NSString *title, NSString *message, NSInteger perce
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.text = title;
     titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
-    titleLabel.textColor = UIColor.whiteColor;
+    // 原包 LPMCenterView 0x259c54：titlelabel 用系统默认动态 labelColor
+    titleLabel.textColor = [UIColor labelColor];
     [card addSubview:titleLabel];
 
     UILabel *msgLabel = [[UILabel alloc] init];
     msgLabel.text = message;
     msgLabel.font = [UIFont systemFontOfSize:12.0];
-    msgLabel.textColor = [UIColor colorWithWhite:0.75 alpha:1.0];
+    // 原包 LPMCenterView 0x259d6c/0x259d88：percentlabel = [UIColor secondaryLabelColor]
+    msgLabel.textColor = [UIColor secondaryLabelColor];
     [card addSubview:msgLabel];
 
     CGSize ts = [titleLabel sizeThatFits:CGSizeMake(260, 20)];
@@ -817,6 +821,9 @@ static void BCPowerToastShow(NSString *title, NSString *message, NSInteger perce
     BCLog([[NSString stringWithFormat:@"power: visual card=%.1fx50 glyph=%d battery=%@ fraction=%.3f",
         cardW, iconView.image != nil, NSStringFromClass(batteryView.class), fraction] UTF8String]);
     [root addSubview:card];
+    long toastStyle = 0;
+    if (@available(iOS 13.0, *)) toastStyle = (long)BCPowerToastSharedWindow.traitCollection.userInterfaceStyle;
+    BCLog([[NSString stringWithFormat:@"power: toast style=%ld (0=light, 2=dark)", toastStyle] UTF8String]);
 
     [BCPowerToastSharedWindow setHidden:NO];
     BCLog([[NSString stringWithFormat:@"power: show window hidden=%d bounds=%@ scene=%@ card=%@",
