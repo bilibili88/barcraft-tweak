@@ -32,6 +32,7 @@ static void BCMenuSafeLogout(void) {
 }
 
 __attribute__((constructor)) static void BCRegisterMenuLogout(void) {
+    if (![[NSProcessInfo processInfo].processName isEqualToString:@"SpringBoard"]) return;
     NSLog(@"BarCraft menu logout receiver registered");
     static int logoutToken;
     notify_register_dispatch("com.research.barcraft/logout", &logoutToken,

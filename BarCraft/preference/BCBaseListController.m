@@ -32,6 +32,160 @@ static void BCPostPrefsChanged(void) {
         NULL, NULL, YES);
 }
 
+// 常用颜色页：与原包 NBXColorListViewController 分离于设置表单。
+@interface BCCommonColorController : UIViewController
+@property (nonatomic, copy) void (^useColor)(NSString *hex);
+@property (nonatomic, copy) NSString *initialColor;
+@property (nonatomic, strong) UITextField *preview;
+@property (nonatomic, strong) NSArray<UISlider *> *channels;
+@property (nonatomic, strong) NSArray<UILabel *> *channelLabels;
+@property (nonatomic, strong) UIStackView *palette;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *savedColors;
+@property (nonatomic, assign) BOOL editingColors;
+@end
+
+@implementation BCCommonColorController
+- (UIColor *)colorFromHex:(NSString *)hex {
+    NSString *value = [[hex stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] uppercaseString];
+    if ([value hasPrefix:@"#"]) value = [value substringFromIndex:1];
+    if (value.length != 6 && value.length != 8) return nil;
+    if ([value rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEF"] invertedSet]].location != NSNotFound) return nil;
+    unsigned int bits = 0;
+    if (![[NSScanner scannerWithString:value] scanHexInt:&bits]) return nil;
+    CGFloat alpha = value.length == 8 ? ((bits >> 24) & 255) / 255.0 : 1.0;
+    return [UIColor colorWithRed:((bits >> 16) & 255) / 255.0 green:((bits >> 8) & 255) / 255.0 blue:(bits & 255) / 255.0 alpha:alpha];
+}
+- (NSString *)currentHex {
+    unsigned int a = lround(self.channels[0].value * 255.0);
+    unsigned int r = lround(self.channels[1].value * 255.0);
+    unsigned int g = lround(self.channels[2].value * 255.0);
+    unsigned int b = lround(self.channels[3].value * 255.0);
+    return a == 255 ? [NSString stringWithFormat:@"#%02X%02X%02X", r,g,b]
+                    : [NSString stringWithFormat:@"#%02X%02X%02X%02X", a,r,g,b];
+}
+- (UIButton *)button:(NSString *)title action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:title forState:UIControlStateNormal];
+    button.backgroundColor = UIColor.systemGray5Color;
+    button.layer.cornerRadius = 6;
+    button.titleLabel.font = [UIFont systemFontOfSize:14];
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"编辑" style:UIBarButtonItemStylePlain target:self action:@selector(editPalette)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"新增" style:UIBarButtonItemStylePlain target:self action:@selector(addColor)];
+    NSArray *stored = [[[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite] arrayForKey:@"bc.commonColors"];
+    self.savedColors = [NSMutableArray array];
+    for (id entry in stored) if ([entry isKindOfClass:NSDictionary.class] && [self colorFromHex:entry[@"hex"]]) [self.savedColors addObject:entry];
+    if (!stored) {
+        NSArray *names = @[@"红色",@"橙色",@"橙红色",@"黄色",@"浅绿色",@"深青色",@"淡蓝色",@"蓝色",@"海军蓝",@"葡萄紫",@"紫色",@"粉红色",@"灰蓝色",@"灰绿色",@"灰棕色",@"红色(低电)",@"橙色(省电)",@"绿色(充电)",@"白色",@"黑色"];
+        NSArray *hexes = @[@"#F1585E",@"#FF7B5C",@"#F7A144",@"#EBC000",@"#36C452",@"#00CAA6",@"#00C7DC",@"#00AEF6",@"#3C5DC2",@"#7F4ABE",@"#B570E2",@"#F483D1",@"#7D8994",@"#8C998E",@"#968884",@"#FF3B30",@"#FFCC00",@"#4CD964",@"#FFFFFF",@"#000000"];
+        for (NSUInteger i=0; i<hexes.count; i++) [self.savedColors addObject:@{@"name":names[i],@"hex":hexes[i]}];
+    }
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:scroll];
+    [NSLayoutConstraint activateConstraints:@[[scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],[scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],[scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]]];
+    UIStackView *content = [[UIStackView alloc] init];
+    content.axis = UILayoutConstraintAxisVertical; content.spacing = 8; content.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[[content.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:8],[content.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-20],[content.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:8],[content.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-8],[content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-16]]];
+    self.preview = [[UITextField alloc] init]; self.preview.textAlignment = NSTextAlignmentCenter;
+    self.preview.font = [UIFont systemFontOfSize:24]; self.preview.layer.cornerRadius = 6;
+    self.preview.autocorrectionType = UITextAutocorrectionTypeNo; self.preview.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+    [self.preview addTarget:self action:@selector(hexEdited) forControlEvents:UIControlEventEditingDidEnd];
+    [content addArrangedSubview:self.preview]; [self.preview.heightAnchor constraintEqualToConstant:42].active = YES;
+    UIStackView *actions = [[UIStackView alloc] init]; actions.spacing = 8; actions.distribution = UIStackViewDistributionFillEqually;
+    NSArray *titles = @[@"复制",@"粘贴",@"＋保存",@"✓使用"];
+    NSArray *selectors = @[@"copyColor",@"pasteColor",@"saveColor",@"applyColor"];
+    for (NSUInteger i=0; i<titles.count; i++) [actions addArrangedSubview:[self button:titles[i] action:NSSelectorFromString(selectors[i])]];
+    [content addArrangedSubview:actions]; [actions.heightAnchor constraintEqualToConstant:38].active = YES;
+    NSMutableArray *sliders = [NSMutableArray array], *labels = [NSMutableArray array];
+    for (NSString *name in @[@"A",@"R",@"G",@"B"]) {
+        UIStackView *row = [[UIStackView alloc] init]; row.spacing = 8; row.alignment = UIStackViewAlignmentCenter;
+        UILabel *title = [[UILabel alloc] init]; title.text = name; [title.widthAnchor constraintEqualToConstant:18].active = YES;
+        UISlider *slider = [[UISlider alloc] init]; slider.minimumValue = 0; slider.maximumValue = 1;
+        [slider addTarget:self action:@selector(channelsChanged) forControlEvents:UIControlEventValueChanged];
+        UILabel *number = [[UILabel alloc] init]; number.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightSemibold]; number.textAlignment = NSTextAlignmentRight;
+        [number.widthAnchor constraintEqualToConstant:45].active = YES;
+        [row addArrangedSubview:title]; [row addArrangedSubview:slider]; [row addArrangedSubview:number];
+        [content addArrangedSubview:row]; [row.heightAnchor constraintEqualToConstant:32].active = YES;
+        [sliders addObject:slider]; [labels addObject:number];
+    }
+    self.channels = sliders; self.channelLabels = labels;
+    self.palette = [[UIStackView alloc] init]; self.palette.axis = UILayoutConstraintAxisVertical; self.palette.spacing = 10;
+    [content addArrangedSubview:self.palette];
+    [self selectHex:self.initialColor ?: @"#CDCDCD"];
+    [self rebuildPalette];
+}
+- (void)selectHex:(NSString *)hex {
+    UIColor *color = [self colorFromHex:hex]; if (!color) return;
+    CGFloat r,g,b,a; if (![color getRed:&r green:&g blue:&b alpha:&a]) return;
+    NSArray *values = @[@(a),@(r),@(g),@(b)];
+    for (NSUInteger i=0; i<4; i++) self.channels[i].value = [values[i] floatValue];
+    [self channelsChanged];
+}
+- (void)channelsChanged {
+    NSString *hex = [self currentHex]; self.preview.text = hex; self.preview.backgroundColor = [self colorFromHex:hex];
+    CGFloat luminance = self.channels[1].value * 0.299 + self.channels[2].value * 0.587 + self.channels[3].value * 0.114;
+    self.preview.textColor = luminance > 0.7 ? UIColor.blackColor : UIColor.whiteColor;
+    for (NSUInteger i=0; i<4; i++) self.channelLabels[i].text = i == 0 ? [NSString stringWithFormat:@"%.0f",self.channels[i].value*100] : [NSString stringWithFormat:@"%.2f",self.channels[i].value];
+}
+- (void)hexEdited { [self selectHex:self.preview.text]; [self channelsChanged]; }
+- (void)copyColor { UIPasteboard.generalPasteboard.string = [self currentHex]; }
+- (void)pasteColor { [self selectHex:UIPasteboard.generalPasteboard.string]; }
+- (void)persistPalette {
+    NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
+    [d setObject:self.savedColors forKey:@"bc.commonColors"]; [d synchronize];
+}
+- (void)saveColor {
+    NSString *hex = [self currentHex];
+    for (NSDictionary *entry in self.savedColors) if ([entry[@"hex"] isEqualToString:hex]) return;
+    [self.savedColors addObject:@{@"name":@"自定义",@"hex":hex}]; [self persistPalette]; [self rebuildPalette];
+}
+- (void)addColor {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"新增颜色" message:@"输入 #RRGGBB 或 #AARRGGBB" preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) { field.placeholder = @"名称"; }];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) { field.text = [self currentHex]; }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *hex = [alert.textFields[1].text uppercaseString]; if (![self colorFromHex:hex]) return;
+        [self.savedColors addObject:@{@"name":alert.textFields[0].text.length ? alert.textFields[0].text : @"自定义",@"hex":hex}];
+        [self persistPalette]; [self rebuildPalette];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)editPalette { self.editingColors = !self.editingColors; self.navigationItem.leftBarButtonItem.title = self.editingColors ? @"完成" : @"编辑"; [self rebuildPalette]; }
+- (void)paletteTapped:(UIButton *)button {
+    if ((NSUInteger)button.tag >= self.savedColors.count) return;
+    if (self.editingColors) { [self.savedColors removeObjectAtIndex:button.tag]; [self persistPalette]; [self rebuildPalette]; }
+    else [self selectHex:self.savedColors[button.tag][@"hex"]];
+}
+- (void)rebuildPalette {
+    for (UIView *view in self.palette.arrangedSubviews) { [self.palette removeArrangedSubview:view]; [view removeFromSuperview]; }
+    for (NSUInteger start=0; start<self.savedColors.count; start+=4) {
+        UIStackView *row = [[UIStackView alloc] init]; row.spacing = 10; row.distribution = UIStackViewDistributionFillEqually;
+        for (NSUInteger i=start; i<start+4; i++) {
+            if (i>=self.savedColors.count) { [row addArrangedSubview:[[UIView alloc] init]]; continue; }
+            NSDictionary *entry = self.savedColors[i]; UIButton *button = [self button:@"" action:@selector(paletteTapped:)];
+            [button setTitle:[NSString stringWithFormat:@"%@%@\n%@", self.editingColors ? @"删除 " : @"", entry[@"name"], entry[@"hex"]] forState:UIControlStateNormal];
+            button.titleLabel.numberOfLines = 2; button.titleLabel.textAlignment = NSTextAlignmentCenter; button.titleLabel.font = [UIFont systemFontOfSize:12];
+            button.backgroundColor = [self colorFromHex:entry[@"hex"]];
+            [button setTitleColor:[entry[@"hex"] isEqualToString:@"#FFFFFF"] ? UIColor.blackColor : UIColor.whiteColor forState:UIControlStateNormal];
+            button.tag = i; [row addArrangedSubview:button];
+        }
+        [self.palette addArrangedSubview:row]; [row.heightAnchor constraintEqualToConstant:42].active = YES;
+    }
+}
+- (void)applyColor {
+    [self hexEdited]; NSString *hex = [self currentHex]; if (self.useColor) self.useColor(hex);
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
+
 // Native anchored popover, including on iPhone (no bottom action sheet).
 @interface BCCompactMenuController : UIViewController
 @property (nonatomic, copy) void (^selectionHandler)(NSInteger index);
@@ -1641,6 +1795,14 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         return control;
     }
 
+    if ([row.key isEqualToString:@"timeModuleBGColor"]) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        [button setTitle:[NSString stringWithFormat:@"%@  常用", [self stringForRow:row]] forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:15];
+        button.tag = [self tagForIndexPath:indexPath];
+        [button addTarget:self action:@selector(commonColorTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [button sizeToFit]; return button;
+    }
     if ([cellName isEqualToString:@"PSEditTextCell"]) {
         UITextField *field = [[UITextField alloc] initWithFrame:CGRectZero];
         field.tag = [self tagForIndexPath:indexPath];
@@ -1742,6 +1904,24 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     }
 }
 
+- (void)commonColorTapped:(UIButton *)sender {
+    BCPaneRow *row = [self rowForTag:sender.tag];
+    if (!row) return;
+    BCCommonColorController *picker = [[BCCommonColorController alloc] init];
+    picker.initialColor = [self stringForRow:row];
+    __weak typeof(self) weakSelf = self;
+    picker.useColor = ^(NSString *hex) {
+        BCBaseListController *owner = weakSelf;
+        if (!owner) return;
+        NSUserDefaults *d = [owner defaultsForRow:row];
+        [d setObject:hex forKey:row.key]; [d synchronize]; BCPostPrefsChanged();
+        [owner.paneTable reloadData];
+    };
+    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:picker];
+    navigation.modalPresentationStyle = UIModalPresentationPageSheet;
+    [self presentViewController:navigation animated:YES completion:nil];
+}
+
 - (void)textFieldChanged:(UITextField *)sender {
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
@@ -1827,7 +2007,10 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         UIAlertAction *action = [UIAlertAction actionWithTitle:title
                                                          style:UIAlertActionStyleDefault
                                                        handler:^(UIAlertAction *_) {
-            [[self defaultsForRow:row] setObject:@(index) forKey:row.key];
+            id value = row.values.count == row.titles.count ? row.values[index] : @(index);
+            [[self defaultsForRow:row] setObject:value forKey:row.key];
+            [[self defaultsForRow:row] synchronize];
+            BCPostPrefsChanged();
             [self.paneTable reloadData];
         }];
         [sheet addAction:action];
@@ -1851,7 +2034,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (row == nil || row.key.length == 0) return;
     NSUserDefaults *d = [self defaultsForRow:row];
     [d setObject:@(sender.currentValue) forKey:row.key];
-    [d synchronize]; // 与多选页一致：立即落盘，保证 SpringBoard 跨进程及时读到
+    [d synchronize];
+    // 原包 formBlock -> changemoudle；本项目使用同 suite + Darwin 通知传递实时值。
+    BCPostPrefsChanged();
 }
 
 /// 代码框内容变化 / 工具按钮点击。

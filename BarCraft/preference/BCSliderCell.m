@@ -23,6 +23,11 @@
 @property (nonatomic, assign, readwrite) CGFloat currentValue;
 @property (nonatomic, weak) id eventTarget;
 @property (nonatomic, assign) SEL eventAction;
+@property (nonatomic, strong) UIImpactFeedbackGenerator *feedback;
+@property (nonatomic, copy) NSString *lastFeedbackValue;
+@property (nonatomic, strong) NSTimer *repeatTimer;
+@property (nonatomic, weak) UIButton *repeatButton;
+@property (nonatomic, assign) BOOL suppressRelease;
 
 @end
 
@@ -103,6 +108,10 @@
            forControlEvents:UIControlEventTouchUpInside];
     [self.contentView addSubview:_rightButton];
 
+    for (UIButton *button in @[_leftButton, _rightButton]) {
+        UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(stepHeld:)];
+        [button addGestureRecognizer:hold];
+    }
     _minValue = 0.0;
     _maxValue = 100.0;
     _stepValue = 1.0;
@@ -139,6 +148,7 @@
     self.slider.minimumValue = min;
     self.slider.maximumValue = self.maxValue;
     self.slider.value = self.currentValue;
+    self.tag = tag;
     self.slider.tag = tag;
     self.leftButton.tag = tag;
     self.rightButton.tag = tag;
@@ -151,6 +161,7 @@
     self.eventTarget = target;
     self.eventAction = action;
 
+    self.lastFeedbackValue = [NSString stringWithFormat:@"%.1f", self.currentValue];
     [self updateValueLabel];
     [self setNeedsLayout];
 }
@@ -159,10 +170,39 @@
     self.valueLabel.text = [NSString stringWithFormat:@"%.1f%@", self.currentValue, self.unitSuffix ?: @""];
 }
 
+- (void)emitValueFeedback {
+    // NiceBarX valueChanged: 0x17a3a4-0x17a404：格式化数值变化才触发 style=3。
+    NSString *formatted = [NSString stringWithFormat:@"%.1f", self.currentValue];
+    if ([formatted isEqualToString:self.lastFeedbackValue]) return;
+    self.lastFeedbackValue = formatted;
+    if (!self.feedback) self.feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleSoft];
+    [self.feedback prepare];
+    [self.feedback impactOccurred];
+}
+
 - (void)sliderChanged:(UISlider *)sender {
-    self.currentValue = sender.value;
+    self.currentValue = round(sender.value * 10.0) / 10.0;
     [self updateValueLabel];
+    [self emitValueFeedback];
     [self sendEvent];
+}
+
+- (void)stepHeld:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        self.repeatButton = (UIButton *)gesture.view;
+        [self stepTapped:self.repeatButton];
+        __weak typeof(self) weakSelf = self;
+        self.repeatTimer = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
+            BCSliderCell *cell = weakSelf;
+            if (!cell) { [timer invalidate]; return; }
+            [cell stepTapped:cell.repeatButton];
+        }];
+        [[NSRunLoop mainRunLoop] addTimer:self.repeatTimer forMode:NSRunLoopCommonModes];
+    } else if (gesture.state != UIGestureRecognizerStateChanged) {
+        [self.repeatTimer invalidate];
+        self.repeatTimer = nil;
+        self.repeatButton = nil;
+    }
 }
 
 - (void)stepTapped:(UIButton *)sender {
@@ -172,6 +212,7 @@
     self.currentValue = next;
     self.slider.value = next;
     [self updateValueLabel];
+    [self emitValueFeedback];
     [self sendEvent];
 }
 
@@ -196,6 +237,10 @@
 
 - (void)prepareForReuse {
     [super prepareForReuse];
+    [self.repeatTimer invalidate];
+    self.repeatTimer = nil;
+    self.repeatButton = nil;
+    self.lastFeedbackValue = nil;
     self.eventTarget = nil;
     self.eventAction = NULL;
     self.titleLabel.text = nil;

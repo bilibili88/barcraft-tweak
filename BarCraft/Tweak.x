@@ -79,13 +79,14 @@ static NSString *BCString(NSString *key, NSString *def) {
 static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
     if (hex.length == 0 || [hex characterAtIndex:0] != '#') return fallback;
     NSString *s = [hex substringFromIndex:1];
-    if (s.length != 6) return fallback;
+    if (s.length != 6 && s.length != 8) return fallback;
+    if ([s rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet]].location != NSNotFound) return fallback;
     unsigned int rgb = 0;
     if ([[NSScanner scannerWithString:s] scanHexInt:&rgb] == NO) return fallback;
     return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0
                            green:((rgb >> 8) & 0xFF) / 255.0
                             blue:(rgb & 0xFF) / 255.0
-                           alpha:1.0];
+                           alpha:s.length == 8 ? ((rgb >> 24) & 0xFF) / 255.0 : 1.0];
 }
 
 #pragma mark - 时间代码解析
@@ -638,8 +639,8 @@ static void BCRegisterStatusBar(id sb) {
 
             // 原包 setCenter: hook 0x19b6c：固定模式使用完整 timeframe；
             // adaptiveX 保留系统水平中心/宽度，只替换 y 与高度。已用 ARM64 仿真核对。
-            CGFloat x = BCDouble(@"timeXOffset", 0.0);
-            CGFloat y = BCDouble(@"timeYOffset", 0.0);
+            CGFloat x = BCDouble(@"timeXOffset", 10.0);
+            CGFloat y = BCDouble(@"timeYOffset", 2.0);
             CGFloat w = MAX(10.0, BCDouble(@"timeWidth", 80.0));
             CGFloat h = MAX(10.0, BCDouble(@"timeHeight", 40.0));
             label.transform = CGAffineTransformIdentity;
@@ -1171,8 +1172,9 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
     BCLog("prefs changed");
     // 原包点生效后的刷新也走主线程（状态栏 hook 链）；Darwin 回调线程只做转发。
     dispatch_async(dispatch_get_main_queue(), ^{
-        BCLog("prefs changed -> native updateWithData -> custom refresh");
-        [[BCTimeManager shared] refreshNativeStatusBars];
+        [BCDefaults() synchronize];
+        // 拖动只重绘自定义模块，不对每个事件执行全量原生数据刷新。
+        if (!BCBool(@"timeCustomStyle", YES)) [[BCTimeManager shared] refreshNativeStatusBars];
         [[BCTimeManager shared] refreshAll];
     });
 }
@@ -1185,11 +1187,13 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.47 original timeframe branches, multiline tokens and reversible native state; dylib loaded");
+    BCLog("hook build: 1.6.48 live time sliders and Preferences preview; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
     BCLog("BCTimeManager started");
+    // Preferences 进程仅运行时间管理；后台清理/应用枚举保持 SpringBoard 专属。
+    if (![[NSProcessInfo processInfo].processName isEqualToString:@"SpringBoard"]) return;
     // 充电小窗提示：hook SBUIController ACPowerChanged 触发；这里只注册偏好补弹
     BCPowerToastInit();
     BCLog("power toast observer started");

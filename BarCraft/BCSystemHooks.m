@@ -318,6 +318,7 @@ static void BCSInstallSystemHooks(void) {
 
 __attribute__((constructor))
 static void BCSystemHooksBootstrap(void) {
+    if (![[NSProcessInfo processInfo].processName isEqualToString:@"SpringBoard"]) return;
     BCSInstallSystemHooks();
     // 部分 SpringBoard 类可能在 dylib 加载后才就绪，延迟再补一次（幂等）。
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
