@@ -1126,8 +1126,9 @@ static void BCScrollWillEndDraggingHook(id self, SEL _cmd, id sv, CGPoint veloci
 }
 
 // 前置声明（定义在 BCLockDelay 之后）
-static void BCLockScreenUnlockHook(id self, SEL _cmd, id passcode, id mesa, BOOL finishUIUnlock, id completion);
-static void (*bcOrigAttemptUnlock)(id, SEL, id, id, BOOL, id) = NULL;
+// 签名对齐原包 0x32824 入口：stp w3,w4 = 第4、5参数都是 32 位 int（不是 id/BOOL）
+static void BCLockScreenUnlockHook(id self, SEL _cmd, id passcode, int arg3, int arg4, id completion);
+static void (*bcOrigAttemptUnlock)(id, SEL, id, int, int, id) = NULL;
 
 static void BCInstallSwitcherHook(void) {
     // 原包 0x2f7c0：MSHookMessageEx(SBLockScreenManager,
@@ -1222,23 +1223,20 @@ static void BCInstallSwitcherHook(void) {
 // 系统初始化锁定不经过解锁动作，天然不会误触发（v1.6.27 的 15s 保护废弃）。
 // （bcOrigAttemptUnlock 定义在 BCInstallSwitcherHook 前的前置声明处）
 
-static void BCLockScreenUnlockHook(id self, SEL _cmd, id passcode, id mesa, BOOL finishUIUnlock, id completion) {
-    if (bcOrigAttemptUnlock) bcOrigAttemptUnlock(self, _cmd, passcode, mesa, finishUIUnlock, completion);
-    @try {
-        if (!(BCCleanerEnabled() && BCLockWayEnabled())) return;
-        // 原包 0x332f4：recentAppLayouts.count != 0 才继续（有后台任务才清理）
-        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
-        id layouts = coord ? BCCall(coord, @"recentAppLayouts") : nil;
-        if (![layouts isKindOfClass:[NSArray class]] || [(NSArray *)layouts count] == 0) return;
-        BCCleanerLog(@"trigger: AFTER_UI_LOCKED (unlock hook, 1:1)");
-        double d = BCLockDelay();
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.0,d)*NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            BCCleanNow();
-        });
-    } @catch (NSException *e) {
-        BCCleanerLog(@"unlock hook exception: %@", e.reason);
-    }
+static void BCLockScreenUnlockHook(id self, SEL _cmd, id passcode, int arg3, int arg4, id completion) {
+    // 先透传 orig（参数原样透传，与原包 0x32e10 blr x8 一致）；无 @try —— 原包 hook 无异常处理
+    if (bcOrigAttemptUnlock) bcOrigAttemptUnlock(self, _cmd, passcode, arg3, arg4, completion);
+    if (!(BCCleanerEnabled() && BCLockWayEnabled())) return;
+    // 原包 0x332f4：recentAppLayouts.count != 0 才继续（有后台任务才清理）
+    id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+    id layouts = coord ? BCCall(coord, @"recentAppLayouts") : nil;
+    if (![layouts isKindOfClass:[NSArray class]] || [(NSArray *)layouts count] == 0) return;
+    BCCleanerLog(@"trigger: AFTER_UI_LOCKED (unlock hook, 1:1)");
+    double d = BCLockDelay();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.0,d)*NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        BCCleanNow();
+    });
 }
 
 void BCCleanerInstall(void) {
