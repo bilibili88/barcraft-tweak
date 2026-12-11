@@ -651,6 +651,10 @@
 			<string>cleanrecentlyapp</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
+			<key>bcVisibleWhenDictKey</key>
+			<string>cleanrecentlyappinway</string>
+			<key>bcVisibleWhenDictValue</key>
+			<string>AFTER_UI_LOCKED</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1644,6 +1648,10 @@
 			<string>cleanrecentlyapp</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
+			<key>bcVisibleWhenDictKey</key>
+			<string>cleanrecentlyappinway</string>
+			<key>bcVisibleWhenDictValue</key>
+			<string>AFTER_UI_LOCKED</string>
 		</dict>
 		<dict>
 			<key>cell</key>

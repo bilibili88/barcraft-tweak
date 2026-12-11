@@ -1086,6 +1086,20 @@ static void BCPostPrefsChanged(void) {
                 id expected = row.extras[@"bcVisibleWhenValue"] ?: @YES;
                 if (![actual isEqual:expected]) continue;
             }
+            // 字典型判定：bcVisibleWhenDictKey 指向一个 NSDictionary 偏好
+            // （如 cleanrecentlyappinway = {button:1, pulldown:0, AFTER_UI_LOCKED:1}），
+            // bcVisibleWhenDictValue 为其中的子键（如 AFTER_UI_LOCKED），为真才显示。
+            NSString *dictPrefKey = row.extras[@"bcVisibleWhenDictKey"];
+            NSString *dictEntryKey = row.extras[@"bcVisibleWhenDictValue"];
+            if (dictPrefKey.length > 0 && dictEntryKey.length > 0) {
+                id dict = [[[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite] objectForKey:dictPrefKey];
+                BOOL entryOn = NO;
+                if ([dict isKindOfClass:[NSDictionary class]]) {
+                    id entry = [(NSDictionary *)dict objectForKey:dictEntryKey];
+                    entryOn = [entry respondsToSelector:@selector(boolValue)] && [entry boolValue];
+                }
+                if (!entryOn) continue;
+            }
             [visibleRows addObject:row];
         }
         if (visibleRows.count == 0) continue;
