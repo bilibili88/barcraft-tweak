@@ -429,6 +429,13 @@ static void BCRegisterStatusBar(id sb) {
 }
 
 - (void)refreshAll {
+    // 原包所有时间更新都在主线程执行（sectimeupdate: / updatetimebysecond_action:
+    // 均由主线程 hook 链或主 runloop 的 NSTimer 回调进入）。
+    // Darwin notify 回调线程直接刷 UI 会崩安全模式，这里统一跳主队列。
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self refreshAll]; });
+        return;
+    }
     if (!BCBool(@"timeCustomStyle", YES)) return;
 
     // 每秒 / 每分钟开关变化时重建定时器
@@ -987,7 +994,11 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
                                    CFStringRef name, const void *object,
                                    CFDictionaryRef userInfo) {
     BCLog("prefs changed");
-    [[BCTimeManager shared] refreshAll];
+    // 原包点生效后的刷新也走主线程（状态栏 hook 链）；Darwin 回调线程只做转发。
+    dispatch_async(dispatch_get_main_queue(), ^{
+        BCLog("prefs changed -> main thread refresh");
+        [[BCTimeManager shared] refreshAll];
+    });
 }
 
 static void BCRegisterPrefsObserver(void) {
