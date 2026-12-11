@@ -186,8 +186,9 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code) {
         if (size <= 0.0) size = 14.0;
         NSInteger weight = [m[@"weight"] integerValue];
         if (weight <= 0) weight = 7;
-        UIColor *color = m[@"color"] ? BCColorFromHex(m[@"color"], [UIColor whiteColor])
-                                     : [UIColor whiteColor];
+        // 原包普通字符串视图保留系统传入的前景色（0x194ac -> 0x1962c）。
+        // 未指定 color 时不生成前景色属性，交由系统 textColor 控制。
+        UIColor *color = m[@"color"] ? BCColorFromHex(m[@"color"], nil) : nil;
         NSInteger fontStyle = BCInt(@"timeFontStyle", 0);
         UIFont *font = nil;
         if (fontStyle == 1) {
@@ -202,10 +203,11 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code) {
         NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
         ps.lineSpacing = lineSpacing;
         ps.alignment = NSTextAlignmentCenter;
+        NSMutableDictionary *attributes = [@{NSFontAttributeName: font,
+                                              NSParagraphStyleAttributeName: ps} mutableCopy];
+        if (color != nil) attributes[NSForegroundColorAttributeName] = color;
         [result appendAttributedString:[[NSAttributedString alloc] initWithString:text
-            attributes:@{NSFontAttributeName: font,
-                         NSForegroundColorAttributeName: color,
-                         NSParagraphStyleAttributeName: ps}]];
+                                                                     attributes:attributes]];
     }
     return result;
 }
@@ -222,6 +224,7 @@ static void BCRegisterPrefsObserver(void);
 + (instancetype)shared;
 - (void)registerStatusBar:(id)statusBar;
 - (void)refreshAll;
+- (void)refreshNativeStatusBars;
 - (void)startTimer;
 - (void)refreshTimeTextBySecond:(NSTimer *)timer;
 - (void)refreshBarsTextOnly:(BOOL)textOnly;
@@ -260,15 +263,10 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
     [[BCTimeManager shared] refreshAll];
 }
 
-/// 单个 item 更新时，如果是时间项就跳过系统的原生写入（返回不调用 %orig），
-/// 由我们的定时器和 refreshAll 全权接管时间显示。
-- (void)applyUpdate:(id)update toDisplayItem:(id)item {
-    if (BCBool(@"timeCustomStyle", YES) && [[BCTimeManager shared] isTimeItem:item]) {
-        // 不调用 %orig：阻止系统把时间写回原生文本。
-        return;
-    }
-    %orig;
-}
+// 不拦截 applyUpdate:toDisplayItem:。
+// 原包时间入口是 _UIStatusBarTimeItem.updatedDisplayItemsWithData:
+// (0x1be70)，0x1bebc-0x1bed0 先调用原方法，再判断 Time_Enable。
+// 不能在状态栏上跳过系统写入，否则关闭自定义后也可能残留旧文本。
 
 /// 状态栏下拉手势 -> 清理后台应用（原包 1.5.9 起沿用状态栏触摸判定；
 /// 1.6.3 起改由 BCCleaner 统一处理触发方式）。
@@ -426,6 +424,28 @@ static void BCRegisterStatusBar(id sb) {
     // 先同步 timer，即使主开关已关闭也能 invalidate 旧 timer。
     [self startTimer];
     [self refreshBarsTextOnly:NO];
+}
+
+// 原包 updateAllststusbars 0x145474 的 block 0x1455cc：
+// 遍历状态栏并调用 updateWithData:[_UIStatusBarData new]。
+// 只从偏好生效入口调用；不放入布局/注册入口，避免同步刷新重入。
+- (void)refreshNativeStatusBars {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self refreshNativeStatusBars]; });
+        return;
+    }
+    [self startTimer];
+    Class dataClass = NSClassFromString(@"_UIStatusBarData");
+    SEL update = NSSelectorFromString(@"updateWithData:");
+    if (dataClass == Nil) {
+        BCLog("native refresh: _UIStatusBarData unavailable");
+        return;
+    }
+    for (id bar in [_bars allObjects]) {
+        if (![bar respondsToSelector:update]) continue;
+        id data = [dataClass new];
+        [bar performSelector:update withObject:data];
+    }
 }
 
 - (void)refreshBarsTextOnly:(BOOL)textOnly {
@@ -1030,7 +1050,8 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
     BCLog("prefs changed");
     // 原包点生效后的刷新也走主线程（状态栏 hook 链）；Darwin 回调线程只做转发。
     dispatch_async(dispatch_get_main_queue(), ^{
-        BCLog("prefs changed -> main thread refresh");
+        BCLog("prefs changed -> native updateWithData -> custom refresh");
+        [[BCTimeManager shared] refreshNativeStatusBars];
         [[BCTimeManager shared] refreshAll];
     });
 }
@@ -1043,7 +1064,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.44 original seconds-timer lifecycle; dylib loaded");
+    BCLog("hook build: 1.6.45 native updateWithData and inherited textColor; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
