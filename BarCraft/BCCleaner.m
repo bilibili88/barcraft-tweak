@@ -664,20 +664,46 @@ static BOOL BCDismissSwitcherAnimated(void) {
     }
 }
 
+/// v1.6.34：等收起转场真正结束再删除。旧版固定 0.6s，单卡片时收起转场
+/// 时长不稳定（有时 >0.6s），删除落在动画中途 → 用户看到"像点进程序的
+/// 放大动画 + 卡一下"。改为轮询 isMainSwitcherVisible：变 NO（switcher
+/// 确已关闭）后留 0.12s 缓冲再删；1.2s（12 次 x 0.1s）超时兜底强制删。
+static void BCCleanAfterDismissSettled(int attempt) {
+    if (attempt < 12) {
+        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+        BOOL visible = (coord && BCHas(coord, @"isMainSwitcherVisible"))
+            ? BCCallBool(coord, @"isMainSwitcherVisible") : NO;
+        if (visible) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                BCCleanAfterDismissSettled(attempt + 1);
+            });
+            return;
+        }
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        @try { BCCleanNowInner(); }
+        @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
+    });
+}
+
 void BCCleanNow(void) {
     if (!BCCleanerEnabled() && !BCButtonWayEnabled() && !BCPulldownWayEnabled() && !BCLockWayEnabled()) return;
     @try {
         // v1.6.25（用户方案）：手动动画已全部移除（v1.6.24 逐页动画与原版差异大
         // 且程序多时卡）。点 X = 系统收起动画回桌面（与"点击空白处返回桌面"同一
-        // 动画）→ 0.6s 收起完成后同步删除全部任务。删除时 switcher 已关闭，
-        // 与系统转场零冲突；未命中收起 selector 时退回 v1.6.21 直接删除行为。
+        // 动画）。v1.6.34：删除时机从固定 0.6s 改为"收起转场结束"事件驱动，
+        // 动画未结束绝不删，任何卡片数下都不会打断系统转场。
+        // 未命中收起 selector 时（桌面/锁屏触发）退回直接删除行为。
         BOOL dismissed = BCDismissSwitcherAnimated();
-        NSTimeInterval wait = dismissed ? 0.6 : 0.0;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
+        BCCleanerLog(@"clean: dismissed=%d, wait until collapse settled", dismissed ? 1 : 0);
+        if (dismissed) {
+            BCCleanAfterDismissSettled(0);
+        } else {
             @try { BCCleanNowInner(); }
             @catch (NSException *e) { BCCleanerLog(@"clean exception: %@", e.reason); }
-        });
+        }
     } @catch (NSException *e) { BCCleanerLog(@"clean-anim exception: %@", e.reason); }
 }
 
