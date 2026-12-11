@@ -1125,6 +1125,10 @@ static void BCScrollWillEndDraggingHook(id self, SEL _cmd, id sv, CGPoint veloci
     }
 }
 
+// 前置声明（定义在 BCLockDelay 之后）
+static void BCLockScreenUnlockHook(id self, SEL _cmd, id passcode, id mesa, BOOL finishUIUnlock, id completion);
+static void (*bcOrigAttemptUnlock)(id, SEL, id, id, BOOL, id) = NULL;
+
 static void BCInstallSwitcherHook(void) {
     // 原包 0x2f7c0：MSHookMessageEx(SBLockScreenManager,
     //   _attemptUnlockWithPasscode:mesa:finishUIUnlock:completion:, 0x32824)
@@ -1216,7 +1220,7 @@ static void BCInstallSwitcherHook(void) {
 // 检查总开关 + 方式开关 + recentAppLayouts.count>0，延迟 clearafterlockdelay 秒
 // 后执行清理。原包没有监听任何 lockcomplete Darwin 通知——respring/注销后的
 // 系统初始化锁定不经过解锁动作，天然不会误触发（v1.6.27 的 15s 保护废弃）。
-static void (*bcOrigAttemptUnlock)(id, SEL, id, id, BOOL, id) = NULL;
+// （bcOrigAttemptUnlock 定义在 BCInstallSwitcherHook 前的前置声明处）
 
 static void BCLockScreenUnlockHook(id self, SEL _cmd, id passcode, id mesa, BOOL finishUIUnlock, id completion) {
     if (bcOrigAttemptUnlock) bcOrigAttemptUnlock(self, _cmd, passcode, mesa, finishUIUnlock, completion);
