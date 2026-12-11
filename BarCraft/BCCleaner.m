@@ -1125,7 +1125,28 @@ static void BCScrollWillEndDraggingHook(id self, SEL _cmd, id sv, CGPoint veloci
     }
 }
 
+// 前置声明（定义在 BCLockDelay 之后）
+static void BCLockScreenUnlockHook(id self, SEL _cmd, id passcode, id mesa, BOOL finishUIUnlock, id completion);
+static void (*bcOrigAttemptUnlock)(id, SEL, id, id, BOOL, id) = NULL;
+
 static void BCInstallSwitcherHook(void) {
+    // 原包 0x2f7c0：MSHookMessageEx(SBLockScreenManager,
+    //   _attemptUnlockWithPasscode:mesa:finishUIUnlock:completion:, 0x32824)
+    // "屏幕锁定后"清理触发（1:1）：用户解锁动作时判定，见 BCLockScreenUnlockHook。
+    Class lockMgrCls = objc_getClass("SBLockScreenManager");
+    if (lockMgrCls) {
+        SEL unlockSel = NSSelectorFromString(@"_attemptUnlockWithPasscode:mesa:finishUIUnlock:completion:");
+        if ([lockMgrCls instancesRespondToSelector:unlockSel]) {
+            MSHookMessageEx(lockMgrCls, unlockSel,
+                            (IMP)BCLockScreenUnlockHook, (IMP *)&bcOrigAttemptUnlock);
+            BCCleanerLog(@"hooked SBLockScreenManager _attemptUnlockWithPasscode (1:1)");
+        } else {
+            BCCleanerLog(@"lockscreen unlock hook: selector missing");
+        }
+    } else {
+        BCCleanerLog(@"lockscreen unlock hook: SBLockScreenManager missing");
+    }
+
     // 与原包 ctor 0x2f898-0x2f8a8 完全一致的注册方式
     Class cls = objc_getClass("SBSwitcherAppSuggestionContentView");
     if (!cls) { BCCleanerLog(@"switcher hook: class missing"); return; }
@@ -1193,26 +1214,31 @@ static void BCInstallSwitcherHook(void) {
 }
 @end
 
-// ===== 锁屏触发（v1.6.29 回退稳定方案） =====
-// 原包 1:1 hook SBLockScreenManager._attemptUnlockWithPasscode 在本环境
-// （RootHide arm64e）实测导致上滑/解锁路径崩溃（hook16：v1.6.28 安装后上滑
-// 直接安全模式，唯一改动即该 hook）。回退 CFNotificationCenter lockcomplete
-// 方案（v1.6.27 已验证稳定），保留 15 秒启动保护挡住 respring 初始化锁定。
-static void BCLockCallback(CFNotificationCenterRef center, void *observer,
-                           CFStringRef name, const void *object, CFDictionaryRef userInfo) {
-    if (!BCCleanerEnabled() || !BCLockWayEnabled()) return;
-    static double installTime = 0;
-    if (installTime == 0) installTime = CFAbsoluteTimeGetCurrent();
-    double now = CFAbsoluteTimeGetCurrent();
-    if (now - installTime < 15.0) {
-        BCCleanerLog(@"lock trigger skipped (within 15s of respring)");
-        return;
+// ===== 原包 0x2f7c0 / imp 0x32824：MSHookMessageEx(SBLockScreenManager,
+//   _attemptUnlockWithPasscode:mesa:finishUIUnlock:completion:) =====
+// 原包"屏幕锁定后"（inway[AFTER_UI_LOCKED]）的 1:1 实现：在【用户解锁动作】时
+// 检查总开关 + 方式开关 + recentAppLayouts.count>0，延迟 clearafterlockdelay 秒
+// 后执行清理。原包没有监听任何 lockcomplete Darwin 通知——respring/注销后的
+// 系统初始化锁定不经过解锁动作，天然不会误触发（v1.6.27 的 15s 保护废弃）。
+// （bcOrigAttemptUnlock 定义在 BCInstallSwitcherHook 前的前置声明处）
+
+static void BCLockScreenUnlockHook(id self, SEL _cmd, id passcode, id mesa, BOOL finishUIUnlock, id completion) {
+    if (bcOrigAttemptUnlock) bcOrigAttemptUnlock(self, _cmd, passcode, mesa, finishUIUnlock, completion);
+    @try {
+        if (!(BCCleanerEnabled() && BCLockWayEnabled())) return;
+        // 原包 0x332f4：recentAppLayouts.count != 0 才继续（有后台任务才清理）
+        id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
+        id layouts = coord ? BCCall(coord, @"recentAppLayouts") : nil;
+        if (![layouts isKindOfClass:[NSArray class]] || [(NSArray *)layouts count] == 0) return;
+        BCCleanerLog(@"trigger: AFTER_UI_LOCKED (unlock hook, 1:1)");
+        double d = BCLockDelay();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.0,d)*NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            BCCleanNow();
+        });
+    } @catch (NSException *e) {
+        BCCleanerLog(@"unlock hook exception: %@", e.reason);
     }
-    double d = BCLockDelay();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.0,d)*NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        BCCleanerLog(@"trigger: AFTER_UI_LOCKED"); BCCleanNow();
-    });
 }
 
 void BCCleanerInstall(void) {
@@ -1229,12 +1255,9 @@ void BCCleanerInstall(void) {
             @catch (NSException *e) { BCCleanerLog(@"env dump failed: %@", e.reason); }
         });
 
-        // 屏幕锁定后触发（v1.6.29 稳定方案）：lockcomplete Darwin 通知 + 15 秒
-        // 启动保护（挡 respring 初始化锁定）。原包的 SBLockScreenManager 解锁
-        // hook 在本环境实测崩溃，弃用（见 BCLockCallback 注释）。
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
-            BCLockCallback, CFSTR("com.apple.springboard.lockcomplete"), NULL,
-            CFNotificationSuspensionBehaviorDeliverImmediately);
+        // 屏幕锁定后触发（原包 1:1）：原包不监听 lockcomplete 通知，而是 hook
+        // SBLockScreenManager 的解锁方法（0x2f7c0，见上方 BCLockScreenUnlockHook），
+        // 在 BCInstallSwitcherHook 中注册。此处不再挂 Darwin 通知。
 
         // 真机诊断（hook_6）：SBRootSceneWindow.rootViewController = nil，宿主窗口
         // X 永远不可见且被 SBMainSwitcherWindow(lvl=5) 盖住 -> 废弃 host-window X，
