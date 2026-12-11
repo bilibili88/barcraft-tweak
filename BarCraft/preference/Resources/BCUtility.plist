@@ -625,6 +625,36 @@
 		<dict>
 			<key>cell</key>
 			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>clearafterlockdelay</string>
+			<key>label</key>
+			<string>锁屏后延时</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>10.0</real>
+			<key>step</key>
+			<real>0.5</real>
+			<key>unitSuffix</key>
+			<string>s</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>bcVisibleWhenKey</key>
+			<string>cleanrecentlyapp</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
@@ -1580,6 +1610,36 @@
 			<true/>
 			<key>bcMultiSelect</key>
 			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>cleanrecentlyapp</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>clearafterlockdelay</string>
+			<key>label</key>
+			<string>锁屏后延时</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>10.0</real>
+			<key>step</key>
+			<real>0.5</real>
+			<key>unitSuffix</key>
+			<string>s</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>rightSymbol</key>
+			<string>+</string>
 			<key>bcVisibleWhenKey</key>
 			<string>cleanrecentlyapp</string>
 			<key>bcVisibleWhenValue</key>

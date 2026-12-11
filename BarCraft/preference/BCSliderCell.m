@@ -156,7 +156,7 @@
 }
 
 - (void)updateValueLabel {
-    self.valueLabel.text = [NSString stringWithFormat:@"%.1f", self.currentValue];
+    self.valueLabel.text = [NSString stringWithFormat:@"%.1f%@", self.currentValue, self.unitSuffix ?: @""];
 }
 
 - (void)sliderChanged:(UISlider *)sender {

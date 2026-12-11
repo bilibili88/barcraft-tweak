@@ -465,6 +465,8 @@ static void BCPostPrefsChanged(void) {
     search.searchBar.placeholder = @"搜索";
     if (@available(iOS 13.0, *)) self.navigationItem.searchController = search;
     else self.tableView.tableHeaderView = search.searchBar;
+    // 原包截图：搜索框常驻顶部，不随滚动隐藏
+    if (@available(iOS 11.0, *)) self.navigationItem.hidesSearchBarWhenScrolling = NO;
     self.definesPresentationContext = YES;
     _appSearchController = search;
     return self;
@@ -1383,6 +1385,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (row != nil && row.rowStyle == BCPaneRowStyleSlider) {
         BCSliderCell *sliderCell = [tableView dequeueReusableCellWithIdentifier:@"BCSliderCell"
                                                                    forIndexPath:indexPath];
+        sliderCell.unitSuffix = row.extras[@"unitSuffix"];
         CGFloat min = [row.extras[@"min"] doubleValue];
         CGFloat max = [row.extras[@"max"] doubleValue];
         CGFloat step = [row.extras[@"step"] doubleValue];
