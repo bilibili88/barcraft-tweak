@@ -450,20 +450,34 @@ static void BCRegisterStatusBar(id sb) {
     }
     NSArray *bars = [_bars allObjects];
     static NSInteger nativeRefreshLogCount = 0;
-    if (nativeRefreshLogCount < 30) {
-        nativeRefreshLogCount++;
-        BCLog("native refresh: begin");
+    BOOL logDetails = nativeRefreshLogCount++ < 30;
+    if (logDetails) {
+        BCLog([[NSString stringWithFormat:@"native refresh: custom=%d seconds=%d bars=%lu",
+            BCBool(@"timeCustomStyle", YES), BCBool(@"timeRefreshEverySecond", NO),
+            (unsigned long)bars.count] UTF8String]);
     }
     for (id bar in bars) {
-        if (![bar respondsToSelector:update]) {
-            if (nativeRefreshLogCount <= 30) BCLog("native refresh: bar lacks updateWithData:");
-            continue;
+        if (logDetails) {
+            BCLog([[NSString stringWithFormat:@"native refresh: bar=%@ updateWithData=%d",
+                NSStringFromClass([bar class]), [bar respondsToSelector:update]] UTF8String]);
+            for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
+                BCLog([[NSString stringWithFormat:@"native before: class=%@ text=%@ font=%@ color=%@ attrs=%@",
+                    NSStringFromClass(label.class), label.text, label.font, label.textColor,
+                    label.attributedText] UTF8String]);
+            }
         }
+        if (![bar respondsToSelector:update]) continue;
         id data = [dataClass new];
         [bar performSelector:update withObject:data];
-        if (nativeRefreshLogCount <= 30) BCLog("native refresh: updateWithData invoked");
+        if (logDetails) {
+            BCLog("native refresh: updateWithData invoked");
+            for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
+                BCLog([[NSString stringWithFormat:@"native after: class=%@ text=%@ font=%@ color=%@ attrs=%@",
+                    NSStringFromClass(label.class), label.text, label.font, label.textColor,
+                    label.attributedText] UTF8String]);
+            }
+        }
     }
-    if (nativeRefreshLogCount <= 30 && bars.count == 0) BCLog("native refresh: no registered bars");
 }
 
 - (void)refreshBarsTextOnly:(BOOL)textOnly {
