@@ -412,18 +412,28 @@ static void BCRegisterStatusBar(id sb) {
     return found;
 }
 
+/// 对齐原包（BarXSBoard）的匹配方式：原包全部用精确 identifier/类名匹配
+/// （0x485b4 isEqualToString:@"_UIStatusBarCellularCondensedItem"、
+/// shortTimeView/serviceNameView/pillTimeView 精确取值），绝不按文本猜测。
+/// 原实现「文本含冒号且≤12字符就当时间 label」会误命中锁屏大时钟、
+/// 毛玻璃效果视图内的 label，对这些视图写样式会触发 UIKit 布局断言崩安全模式。
+/// 因此：只收 accessibilityIdentifier 或类名精确含 Time 的 UILabel，
+/// 且不进入毛玻璃/效果视图容器（原包同样不碰）。
 - (void)collectLabelsFrom:(UIView *)view into:(NSMutableArray *)out {
+    NSString *cn = NSStringFromClass([view class]);
+    // 毛玻璃 / 效果视图：原包不递归进入，锁屏背景效果 label 写入必崩
+    if ([cn rangeOfString:@"Backdrop" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+        [cn rangeOfString:@"Effect" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+        return;
+    }
     if ([view isKindOfClass:[UILabel class]]) {
-        UILabel *l = (UILabel *)view;
-        NSString *ident = l.accessibilityIdentifier ?: @"";
-        NSString *text = l.text ?: @"";
+        NSString *ident = view.accessibilityIdentifier ?: @"";
         BOOL isTime = ([ident rangeOfString:@"Time" options:NSCaseInsensitiveSearch].location != NSNotFound);
         if (!isTime) {
-            // HH:mm / H:mm 形式，或中文时段
-            NSRange colon = [text rangeOfString:@":"];
-            if (colon.location != NSNotFound && text.length <= 12) isTime = YES;
+            // 类名精确匹配：系统时间视图载体 _UIStatusBarTimeString / _UIStatusBarTimeItem
+            isTime = ([cn rangeOfString:@"TimeString" options:NSCaseInsensitiveSearch].location != NSNotFound);
         }
-        if (isTime && ![out containsObject:l]) [out addObject:l];
+        if (isTime && ![out containsObject:view]) [out addObject:view];
     }
     for (UIView *sub in view.subviews) [self collectLabelsFrom:sub into:out];
 }
@@ -466,11 +476,29 @@ static void BCRegisterStatusBar(id sb) {
                 sup = sup.superview;
             }
         }
-        // 关掉对应场景的自定义时间，让系统原生显示接管
-        if ([scene isEqualToString:@"lock"] && !lockShow) continue;
-        if ([scene isEqualToString:@"activity"] && !activityShow) continue;
+        // 锁屏 / 活动视图场景：对齐原包机制，只 setText 不写样式。
+        // 原包秒刷 block(0x143578) 与锁屏逻辑(0x48530) 对锁屏状态栏 item
+        // 只做 setText:（运营商文本替换/时间文本替换），从不写
+        // attributedText/bounds/backgroundColor/layer——写这些会命中
+        // 毛玻璃效果 label 崩安全模式。
+        if ([scene isEqualToString:@"lock"]) {
+            if (!lockShow) continue;
+            [self applyTextOnlyToBar:bar text:styled];
+            continue;
+        }
+        if ([scene isEqualToString:@"activity"]) {
+            if (!activityShow) continue;
+            [self applyTextOnlyToBar:bar text:styled];
+            continue;
+        }
 
         for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
+            // 埋点：下次崩溃时日志可直接定位是哪一个写入阶段
+            static NSInteger logCount = 0;
+            if (logCount < 40) {
+                logCount++;
+                BCLog("style write: home label");
+            }
             label.attributedText = styled;
 
             // 默认完全保留系统 label 的原生 bounds / center，不再强制撑成 80x40。
@@ -524,6 +552,74 @@ static void BCRegisterStatusBar(id sb) {
         CGFloat bellX = BCDouble(@"timeBellPositionX", 0.0);
         if (bellX != 0.0) [self moveBellIndicatorByX:bellX inStatusBar:bar];
     }
+}
+
+/// 锁屏 / 活动视图场景专用：对齐原包 getstatusbar: -> items 字典 -> view 的
+/// 精确取值路径（BarXSBoard 0x143578 block），只做 setText: 纯 NSString：
+///   - shortTimeView（时间 item view）：setText 样式文本
+///   - serviceNameView（运营商 item view，原包 0x48530 语义）：setText 时间
+/// 精确路径取不到时才退化到 identifier 匹配（同样只 setText，无样式写入）。
+- (void)applyTextOnlyToBar:(id)statusBar text:(NSAttributedString *)styled {
+    if (![statusBar isKindOfClass:[UIView class]]) return;
+    UIView *root = (UIView *)statusBar;
+    NSString *txt = [styled string];
+    SEL viewSel = NSSelectorFromString(@"view");
+    SEL itemSel = NSSelectorFromString(@"itemWithIdentifier:");
+    BOOL hit = NO;
+
+    // 精确路径：_UIStatusBarTimeItem.shortTimeDisplayIdentifier -> item -> view
+    Class timeItem = NSClassFromString(@"_UIStatusBarTimeItem");
+    if (timeItem != nil && [root respondsToSelector:itemSel]) {
+        SEL shortSel = NSSelectorFromString(@"shortTimeDisplayIdentifier");
+        if ([timeItem respondsToSelector:shortSel]) {
+            id shortIdent = [timeItem performSelector:shortSel];
+            if (shortIdent != nil) {
+                id exactItem = [root performSelector:itemSel withObject:shortIdent];
+                if ([exactItem respondsToSelector:viewSel]) {
+                    UIView *v = [exactItem performSelector:viewSel];
+                    if ([v isKindOfClass:[UILabel class]]) {
+                        [(UILabel *)v setText:txt];
+                        hit = YES;
+                    }
+                }
+            }
+        }
+    }
+
+    // 运营商 item（原包 0x48530 serviceNameView 语义）：锁屏把运营商文本替换成时间。
+    // 系统 item identifier 为 serviceNameView；同时尝试遍历 displayItems 里
+    // identifier 含 Service 的 item，覆盖不同 iOS 版本的命名差异。
+    if ([root respondsToSelector:itemSel]) {
+        id svcItem = [root performSelector:itemSel withObject:@"serviceNameView"];
+        if ([svcItem respondsToSelector:viewSel]) {
+            UIView *v = [svcItem performSelector:viewSel];
+            if ([v isKindOfClass:[UILabel class]]) [(UILabel *)v setText:txt];
+        }
+        SEL itemsSel = NSSelectorFromString(@"displayItems");
+        if ([root respondsToSelector:itemsSel]) {
+            NSArray *items = [root performSelector:itemsSel];
+            for (id it in items ?: @[]) {
+                SEL identSel = NSSelectorFromString(@"displayIdentifier");
+                if (![it respondsToSelector:identSel]) continue;
+                id ident = [it performSelector:identSel];
+                if (![ident isKindOfClass:[NSString class]]) continue;
+                if ([ident rangeOfString:@"Service" options:NSCaseInsensitiveSearch].location == NSNotFound)
+                    continue;
+                if ([it respondsToSelector:viewSel]) {
+                    UIView *v = [it performSelector:viewSel];
+                    if ([v isKindOfClass:[UILabel class]]) [(UILabel *)v setText:txt];
+                }
+            }
+        }
+    }
+
+    // 兜底：精确 item 路径没拿到时间视图时，用 identifier 匹配（只 setText）
+    if (!hit) {
+        NSMutableArray *labels = [NSMutableArray array];
+        [self collectLabelsFrom:root into:labels];
+        for (UILabel *l in labels) [l setText:txt];
+    }
+    BCLog("lock/activity text-only refresh done");
 }
 
 /// 隐藏 / 显示系统状态栏图标（电池、Wi-Fi、蜂窝等）。
