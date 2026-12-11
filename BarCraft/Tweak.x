@@ -99,7 +99,31 @@ static NSString *BCFormatTemplate(NSString *tpl) {
     BOOL customLocale = BCBool(@"timeCustomLocale", NO);
     fmt.locale = customLocale ? [NSLocale currentLocale]
                               : [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
-    [fmt setDateFormat:tpl ?: @"HH:mm"];
+    NSString *format = tpl ?: @"HH:mm";
+    // 原包 CCM / CCD 为自定义农历 token（0x3082d8 / 0x3082f8），不能交给 ICU 解释。
+    BOOL hasLunarTokens = [format containsString:@"CCM"] || [format containsString:@"CCD"];
+    if (hasLunarTokens) {
+        NSCalendar *calendar = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierChinese];
+        NSDateComponents *parts = [calendar components:(NSCalendarUnitMonth | NSCalendarUnitDay)
+                                              fromDate:[NSDate date]];
+        NSArray *monthNames = @[@"正月", @"二月", @"三月", @"四月", @"五月", @"六月",
+                                @"七月", @"八月", @"九月", @"十月", @"冬月", @"腊月"];
+        NSArray *digits = @[@"一", @"二", @"三", @"四", @"五", @"六", @"七", @"八", @"九", @"十"];
+        NSInteger day = MAX(1, MIN(30, parts.day));
+        NSString *dayName = day <= 10 ? [@"初" stringByAppendingString:digits[day - 1]]
+            : day < 20 ? [@"十" stringByAppendingString:digits[day - 11]]
+            : day == 20 ? @"二十"
+            : day < 30 ? [@"廿" stringByAppendingString:digits[day - 21]] : @"三十";
+        NSString *monthName = monthNames[MAX(0, MIN(11, parts.month - 1))];
+        if (parts.isLeapMonth) monthName = [@"闰" stringByAppendingString:monthName];
+        format = [format stringByReplacingOccurrencesOfString:@"CCMCCD"
+                                                   withString:[NSString stringWithFormat:@"'%@%@'", monthName, dayName]];
+        format = [format stringByReplacingOccurrencesOfString:@"CCM"
+                                                   withString:[NSString stringWithFormat:@"'%@'", monthName]];
+        format = [format stringByReplacingOccurrencesOfString:@"CCD"
+                                                   withString:[NSString stringWithFormat:@"'%@'", dayName]];
+    }
+    [fmt setDateFormat:format];
     NSMutableString *out = [NSMutableString stringWithString:[fmt stringFromDate:[NSDate date]] ?: @""];
 
     // 显示星期几：在时间后追加 EEEE
@@ -147,7 +171,9 @@ static NSDictionary *BCParseModule(NSString *body) {
         NSArray *kv = [part componentsSeparatedByString:@"="];
         if (kv.count != 2) continue;
         NSString *k = [kv[0] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-        NSString *v = [kv[1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        // text= 后的空格属于格式内容，例如 (text=  E,...) 中星期前的间隔。
+        NSString *v = [k isEqualToString:@"text"] ? kv[1]
+            : [kv[1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
         if (k.length && v.length) d[k] = v;
     }
     return d;
@@ -162,6 +188,12 @@ static NSArray<NSDictionary *> *BCParseCode(NSString *code) {
         NSRange close = [code rangeOfString:@")" options:0
                                      range:NSMakeRange(open.location + 1, code.length - open.location - 1)];
         if (close.location == NSNotFound) break;
+        // 原包字符串 /n (CFString 0x303ab8) 表示换行，不能只取括号而丢掉它。
+        NSString *separator = [code substringWithRange:NSMakeRange(i, open.location - i)];
+        separator = [separator stringByReplacingOccurrencesOfString:@"/n" withString:@"\n"];
+        for (NSUInteger j = 0; j < separator.length; j++) {
+            if ([separator characterAtIndex:j] == '\n') [out addObject:@{@"bcLineBreak": @YES}];
+        }
         NSString *body = [code substringWithRange:NSMakeRange(open.location + 1,
                                                               close.location - open.location - 1)];
         [out addObject:BCParseModule(body)];
@@ -179,6 +211,10 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code, UIColor *systemT
     CGFloat lineSpacing = BCDouble(@"timeLineSpacing", 6.0);
     NSMutableAttributedString *result = [[NSMutableAttributedString alloc] init];
     for (NSDictionary *m in modules) {
+        if ([m[@"bcLineBreak"] boolValue]) {
+            [result appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
+            continue;
+        }
         NSString *tpl = m[@"text"] ?: @"HH:mm";
         NSString *text = BCFormatTemplate(tpl);
         CGFloat size = [m[@"size"] doubleValue];
@@ -203,10 +239,13 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code, UIColor *systemT
         }
         NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
         ps.lineSpacing = lineSpacing;
-        ps.alignment = NSTextAlignmentCenter;
+        NSInteger alignment = BCInt(@"timeTextAlignment", 1);
+        ps.alignment = alignment == 0 ? NSTextAlignmentLeft
+                     : alignment == 2 ? NSTextAlignmentRight : NSTextAlignmentCenter;
         NSMutableDictionary *attributes = [@{NSFontAttributeName: font,
                                               NSParagraphStyleAttributeName: ps} mutableCopy];
         if (color != nil) attributes[NSForegroundColorAttributeName] = color;
+        if (m[@"offsety"] != nil) attributes[NSBaselineOffsetAttributeName] = @([m[@"offsety"] doubleValue]);
         [result appendAttributedString:[[NSAttributedString alloc] initWithString:text
                                                                      attributes:attributes]];
     }
@@ -302,6 +341,42 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 #pragma mark - 状态栏管理与定时刷新
 
 static BCTimeManager *BCTimeManagerShared = nil;
+static char BCTimeNativeStateKey;
+
+// 移植兼容：撤销本实现对 UILabel 的原位修改，不把它冒称为原包恢复源码。
+static void BCSaveNativeTimeState(UILabel *label) {
+    if (objc_getAssociatedObject(label, &BCTimeNativeStateKey)) return;
+    NSDictionary *state = @{@"bounds": [NSValue valueWithCGRect:label.bounds],
+        @"center": [NSValue valueWithCGPoint:label.center],
+        @"transform": [NSValue valueWithCGAffineTransform:label.transform],
+        @"font": label.font, @"lines": @(label.numberOfLines),
+        @"alignment": @(label.textAlignment), @"radius": @(label.layer.cornerRadius),
+        @"clip": @(label.clipsToBounds), @"background": label.backgroundColor ?: NSNull.null,
+        @"text": label.text ?: @""};
+    objc_setAssociatedObject(label, &BCTimeNativeStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static BOOL BCRestoreNativeTimeState(UILabel *label) {
+    NSDictionary *state = objc_getAssociatedObject(label, &BCTimeNativeStateKey);
+    if (!state) return NO;
+    // 先清除富文本，避免系统只更新时间时继续沿用上一版的字体属性。
+    label.attributedText = nil;
+    label.font = state[@"font"];
+    label.text = state[@"text"];
+    label.transform = CGAffineTransformIdentity;
+    label.bounds = [state[@"bounds"] CGRectValue];
+    label.center = [state[@"center"] CGPointValue];
+    label.transform = [state[@"transform"] CGAffineTransformValue];
+    label.numberOfLines = [state[@"lines"] integerValue];
+    label.textAlignment = [state[@"alignment"] integerValue];
+    label.layer.cornerRadius = [state[@"radius"] doubleValue];
+    label.clipsToBounds = [state[@"clip"] boolValue];
+    label.backgroundColor = state[@"background"] == NSNull.null ? nil : state[@"background"];
+    objc_setAssociatedObject(label, &BCTimeNativeStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [label invalidateIntrinsicContentSize];
+    [label.superview setNeedsLayout];
+    return YES;
+}
 
 static void BCRegisterStatusBar(id sb) {
     [[BCTimeManager shared] registerStatusBar:sb];
@@ -457,6 +532,23 @@ static void BCRegisterStatusBar(id sb) {
             (unsigned long)bars.count] UTF8String]);
     }
     for (id bar in bars) {
+        if (!BCBool(@"timeCustomStyle", YES)) {
+            BOOL restored = NO;
+            for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
+                restored = BCRestoreNativeTimeState(label) || restored;
+            }
+            if (restored) {
+                // 空 _UIStatusBarData 不保证产生时间字段变更，hook25 已证实其可保留旧文本。
+                // 用该栏 currentData 重进系统时间 item，撤销属性后让系统生成当前时间。
+                SEL current = NSSelectorFromString(@"currentData");
+                SEL displayUpdate = NSSelectorFromString(@"updatedDisplayItemsWithData:");
+                id item = [self existingItemInStatusBar:bar className:@"_UIStatusBarTimeItem"];
+                id data = [bar respondsToSelector:current] ? [bar performSelector:current] : nil;
+                if (data && [item respondsToSelector:displayUpdate])
+                    [item performSelector:displayUpdate withObject:data];
+                BCLog("native restore: saved properties restored; currentData time-item refresh requested");
+            }
+        }
         if (logDetails) {
             BCLog([[NSString stringWithFormat:@"native refresh: bar=%@ updateWithData=%d",
                 NSStringFromClass([bar class]), [bar respondsToSelector:update]] UTF8String]);
@@ -527,6 +619,7 @@ static void BCRegisterStatusBar(id sb) {
             // 原包秒刷 0x144424-0x144444：shortTimeView -> setText:。
             // 每秒回调不触发 attributedText / bounds / layer / 铃铛位置更新。
             for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
+                BCSaveNativeTimeState(label);
                 [label setText:styled.string];
             }
             continue;
@@ -539,25 +632,25 @@ static void BCRegisterStatusBar(id sb) {
                 logCount++;
                 BCLog("style write: home label");
             }
+            BCSaveNativeTimeState(label);
             NSAttributedString *styledForLabel = BCStyledTextFromCode(code, label.textColor);
             label.attributedText = styledForLabel;
 
-            // 默认完全保留系统 label 的原生 bounds / center，不再强制撑成 80x40。
-            // 只有用户显式调过位置或宽高（偏好里确实存过对应键）才改，避免安装后时间变大。
+            // 原包 setCenter: hook 0x19b6c：固定模式使用完整 timeframe；
+            // adaptiveX 保留系统水平中心/宽度，只替换 y 与高度。已用 ARM64 仿真核对。
             CGFloat x = BCDouble(@"timeXOffset", 0.0);
             CGFloat y = BCDouble(@"timeYOffset", 0.0);
-            if (x != 0.0 || y != 0.0) {
-                label.transform = CGAffineTransformMakeTranslation(x, y);
-            }
-
-            // 用「值是否偏离默认」判断，而不是键是否存在：面板「存档」会把默认值
-            // 也写进偏好，若用键存在判断，默认 80x40 会被重新应用、时间又被撑大。
-            CGFloat w = BCDouble(@"timeWidth", 80.0);
-            CGFloat h = BCDouble(@"timeHeight", 40.0);
-            if (fabs(w - 80.0) > 0.5 || fabs(h - 40.0) > 0.5) {
-                if (w < 20.0) w = 20.0;
-                if (h < 12.0) h = 12.0;
-                label.bounds = CGRectMake(0, 0, w, h);
+            CGFloat w = MAX(10.0, BCDouble(@"timeWidth", 80.0));
+            CGFloat h = MAX(10.0, BCDouble(@"timeHeight", 40.0));
+            label.transform = CGAffineTransformIdentity;
+            if (BCBool(@"timeAutoFit", NO)) {
+                NSDictionary *native = objc_getAssociatedObject(label, &BCTimeNativeStateKey);
+                CGRect nativeBounds = [native[@"bounds"] CGRectValue];
+                CGPoint nativeCenter = [native[@"center"] CGPointValue];
+                label.bounds = CGRectMake(0, 0, nativeBounds.size.width, h);
+                label.center = CGPointMake(nativeCenter.x, y + h * 0.5);
+            } else {
+                label.frame = CGRectMake(x, y, w, h);
             }
 
             CGFloat radius = BCDouble(@"timeCornerRadius", 0.0);
@@ -575,13 +668,7 @@ static void BCRegisterStatusBar(id sb) {
                                : (align == 2) ? NSTextAlignmentRight
                                               : NSTextAlignmentCenter;
 
-            // 水平自动适应：宽度按内容自适应，忽略面板里的固定宽度
-            if (BCBool(@"timeAutoFit", NO)) {
-                CGSize fit = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, 120.0)];
-                label.bounds = CGRectMake(0, 0, MAX(20.0, fit.width),
-                                          CGRectGetHeight(label.bounds) > 0.0
-                                              ? CGRectGetHeight(label.bounds) : 40.0);
-            }
+            // 不使用 sizeThatFits: 撑宽；原包 adaptiveX 的宽度由系统布局控制。
         }
 
         // 注意：绝不隐藏电池 / Wi-Fi / 蜂窝等核心系统图标。
@@ -1098,7 +1185,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.46 per-view system textColor and native refresh diagnostics; dylib loaded");
+    BCLog("hook build: 1.6.47 original timeframe branches, multiline tokens and reversible native state; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
