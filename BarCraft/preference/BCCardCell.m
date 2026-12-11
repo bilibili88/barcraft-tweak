@@ -405,7 +405,9 @@
                                                  : CGRectGetHeight(self.accessoryContainer.frame);
         if (accessoryWidth <= 0.0) accessoryWidth = 120.0;
         if (accessoryHeight <= 0.0) accessoryHeight = 30.0;
-        if (accessoryWidth > 160.0) accessoryWidth = 160.0;
+        // 原包值摘要（如 "按钮, 下拉, 屏幕锁定后"）完整显示不截断；
+        // 上限放宽到 240，标题仍有 textWidth<40 的最小宽度保护不会被挤没
+        if (accessoryWidth > 240.0) accessoryWidth = 240.0;
     }
     CGFloat chevronWidth = self.chevronView.hidden ? 0.0 : 8.0;
     CGFloat gap = (accessoryWidth > 0.0 && chevronWidth > 0.0) ? 8.0 : 0.0;

@@ -1073,34 +1073,47 @@ static void BCCoordStatusBarHook(id self, SEL _cmd, id sc, BOOL hidden, BOOL par
 
 // ===== 原包 0x34930：SBFluidSwitcherItemContainer._handlePageViewTap: hook =====
 // switcher 的 tap 处理器会吃掉点击 —— 在这里判断点击是否落在 X 上并触发清理。
+// v1.6.33 关键修复：必须**先判定、后调 orig**。旧版先调 orig 再判 X：
+// 单卡片时卡片不覆盖底部 X 区域，系统把这次 tap 当"点击空白"先开始收起
+// 转场 → 我们再调 dismiss 时 isMainSwitcherVisible 已为 NO → skip →
+// wait=0 立即删除，打断系统收起动画（用户看到"不是返回那种动画"）。
+// 多卡片时卡片盖住 X 区域无此问题。现在点在 X 上直接吞掉 tap（不调 orig），
+// 我们的 dismissMainSwitcherNoninteractivelyAnimated:YES 独占收起转场，
+// 单卡/多卡动画一致；点在 X 之外才交给系统（保留"点击空白收起"行为）。
 static void (*bcOrigPageViewTap)(id, SEL, id) = NULL;
 
 static void BCPageViewTapHook(id self, SEL _cmd, id arg) {
-    if (bcOrigPageViewTap) bcOrigPageViewTap(self, _cmd, arg);
     @try {
-        if (!(BCCleanerEnabled() && BCButtonWayEnabled())) return;
-        if (!gSwitcherSuggestionView || ![(UIView *)gSwitcherSuggestionView isKindOfClass:[UIView class]]) return;
-        UIButton *btn = BCSwitcherCleanBtn(gSwitcherSuggestionView);
-        if (!btn || btn.hidden || !btn.superview) return;
-        CGPoint p = CGPointMake(CGFLOAT_MAX, CGFLOAT_MAX);
-        BOOL got = NO;
-        if ([arg isKindOfClass:[UITapGestureRecognizer class]]) {
-            p = [(UITapGestureRecognizer *)arg locationInView:btn.superview];
-            got = YES;
-        } else if ([arg respondsToSelector:@selector(locationInView:)]) {
-            p = [(id)arg locationInView:btn.superview];
-            got = YES;
-        }
-        if (!got) return;
-        // 放宽判定：X 中心 60pt 范围内都算点到（比原包更好点中）
-        CGFloat dx = p.x - btn.center.x, dy = p.y - btn.center.y;
-        if (dx * dx + dy * dy <= 60.0 * 60.0) {
-            BCCleanerLog(@"trigger: pageview tap on cleanbtn (d=%.0f,%.0f)", dx, dy);
-            [BCProxy() bcCleanTapped];
+        if (BCCleanerEnabled() && BCButtonWayEnabled()
+            && gSwitcherSuggestionView
+            && [(UIView *)gSwitcherSuggestionView isKindOfClass:[UIView class]]) {
+            UIButton *btn = BCSwitcherCleanBtn(gSwitcherSuggestionView);
+            if (btn && !btn.hidden && btn.superview) {
+                CGPoint p = CGPointMake(CGFLOAT_MAX, CGFLOAT_MAX);
+                BOOL got = NO;
+                if ([arg isKindOfClass:[UITapGestureRecognizer class]]) {
+                    p = [(UITapGestureRecognizer *)arg locationInView:btn.superview];
+                    got = YES;
+                } else if ([arg respondsToSelector:@selector(locationInView:)]) {
+                    p = [(id)arg locationInView:btn.superview];
+                    got = YES;
+                }
+                if (got) {
+                    // 放宽判定：X 中心 60pt 范围内都算点到（比原包更好点中）
+                    CGFloat dx = p.x - btn.center.x, dy = p.y - btn.center.y;
+                    if (dx * dx + dy * dy <= 60.0 * 60.0) {
+                        BCCleanerLog(@"trigger: pageview tap on cleanbtn (d=%.0f,%.0f), swallow tap", dx, dy);
+                        [BCProxy() bcCleanTapped];
+                        return; // 吞掉 tap：系统不得把它当"点击空白收起"处理
+                    }
+                }
+            }
         }
     } @catch (NSException *e) {
         BCCleanerLog(@"pageview tap exception: %@", e.reason);
     }
+    // 非 X 区域：交给系统（点击空白收起等原有行为）
+    if (bcOrigPageViewTap) bcOrigPageViewTap(self, _cmd, arg);
 }
 
 // ===== 原包 0x34d98：SBFluidSwitcherItemContainer.scrollViewWillEndDragging: hook =====
@@ -1231,7 +1244,7 @@ static void BCLockScreenUnlockHook(id self, SEL _cmd, id passcode, int arg3, int
     id coord = BCCall(NSClassFromString(@"SBMainSwitcherControllerCoordinator"), @"sharedInstance");
     id layouts = coord ? BCCall(coord, @"recentAppLayouts") : nil;
     if (![layouts isKindOfClass:[NSArray class]] || [(NSArray *)layouts count] == 0) return;
-    BCCleanerLog(@"trigger: AFTER_UI_LOCKED (unlock hook, 1:1)");
+    BCCleanerLog(@"trigger: AFTER_UI_LOCKED (unlock hook, 1:1), delay=%.1fs", MAX(0.0, BCLockDelay()));
     double d = BCLockDelay();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.0,d)*NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{

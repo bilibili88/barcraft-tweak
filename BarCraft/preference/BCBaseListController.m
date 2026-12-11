@@ -1166,7 +1166,8 @@ static void BCPostPrefsChanged(void) {
             id title = row.titles[index];
             [selectedTitles addObject:[title isKindOfClass:[NSString class]] ? title : [title description]];
         }
-        return selectedTitles.count > 0 ? [selectedTitles componentsJoinedByString:@"、"] : @"未选择";
+        // 原包截图：值摘要为 "按钮, 下拉, 屏幕锁定后"（逗号+空格分隔）
+        return selectedTitles.count > 0 ? [selectedTitles componentsJoinedByString:@", "] : @"未选择";
     }
 
     NSInteger index = [self indexForRow:row];
@@ -1723,7 +1724,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)sliderCellChanged:(BCSliderCell *)sender {
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
-    [[self defaultsForRow:row] setObject:@(sender.currentValue) forKey:row.key];
+    NSUserDefaults *d = [self defaultsForRow:row];
+    [d setObject:@(sender.currentValue) forKey:row.key];
+    [d synchronize]; // 与多选页一致：立即落盘，保证 SpringBoard 跨进程及时读到
 }
 
 /// 代码框内容变化 / 工具按钮点击。
