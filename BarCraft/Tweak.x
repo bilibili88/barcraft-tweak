@@ -15,6 +15,7 @@
 #import <CoreText/CoreText.h>
 #import <math.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <time.h>
 #import <unistd.h>
 #import "BCCleaner.h"
@@ -436,6 +437,168 @@ static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
             source, canvas, canvas.window, NSStringFromCGRect(canvas.frame), source.text] UTF8String]);
     }
 }
+#pragma mark - 时间旁系统图标（原包 image view 类型2）
+// 原包 0x12430 -> _UIStatusBarImageView.setCenter: (0x164c0)。
+// ARM64 模拟：普通 center=(indicatorpoint.x, indicatorpoint.y)；
+// adaptiveX 时 center=(system.x+indicatoradppos.x, indicatoradppos.y)。
+// 非自定义时间：center.x += lcoffsetx；固定Y开启时 center.y=lcoffsety。
+// indicatorscale 是 CGRect 字符串 {{宽比例,高比例},{百分数,0}}，不是 CGSize。
+__attribute__((used)) static const char BCIndicatorPortMarker[] =
+    "BCIndicator original 0x164c0: indicatorpoint indicatoradppos indicatorscale lcoffsetx enablelcoffsety lcoffsety";
+@interface BCIndicatorState : NSObject
+@property(nonatomic) CGPoint nativeCenter;
+@property(nonatomic) CGRect nativeBounds;
+@property(nonatomic) CGAffineTransform nativeTransform;
+@property(nonatomic) BOOL applying;
+@property(nonatomic) BOOL adjusted;
+@property(nonatomic) BOOL hiddenByUs;
+@property(nonatomic) BOOL nativeHidden;
+@property(nonatomic) BOOL location;
+@end
+@implementation BCIndicatorState
+@end
+static char BCIndicatorStateKey;
+static NSHashTable *BCIndicatorViews;
+
+static id BCIGet(id obj, NSString *name) {
+    SEL sel = NSSelectorFromString(name);
+    return [obj respondsToSelector:sel] ? ((id (*)(id,SEL))objc_msgSend)(obj,sel) : nil;
+}
+static BCIndicatorState *BCIState(UIView *view) {
+    return objc_getAssociatedObject(view, &BCIndicatorStateKey);
+}
+static void BCIApply(UIView *view) {
+    BCIndicatorState *s = BCIState(view);
+    if (!s || s.applying) return;
+    s.applying = YES;
+    @try {
+        BOOL custom = BCBool(@"timeCustomStyle", YES);
+        BOOL show = BCBool(@"timeShowSystemIcons", NO);
+        CGPoint center = s.nativeCenter;
+        CGRect bounds = s.nativeBounds;
+        BOOL active = custom ? show :
+            (BCDouble(@"lcoffsetx",0) != 0 || BCBool(@"enablelcoffsety",NO));
+        if (custom && show) {
+            BOOL adaptive = BCBool(@"timeAutoFit",NO);
+            NSString *key = adaptive ? @"indicatoradppos" : @"indicatorpoint";
+            CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,20}" : @"{70,20}"));
+            CGRect scale = CGRectFromString(BCString(@"indicatorscale",@"{{1,1},{50,0}}"));
+            if (isfinite(point.x) && isfinite(point.y)) {
+                center.x = adaptive ? center.x + point.x : point.x;
+                center.y = point.y;
+            }
+            CGFloat sx = scale.origin.x * scale.size.width / 100.0;
+            CGFloat sy = scale.origin.y * scale.size.width / 100.0;
+            if (isfinite(sx) && isfinite(sy) && sx > 0 && sy > 0) {
+                bounds.size.width *= sx;
+                bounds.size.height *= sy;
+            }
+        } else if (!custom) {
+            center.x += BCDouble(@"lcoffsetx",0);
+            if (BCBool(@"enablelcoffsety",NO)) center.y = BCDouble(@"lcoffsety",0);
+        }
+        if (!isfinite(center.x) || !isfinite(center.y)) center = s.nativeCenter;
+        if (active || s.adjusted) {
+            view.transform = active && custom ? CGAffineTransformIdentity : s.nativeTransform;
+            view.bounds = bounds;
+            view.center = center;
+        }
+        s.adjusted = active;
+        BOOL hide = custom && !show && s.location;
+        if (hide && !s.hiddenByUs) { s.nativeHidden = view.hidden; s.hiddenByUs = YES; }
+        if (hide) view.hidden = YES;
+        else if (s.hiddenByUs) { s.hiddenByUs = NO; view.hidden = s.nativeHidden; }
+    } @finally { s.applying = NO; }
+}
+static void BCITag(id object, BOOL location) {
+    if (![object isKindOfClass:[UIView class]]) return;
+    UIView *view = object;
+    BCIndicatorState *s = BCIState(view);
+    if (!s) {
+        s = [BCIndicatorState new];
+        s.nativeCenter = view.center; s.nativeBounds = view.bounds;
+        s.nativeTransform = view.transform;
+        objc_setAssociatedObject(view,&BCIndicatorStateKey,s,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!BCIndicatorViews) BCIndicatorViews = [NSHashTable weakObjectsHashTable];
+        [BCIndicatorViews addObject:view];
+        BCLog([[NSString stringWithFormat:@"indicator attached: class=%@ location=%d center=%@ bounds=%@",
+            NSStringFromClass(view.class), location, NSStringFromCGPoint(s.nativeCenter),
+            NSStringFromCGRect(s.nativeBounds)] UTF8String]);
+    }
+    s.location = location;
+    BCIApply(view);
+}
+static void BCIRegisterItem(id item) {
+    NSString *name = NSStringFromClass([item class]);
+    BOOL location = [name isEqualToString:@"_UIStatusBarIndicatorLocationItem"];
+    BOOL quiet = [name containsString:@"QuietModeItem"];
+    if (!location && !quiet) return;
+    // 原包0x49074/0x49298/0x49358，仅标记附加图标，绝不碰电池/Wi-Fi/蜂窝。
+    for (NSString *sel in @[@"imageView",@"prominentImageView",@"emphasizedImageView"]) {
+        BCITag(BCIGet(item,sel), location);
+    }
+}
+static void BCIRegisterBar(id bar) {
+    id items = BCIGet(bar,@"items");
+    if ([items isKindOfClass:[NSDictionary class]]) {
+        for (id item in [items allValues]) BCIRegisterItem(item);
+    }
+}
+static void BCIRefresh(void) {
+    for (UIView *view in BCIndicatorViews.allObjects) BCIApply(view);
+}
+%hook _UIStatusBarImageView
+- (void)setCenter:(CGPoint)center {
+    BCIndicatorState *s = BCIState(self);
+    if (!s || s.applying) { %orig(center); return; }
+    s.nativeCenter = center;
+    s.applying = YES;
+    @try { %orig(center); } @finally { s.applying = NO; }
+    BCIApply(self);
+}
+- (void)setBounds:(CGRect)bounds {
+    BCIndicatorState *s = BCIState(self);
+    if (!s || s.applying) { %orig(bounds); return; }
+    s.nativeBounds = bounds;
+    s.applying = YES;
+    @try { %orig(bounds); } @finally { s.applying = NO; }
+    BCIApply(self);
+}
+- (void)setTransform:(CGAffineTransform)transform {
+    BCIndicatorState *s = BCIState(self);
+    if (s && !s.applying) {
+        s.nativeTransform = transform;
+        if (BCBool(@"timeCustomStyle",YES) && BCBool(@"timeShowSystemIcons",NO))
+            transform = CGAffineTransformIdentity;
+    }
+    %orig(transform);
+}
+- (void)setHidden:(BOOL)hidden {
+    BCIndicatorState *s = BCIState(self);
+    if (s && !s.applying) {
+        s.nativeHidden = hidden;
+        if (BCBool(@"timeCustomStyle",YES) && !BCBool(@"timeShowSystemIcons",NO) && s.location) {
+            s.hiddenByUs = YES; hidden = YES;
+        }
+    }
+    %orig(hidden);
+}
+%end
+%hook _UIStatusBarItem
++ (id)createItemForIdentifier:(id)identifier statusBar:(id)bar {
+    id item = %orig;
+    BCIRegisterItem(item);
+    return item;
+}
+%end
+%hook _UIStatusBarIndicatorLocationItem
+- (id)prominentImageView {
+    id view = %orig;
+    BCITag(view,YES);
+    return view;
+}
+%end
+
 // 状态栏下拉手势的起点（用于判定向下位移）。
 static CGPoint BCStatusBarTouchBegin = {0, 0};
 
@@ -445,6 +608,7 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
     %orig;
     // 登记会合并刷新，不在系统布局栈中同步改回文字，避免布局反馈循环。
     BCRegisterStatusBar(self);
+    BCIRegisterBar(self);
 }
 
 /// 系统每次推送新的状态栏数据时调用。这里在 %orig 之后覆盖时间 item，
@@ -459,6 +623,7 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
     }
     if (!customEnabled) return;
     BCRegisterStatusBar(self);
+    BCIRegisterBar(self);
 }
 
 // 不拦截 applyUpdate:toDisplayItem:。
@@ -1420,6 +1585,7 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
         // 拖动只重绘自定义模块，不对每个事件执行全量原生数据刷新。
         if (!BCBool(@"timeCustomStyle", YES)) [[BCTimeManager shared] refreshNativeStatusBars];
         [[BCTimeManager shared] scheduleRefresh];
+        BCIRefresh();
     });
 }
 
@@ -1431,7 +1597,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.70 SBRecordingIndicatorManager + SBLeafIcon utility hooks; dylib loaded");
+    BCLog("hook build: 1.6.71 original indicator center/scale controls; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];

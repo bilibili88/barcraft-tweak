@@ -974,31 +974,84 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>自定义时间后面的系统图标,可显示VPN,静音,闹钟,等</string>
+			<string>如果开启了自定时间样式-显示系统图标请在时间显示页设置图标位置</string>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>CUSTOM_TM_INDICATOR</string>
+			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>info-left</string>
 			<key>label</key>
-			<string>自定系统图标</string>
+			<string>自定系统图标：图标列表编辑器尚未移植</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
+			<key>key</key>
+			<string>enablelcoffsety</string>
+			<key>label</key>
+			<string>固定纵向坐标</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<false/>
+			<key>detail</key>
+			<string>某些图标可能出现上下位移的情况,使用此功能固定图标的垂直位置</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>key</key>
-			<string>ENABLE_LC_OFFSETX</string>
+			<string>lcoffsety</string>
+			<key>label</key>
+			<string>纵向坐标</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>max</key>
+			<integer>100</integer>
+			<key>step</key>
+			<real>0.1</real>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>enablelcoffsety</key>
+				<true/>
+			</dict>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>rightSymbol</key>
+			<string>↓</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>key</key>
+			<string>lcoffsetx</string>
 			<key>label</key>
 			<string>横向坐标位移</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>min</key>
+			<integer>-50</integer>
+			<key>max</key>
+			<integer>50</integer>
+			<key>step</key>
+			<real>0.1</real>
+			<key>bcVisibleWhenAll</key>
+			<dict/>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>rightSymbol</key>
+			<string>+</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -2001,31 +2054,84 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>自定义时间后面的系统图标,可显示VPN,静音,闹钟,等</string>
+			<string>如果开启了自定时间样式-显示系统图标请在时间显示页设置图标位置</string>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>CUSTOM_TM_INDICATOR</string>
+			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>info-left</string>
 			<key>label</key>
-			<string>自定系统图标</string>
+			<string>自定系统图标：图标列表编辑器尚未移植</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
+			<key>key</key>
+			<string>enablelcoffsety</string>
+			<key>label</key>
+			<string>固定纵向坐标</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<false/>
+			<key>detail</key>
+			<string>某些图标可能出现上下位移的情况,使用此功能固定图标的垂直位置</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>slider</string>
 			<key>key</key>
-			<string>ENABLE_LC_OFFSETX</string>
+			<string>lcoffsety</string>
+			<key>label</key>
+			<string>纵向坐标</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>max</key>
+			<integer>100</integer>
+			<key>step</key>
+			<real>0.1</real>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>enablelcoffsety</key>
+				<true/>
+			</dict>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>rightSymbol</key>
+			<string>↓</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>key</key>
+			<string>lcoffsetx</string>
 			<key>label</key>
 			<string>横向坐标位移</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>min</key>
+			<integer>-50</integer>
+			<key>max</key>
+			<integer>50</integer>
+			<key>step</key>
+			<real>0.1</real>
+			<key>bcVisibleWhenAll</key>
+			<dict/>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>rightSymbol</key>
+			<string>+</string>
 		</dict>
 		<dict>
 			<key>cell</key>
