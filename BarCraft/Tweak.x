@@ -383,15 +383,19 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
                 NSStringFromCGPoint(center), NSStringFromCGRect(view.bounds)] UTF8String]);
         }
         if (BCBool(@"timeAutoFit", NO)) {
-            // 原包 adaptiveX：保留系统宽度和水平中心，只替换高度与垂直中心。
+            // 原包自适应分支（0x1a3f4-0x1a488）：setBounds:(0,0,w,h) 后
+            // 尾调用原 setCenter:，center = (系统x, y + h/2)。
             view.bounds = CGRectMake(0, 0, view.bounds.size.width, h);
             %orig(CGPointMake(center.x, y + h * 0.5));
         } else {
-            // 原包固定分支：直接写入完整 timeframe，不再走系统 center。
+            // 原包固定分支（0x1a390）语义：setFrame:{x,y,w,h}。
+            // frame origin = center - bounds/2，故等价改写为 bounds 配置宽高
+            // + 原方法 center (x+w/2, y+h/2)——与原包 setFrame 等价，
+            // 但走的是真机已验证可见的 bounds+orig 写入路径。
             CGFloat x = BCDouble(@"timeXOffset", 10.0);
             CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
             view.bounds = CGRectMake(0, 0, w, h);
-            view.frame = CGRectMake(x, y, w, h);
+            %orig(CGPointMake(x + w * 0.5, y + h * 0.5));
         }
         BCTimeWriting = NO;
         return;
@@ -1266,7 +1270,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.55 restored fixed-branch setCenter and refresh-time view tagging; dylib loaded");
+    BCLog("hook build: 1.6.56 fixed branch via bounds+orig center path; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
