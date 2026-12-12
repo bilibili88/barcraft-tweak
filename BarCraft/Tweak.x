@@ -339,10 +339,67 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 
 %end
 
+/// 原包 0x1889c 创建 item 后经 0x47b04 绑定视图归属并写入类型标记；
+/// 这里在时间 item 访问器返回处标记同一批视图，供 setCenter: hook 判定。
+%hook _UIStatusBarTimeItem
+- (id)shortTimeView {
+    id view = %orig;
+    if ([view isKindOfClass:[UILabel class]])
+        objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return view;
+}
+- (id)pillTimeView {
+    id view = %orig;
+    if ([view isKindOfClass:[UILabel class]])
+        objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return view;
+}
+%end
+
+/// 原包 _UIStatusBarStringView.setCenter: hook 0x19b6c（ARM64 仿真核对）：
+/// 固定模式直接使用完整 timeframe；adaptiveX 保留系统宽度和水平中心，
+/// bounds 高度用配置值，centerY = y + height / 2。其余视图透传系统 center。
+%hook _UIStatusBarStringView
+- (void)setCenter:(CGPoint)center {
+    if (!BCTimeWriting && BCBool(@"timeCustomStyle", YES)
+        && [objc_getAssociatedObject(self, &BCTimeViewKey) boolValue]) {
+        BCTimeWriting = YES;
+        UILabel *label = self;
+        CGFloat y = BCDouble(@"timeYOffset", 2.0);
+        CGFloat h = MAX(0.0, BCDouble(@"timeHeight", 40.0));
+        static NSInteger centerLogs = 0;
+        if (centerLogs < 120) {
+            centerLogs++;
+            BCLog([[NSString stringWithFormat:@"original time center: view=%p adaptive=%d systemCenter=%@ bounds=%@",
+                label, BCBool(@"timeAutoFit", NO),
+                NSStringFromCGPoint(center), NSStringFromCGRect(label.bounds)] UTF8String]);
+        }
+        if (BCBool(@"timeAutoFit", NO)) {
+            // 原包 adaptiveX：保留系统宽度和水平中心，只替换高度与垂直中心。
+            label.bounds = CGRectMake(0, 0, label.bounds.size.width, h);
+            %orig(CGPointMake(center.x, y + h * 0.5));
+        } else {
+            // 原包固定分支：直接写入完整 timeframe，不再走系统 center。
+            CGFloat x = BCDouble(@"timeXOffset", 10.0);
+            CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
+            label.bounds = CGRectMake(0, 0, w, h);
+            label.frame = CGRectMake(x, y, w, h);
+        }
+        BCTimeWriting = NO;
+        return;
+    }
+    %orig;
+}
+%end
+
 #pragma mark - 状态栏管理与定时刷新
 
 static BCTimeManager *BCTimeManagerShared = nil;
 static char BCTimeNativeStateKey;
+// 原包在 0x47b04 给时间视图写入类型标记，setCenter hook 据此判定；
+// 这里用 associated object 等价承载，BCTimeWriting 防止自身写入重入。
+static char BCTimeViewKey;
+static BOOL BCTimeWriting = NO;
 
 // 移植兼容：撤销本实现对 UILabel 的原位修改，不把它冒称为原包恢复源码。
 static void BCSaveNativeTimeState(UILabel *label) {
@@ -651,6 +708,9 @@ static void BCRegisterStatusBar(id sb) {
             CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
             CGFloat h = MAX(0.0, BCDouble(@"timeHeight", 40.0));
             label.transform = CGAffineTransformIdentity;
+            // 这里的直接写入只是 refreshAll 的兜底（原包几何应用点在 setCenter hook）；
+            // 用 BCTimeWriting 防止 label.center 触发 setCenter hook 重入。
+            BCTimeWriting = YES;
             if (BCBool(@"timeAutoFit", NO)) {
                 NSDictionary *native = objc_getAssociatedObject(label, &BCTimeNativeStateKey);
                 CGRect nativeBounds = [native[@"bounds"] CGRectValue];
@@ -660,6 +720,7 @@ static void BCRegisterStatusBar(id sb) {
             } else {
                 label.frame = CGRectMake(x, y, w, h);
             }
+            BCTimeWriting = NO;
             static NSUInteger geometryLogs = 0;
             if (geometryLogs++ < 200) BCLog([[NSString stringWithFormat:@"live time applied: view=%p frame=%@ text=%@", label, NSStringFromCGRect(label.frame), label.text] UTF8String]);
 
@@ -1197,7 +1258,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.52 restore pre-regression time pipeline; dylib loaded");
+    BCLog("hook build: 1.6.53 original setCenter branches and time item tagging; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
