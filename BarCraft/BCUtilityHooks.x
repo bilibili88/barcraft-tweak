@@ -11,20 +11,31 @@
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <dlfcn.h>
 
 #define BCULog(fmt, ...) NSLog(@"[BCU] " fmt, ##__VA_ARGS__)
 
 static NSString *const BCUtilitySuite = @"com.research.barcraft.prefs";
 
-static BOOL BCUFlag(NSString *key) {
+static NSUserDefaults *BCUDefaults(void) {
     static NSUserDefaults *defaults = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         defaults = [[NSUserDefaults alloc] initWithSuiteName:BCUtilitySuite];
     });
-    id value = [defaults objectForKey:key];
+    return defaults;
+}
+
+static BOOL BCUFlag(NSString *key) {
+    id value = [BCUDefaults() objectForKey:key];
     if (![value isKindOfClass:[NSNumber class]]) return NO;
     return [(NSNumber *)value boolValue];
+}
+
+static CGFloat BCUFloat(NSString *key, CGFloat fallback) {
+    id value = [BCUDefaults() objectForKey:key];
+    if (![value isKindOfClass:[NSNumber class]]) return fallback;
+    return [(NSNumber *)value doubleValue];
 }
 
 #pragma mark - 桌面视图开关
@@ -155,16 +166,60 @@ static id BCUSharedUIController(void) {
     return BCUCall0(cls, @"sharedInstance");
 }
 
-static NSDictionary *BCUAdapterDetails(id ui) {
-    NSDictionary *adapter = BCUObjectValue(ui, @"adapterDetails");
-    if ([adapter isKindOfClass:[NSDictionary class]]) return adapter;
-    NSDictionary *details = BCUObjectValue(ui, @"batteryDetails");
-    if ([details isKindOfClass:[NSDictionary class]]) {
-        NSDictionary *nested = [details objectForKey:@"AdapterDetails"];
-        if ([nested isKindOfClass:[NSDictionary class]]) return nested;
-        return details;
+typedef CFTypeRef (*BCUCopyPowerSourcesInfoFn)(void);
+typedef CFArrayRef (*BCUCopyPowerSourcesListFn)(CFTypeRef);
+typedef CFDictionaryRef (*BCUGetPowerSourceDescriptionFn)(CFTypeRef, CFTypeRef);
+
+static NSDictionary *BCUIOKitAdapterDetails(void) {
+    BCUCopyPowerSourcesInfoFn copyInfo = (BCUCopyPowerSourcesInfoFn)dlsym(RTLD_DEFAULT, "IOPSCopyPowerSourcesInfo");
+    BCUCopyPowerSourcesListFn copyList = (BCUCopyPowerSourcesListFn)dlsym(RTLD_DEFAULT, "IOPSCopyPowerSourcesList");
+    BCUGetPowerSourceDescriptionFn getDesc = (BCUGetPowerSourceDescriptionFn)dlsym(RTLD_DEFAULT, "IOPSGetPowerSourceDescription");
+    if (!copyInfo || !copyList || !getDesc) return nil;
+
+    CFTypeRef blob = copyInfo();
+    if (!blob) return nil;
+    CFArrayRef sources = copyList(blob);
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    if (sources && CFArrayGetCount(sources) > 0) {
+        CFDictionaryRef descRef = getDesc(blob, CFArrayGetValueAtIndex(sources, 0));
+        NSDictionary *desc = (__bridge NSDictionary *)descRef;
+        NSInteger current = BCUIntValue([desc objectForKey:@"Current"]);
+        NSInteger voltage = BCUIntValue([desc objectForKey:@"Voltage"]);
+        NSInteger power = BCUIntValue([desc objectForKey:@"Power"]); // mW
+        NSInteger capacity = BCUIntValue([desc objectForKey:@"NominalChargeCapacity"]);
+        if (capacity <= 0) capacity = BCUIntValue([desc objectForKey:@"MaxCapacity"]);
+        if (power > 0) {
+            [result setObject:@((NSInteger)(power / 1000)) forKey:@"Watts"];
+        } else if (current != 0 && voltage > 0) {
+            [result setObject:@((NSInteger)(llabs((long long)current) * voltage / 1000000)) forKey:@"Watts"];
+        }
+        [result setObject:@(current) forKey:@"InstantAmperage"];
+        if (capacity > 0) [result setObject:@(capacity) forKey:@"NominalChargeCapacity"];
+        BOOL charging = [[desc objectForKey:@"Is Charging"] boolValue] ||
+                        [[desc objectForKey:@"Power Source State"] isEqualToString:@"AC Power"];
+        [result setObject:@(charging) forKey:@"FullyChargedChargingState"];
     }
-    return nil;
+    if (sources) CFRelease(sources);
+    CFRelease(blob);
+    return result.count ? result : nil;
+}
+
+static NSDictionary *BCUAdapterDetails(id ui) {
+    // 原包顺序：SBUIController 的 adapterDetails，取不到再走 IOKit 电源描述。
+    NSArray *keys = @[@"adapterDetails", @"_adapterDetails", @"batteryDetails",
+                      @"powerSourceDict", @"powerSourceInfo"];
+    for (NSString *key in keys) {
+        id value = BCUObjectValue(ui, key);
+        if ([value isKindOfClass:[NSDictionary class]]) {
+            NSDictionary *nested = [value objectForKey:@"AdapterDetails"];
+            if ([nested isKindOfClass:[NSDictionary class]]) return nested;
+            if ([[value objectForKey:@"Watts"] isKindOfClass:[NSNumber class]] ||
+                [[value objectForKey:@"InstantAmperage"] isKindOfClass:[NSNumber class]]) {
+                return value;
+            }
+        }
+    }
+    return BCUIOKitAdapterDetails();
 }
 
 static CGFloat BCUBatteryPercent(id ui) {
@@ -197,10 +252,12 @@ static NSString *BCUChargeTimeText(void) {
     NSInteger watts = BCUIntValue([adapter objectForKey:@"Watts"]);
     NSInteger milliamps = labs(BCUIntValue([adapter objectForKey:@"InstantAmperage"]));
     CGFloat percent = BCUBatteryPercent(ui);
-    BOOL onAC = BCUOnAC(ui);
+    BOOL onAC = BCUOnAC(ui) || [[adapter objectForKey:@"FullyChargedChargingState"] boolValue];
     BOOL full = [[adapter objectForKey:@"FullyCharged"] boolValue] ||
                 device.batteryState == UIDeviceBatteryStateFull ||
                 percent >= 99.5;
+    BCULog(@"charge adapter=%@ watts=%ld mA=%ld percent=%.1f onAC=%d",
+           adapter, (long)watts, (long)milliamps, percent, onAC);
 
     if (full) {
         return [NSString stringWithFormat:@"%ldW %ldmA 电池已完全充满",
@@ -272,8 +329,9 @@ static void BCURemoveLegacyChargeLabel(void) {
     UIImageView *icon = [[UIImageView alloc] init];
     icon.translatesAutoresizingMaskIntoConstraints = NO;
     UIImage *bolt = [UIImage systemImageNamed:@"battery.100.bolt"];
-    icon.image = [bolt imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    icon.tintColor = [UIColor systemGreenColor];
+    // 原包 0xdef24：imageWithTintColor:systemGreenColor renderingMode:1（AlwaysOriginal）。
+    icon.image = [bolt imageWithTintColor:[UIColor systemGreenColor]
+                             renderingMode:UIImageRenderingModeAlwaysOriginal];
     [self addSubview:icon];
     self.iconView = icon;
 
@@ -329,7 +387,9 @@ static void BCUUpdateChargeWidgetInView(UIView *view) {
     }
     NSLayoutXAxisAnchor *xAnchor = [timeView isKindOfClass:[UIView class]] ? timeView.centerXAnchor : view.centerXAnchor;
     NSLayoutYAxisAnchor *yAnchor = [timeView isKindOfClass:[UIView class]] ? timeView.bottomAnchor : view.topAnchor;
-    CGFloat yConstant = [timeView isKindOfClass:[UIView class]] ? 2.0 : CGRectGetHeight(view.bounds) * 0.28;
+    // 原包 cgtimeoffsety（本地化 CGTIME_OFFSETY「模块上下位移」）直接叠加到 Y。
+    CGFloat yConstant = ([timeView isKindOfClass:[UIView class]] ? 2.0 : CGRectGetHeight(view.bounds) * 0.28)
+                        + BCUFloat(@"cgtimeoffsety", 0.0);
     widget.positionConstraints = @[
         [widget.centerXAnchor constraintEqualToAnchor:xAnchor],
         [widget.topAnchor constraintEqualToAnchor:yAnchor constant:yConstant]

@@ -574,6 +574,36 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>cgtimeoffsety</string>
+			<key>label</key>
+			<string>模块上下位移</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>min</key>
+			<real>-50.0</real>
+			<key>max</key>
+			<real>50.0</real>
+			<key>step</key>
+			<real>1.0</real>
+			<key>unitSuffix</key>
+			<string>pt</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>bcVisibleWhenKey</key>
+			<string>showcgtime</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>清理后台应用</string>
@@ -1568,6 +1598,36 @@
 			<string>预计充电时间</string>
 			<key>detail</key>
 			<string>在锁屏界面显示预计电池充满所需的时间</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>cgtimeoffsety</string>
+			<key>label</key>
+			<string>模块上下位移</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>min</key>
+			<real>-50.0</real>
+			<key>max</key>
+			<real>50.0</real>
+			<key>step</key>
+			<real>1.0</real>
+			<key>unitSuffix</key>
+			<string>pt</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>bcVisibleWhenKey</key>
+			<string>showcgtime</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
