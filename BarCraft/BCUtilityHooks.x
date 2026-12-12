@@ -12,8 +12,30 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
+#import <stdio.h>
+#import <time.h>
+#import <unistd.h>
 
-#define BCULog(fmt, ...) NSLog(@"[BCU] " fmt, ##__VA_ARGS__)
+// v1.6.68：BCU 诊断日志写入与 Tweak.x 的 BCLog 完全相同的文件，
+// 用户导出的 barcraft_hook.log 里必须能看到这些行，便于确认门控是否命中。
+static void BCUWriteLog(const char *stage) {
+    const char *paths[] = {
+        "/var/mobile/barcraft_hook.log",
+        "/var/tmp/barcraft_hook.log"
+    };
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+        FILE *f = fopen(paths[i], "a");
+        if (!f) continue;
+        time_t now = time(NULL);
+        struct tm *lt = localtime(&now);
+        if (lt) fprintf(f, "[%02d:%02d:%02d] pid=%d %s\n",
+                        lt->tm_hour, lt->tm_min, lt->tm_sec, getpid(), stage);
+        else fprintf(f, "pid=%d %s\n", getpid(), stage);
+        fclose(f);
+        return;
+    }
+}
+#define BCULog(fmt, ...) BCUWriteLog([[NSString stringWithFormat:@"[BCU] " fmt, ##__VA_ARGS__] UTF8String])
 
 static NSString *const BCUtilitySuite = @"com.research.barcraft.prefs";
 
@@ -128,6 +150,8 @@ __attribute__((used)) static const char BCUBreadcrumbMarker[] = "BCU breadcrumb 
 //   LS_TIME_FULL_CHARGED_MIN / LS_TIME_FULL_CHARGED / LS_MORE_THAN_24HOURS /
 //   LS_DISCHARGING_STATE / LS_FULL_CHARGED，均为 "%dW %dmA ..." 前缀。
 __attribute__((used)) static const char BCUChargeTimeMarker[] = "BCU charge widget: CSProminentDisplayView layoutSubviews";
+__attribute__((used)) static const char BCUChargeGateMarker[] = "BCU charge widget: v1.6.68 charging gate + aspect-fit icon";
+__attribute__((used)) static const char BCUIconAspectMarker[] = "BCU charge icon: aspect-fit, no square constraint";
 
 static NSInteger const BCUChargeLabelTag = 0x42434354; // 旧版黑底 label，仅用于升级清理
 static NSInteger const BCUChargeWidgetTag = 0x42434357;
@@ -183,6 +207,7 @@ static NSDictionary *BCUIOKitAdapterDetails(void) {
     if (sources && CFArrayGetCount(sources) > 0) {
         CFDictionaryRef descRef = getDesc(blob, CFArrayGetValueAtIndex(sources, 0));
         NSDictionary *desc = (__bridge NSDictionary *)descRef;
+        BCULog(@"IOKit power source desc=%@", desc);
         NSInteger current = BCUIntValue([desc objectForKey:@"Current"]);
         NSInteger voltage = BCUIntValue([desc objectForKey:@"Voltage"]);
         NSInteger power = BCUIntValue([desc objectForKey:@"Power"]); // mW
@@ -206,8 +231,9 @@ static NSDictionary *BCUIOKitAdapterDetails(void) {
 
 static NSDictionary *BCUAdapterDetails(id ui) {
     // 原包顺序：SBUIController 的 adapterDetails，取不到再走 IOKit 电源描述。
-    NSArray *keys = @[@"adapterDetails", @"_adapterDetails", @"batteryDetails",
-                      @"powerSourceDict", @"powerSourceInfo"];
+    // 原包 0x1478f0 直接调用 -[? AdapterDetails]（大写 A），先试这个 selector。
+    NSArray *keys = @[@"AdapterDetails", @"adapterDetails", @"_adapterDetails",
+                      @"batteryDetails", @"powerSourceDict", @"powerSourceInfo"];
     for (NSString *key in keys) {
         id value = BCUObjectValue(ui, key);
         if ([value isKindOfClass:[NSDictionary class]]) {
@@ -256,15 +282,25 @@ static NSString *BCUChargeTimeText(void) {
     BOOL full = [[adapter objectForKey:@"FullyCharged"] boolValue] ||
                 device.batteryState == UIDeviceBatteryStateFull ||
                 percent >= 99.5;
-    BCULog(@"charge adapter=%@ watts=%ld mA=%ld percent=%.1f onAC=%d",
-           adapter, (long)watts, (long)milliamps, percent, onAC);
+    BOOL charging = (device.batteryState == UIDeviceBatteryStateCharging) ||
+                    (device.batteryState == UIDeviceBatteryStateFull) || onAC;
+
+    BCULog(@"charge adapter=%@ watts=%ld mA=%ld percent=%.1f onAC=%d charging=%d full=%d",
+           adapter, (long)watts, (long)milliamps, percent, onAC, charging, full);
+
+    // 原包 updatenbxlswidget: 0x14585c 取 isOnAC，未接电源直接 removeFromSuperview。
+    // 因此放电状态不能显示，更不能留下 0W 0mA。
+    if (!charging) {
+        BCULog(@"charge widget hidden: not charging, remove widget");
+        return nil;
+    }
+    if (watts <= 0 && milliamps <= 0 && !full) {
+        BCULog(@"charge widget hidden: adapter has no power data (0W/0mA)");
+        return nil;
+    }
 
     if (full) {
         return [NSString stringWithFormat:@"%ldW %ldmA 电池已完全充满",
-                (long)watts, (long)milliamps];
-    }
-    if (!onAC) {
-        return [NSString stringWithFormat:@"%ldW %ldmA 电池处于放电状态",
                 (long)watts, (long)milliamps];
     }
 
@@ -328,6 +364,8 @@ static void BCURemoveLegacyChargeLabel(void) {
 
     UIImageView *icon = [[UIImageView alloc] init];
     icon.translatesAutoresizingMaskIntoConstraints = NO;
+    // 原包只有 V:|[imgview1]|，没有 width==height 约束；用等比缩放避免电池图标被压扁。
+    icon.contentMode = UIViewContentModeScaleAspectFit;
     UIImage *bolt = [UIImage systemImageNamed:@"battery.100.bolt"];
     // 原包 0xdef24：imageWithTintColor:systemGreenColor renderingMode:1（AlwaysOriginal）。
     icon.image = [bolt imageWithTintColor:[UIColor systemGreenColor]
@@ -343,16 +381,15 @@ static void BCURemoveLegacyChargeLabel(void) {
     [self addSubview:label];
     self.textLabel = label;
 
-    // 原包 V:|[imgview1]| / H:|[imgview1]-2-[label1]|
+    // 原包 0xdf10c/0xdf154 的 VFL：V:|[imgview1]|、H:|[imgview1]-2-[label1]|
+    // 另有 centerYAnchor 约束（0xdefbc）把文字与图标垂直居中，绝不能强制 icon 正方形。
     [NSLayoutConstraint activateConstraints:@[
         [icon.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [icon.topAnchor constraintEqualToAnchor:self.topAnchor],
         [icon.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-        [icon.widthAnchor constraintEqualToAnchor:icon.heightAnchor],
         [label.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:2.0],
         [label.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-        [label.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [label.bottomAnchor constraintEqualToAnchor:self.bottomAnchor]
+        [label.centerYAnchor constraintEqualToAnchor:icon.centerYAnchor]
     ]];
     return self;
 }
@@ -363,6 +400,9 @@ static void BCUUpdateChargeWidgetInView(UIView *view) {
     if (!view) return;
     BOOL enabled = BCUFlag(@"showcgtime") && BCULockScreenVisible();
     NSString *text = enabled ? BCUChargeTimeText() : nil;
+    BCULog(@"charge widget update enabled=%d shown=%d text=%@ showcgtime=%d locked=%d offset=%.1f",
+           enabled, text.length > 0, text, BCUFlag(@"showcgtime"), BCULockScreenVisible(),
+           BCUFloat(@"cgtimeoffsety", 0.0));
     BCChargeWidgetView *widget = (BCChargeWidgetView *)[view viewWithTag:BCUChargeWidgetTag];
     if (text.length == 0) {
         if (widget) [widget removeFromSuperview];

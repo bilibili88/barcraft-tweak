@@ -6,6 +6,9 @@
 #import <math.h>
 #import "BCPreferencesKit.h"
 
+__attribute__((used)) static const char BCSliderAdaptiveLabelMarker[] =
+    "BCSliderCell: adaptive value label width";
+
 @interface BCSliderCell ()
 
 @property (nonatomic, strong) UIView *cardView;
@@ -29,6 +32,7 @@
 @property (nonatomic, strong) NSTimer *repeatTimer;
 @property (nonatomic, weak) UIButton *repeatButton;
 @property (nonatomic, assign) BOOL suppressRelease;
+@property (nonatomic, assign) CGFloat valueLabelWidth;
 
 @end
 
@@ -120,6 +124,7 @@
     _minValue = 0.0;
     _maxValue = 100.0;
     _stepValue = 1.0;
+    _valueLabelWidth = 44.0;
     return self;
 }
 
@@ -172,7 +177,21 @@
 }
 
 - (void)updateValueLabel {
-    self.valueLabel.text = [NSString stringWithFormat:@"%.1f%@", self.currentValue, self.unitSuffix ?: @""];
+    // 整数步进显示整数（与 NiceBarX 一致），小数步进才显示一位小数。
+    // 数值标签宽度按实际文字测量，避免 -50pt / 428pt 被截成 "-50..."。
+    NSString *number;
+    if (fabs(self.currentValue - round(self.currentValue)) < 0.0005) {
+        number = [NSString stringWithFormat:@"%.0f", self.currentValue];
+    } else {
+        number = [NSString stringWithFormat:@"%.1f", self.currentValue];
+    }
+    NSString *text = [NSString stringWithFormat:@"%@%@", number, self.unitSuffix ?: @""];
+    self.valueLabel.text = text;
+
+    CGFloat fitted = ceil([text sizeWithAttributes:@{NSFontAttributeName: self.valueLabel.font}].width) + 14.0;
+    self.valueLabelWidth = MAX(44.0, MIN(96.0, fitted));
+    [self invalidateIntrinsicContentSize];
+    [self setNeedsLayout];
 }
 
 - (void)emitValueFeedback {
@@ -272,6 +291,7 @@
     self.repeatTimer = nil;
     self.repeatButton = nil;
     self.lastFeedbackValue = nil;
+    self.valueLabelWidth = 44.0;
     self.eventTarget = nil;
     self.eventAction = NULL;
     self.titleLabel.text = nil;
@@ -322,7 +342,7 @@
     CGFloat controlY = 36.0;
     CGFloat buttonW = 34.0;
     CGFloat buttonH = 30.0;
-    CGFloat valueW = 44.0;
+    CGFloat valueW = self.valueLabelWidth > 0.0 ? self.valueLabelWidth : 44.0;
     CGFloat gap = 10.0;
 
     CGFloat x = innerLeft;
