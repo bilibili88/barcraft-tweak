@@ -105,6 +105,54 @@ __attribute__((used)) static const char BCUBreadcrumbMarker[] = "BCU breadcrumb 
 }
 %end
 
+// 原包 1:1 对齐：禁用活动指示（英文面板 Disable mic and camera tip view）。
+// BarXSBoard.dylib arm64：
+//   0x2f6c8  MSHookMessageEx(SBRecordingIndicatorManager,
+//                            activityDidChangeForSensorActivityDataProvider:,
+//                            imp=0x31764)
+//   0x317ac  读 stControl.shared.disablesbsensor
+//   0x317d8  读 provider.activeCameraAndMicrophoneActivityAttributions
+//   跳转表 0x379718：索引0 -> 0x31858 调用原实现；索引1 -> 0x31888 直接返回
+__attribute__((used)) static const char BCUSensorHookMarker[] =
+    "BCU sensor hook: disablesbsensor activeCameraAndMicrophoneActivityAttributions";
+%hook SBRecordingIndicatorManager
+- (void)activityDidChangeForSensorActivityDataProvider:(id)provider {
+    if (BCUFlag(@"disablesbsensor")) {
+        SEL sel = NSSelectorFromString(@"activeCameraAndMicrophoneActivityAttributions");
+        id attributions = ((id (*)(id, SEL))objc_msgSend)(provider, sel);
+        if (attributions) {
+            BCULog(@"activity indicator suppressed attributions=%@",
+                   NSStringFromClass([attributions class]));
+            return;
+        }
+    }
+    %orig(provider);
+}
+%end
+
+// 原包 1:1 对齐：禁用组件名字（英文面板 Remove widget name in HS）。
+// BarXSBoard.dylib arm64：
+//   0x2f744  MSHookMessageEx(SBLeafIcon, displayNameForLocation:, imp=0x32238)
+//   0x32280  读 stControl.shared.hidewidgetname
+//   0x322b4  读 [self isWidgetIcon]
+//   跳转表 0x379cb8：索引0 -> 0x32360 调用原实现；索引1 -> 0x32300 返回 @""
+__attribute__((used)) static const char BCUWidgetNameHookMarker[] =
+    "BCU widget-name hook: hidewidgetname isWidgetIcon empty display name";
+%hook SBLeafIcon
+- (NSString *)displayNameForLocation:(id)location {
+    if (BCUFlag(@"hidewidgetname")) {
+        BOOL widgetIcon = ((BOOL (*)(id, SEL))objc_msgSend)(
+            self, NSSelectorFromString(@"isWidgetIcon"));
+        if (widgetIcon) {
+            BCULog(@"widget name suppressed location=%@",
+                   NSStringFromClass([location class]));
+            return @"";
+        }
+    }
+    return %orig(location);
+}
+%end
+
 %hook SBEmptyButtonView
 - (void)setHidden:(BOOL)hidden {
     if (BCUFlag(@"ntl_hidelockscreenrtbar")) hidden = YES;
@@ -598,6 +646,10 @@ static void BCUUpdateChargeWidgetInView(UIView *view) {
         BCULog(@"breadcrumb class=%@ meta=%@ responds=%d flag=%d",
                NSStringFromClass(cls), NSStringFromClass(meta),
                meta && [meta respondsToSelector:sel], BCUFlag(@"ntl_hidebackapp"));
+        BCULog(@"utility hooks installed sensor=%@ widgetname=%@ disablesbsensor=%d hidewidgetname=%d",
+               NSStringFromClass(NSClassFromString(@"SBRecordingIndicatorManager")),
+               NSStringFromClass(NSClassFromString(@"SBLeafIcon")),
+               BCUFlag(@"disablesbsensor"), BCUFlag(@"hidewidgetname"));
         [[BCChargeTimeController shared] install];
     }
 }
