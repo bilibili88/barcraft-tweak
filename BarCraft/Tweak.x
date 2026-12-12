@@ -310,13 +310,33 @@ static void BCRegisterPrefsObserver(void);
 // 当前仅作时间视图标记；未把普通与胶囊布局实现宣称为等价移植。
 static char BCTimeViewKey;
 static char BCTimeCanvasKey;
+static char BCTimeSystemColorKey;
 static NSHashTable *BCTimeCanvases;
+
+/// 原包 0x194ac 的 setTextColor: hook 只把系统传入颜色原样交给原实现，
+/// 颜色来源完全由 UIKit 状态栏样式决定。独立画布必须在系统写色时同步取色，
+/// 不能只在定时刷新时读一次 label.textColor（那会拿到上一主题的颜色）。
+static UIColor *BCEffectiveTextColor(UILabel *source) {
+    UIColor *stored = objc_getAssociatedObject(source, &BCTimeSystemColorKey);
+    UIColor *color = stored ?: source.textColor;
+    if (color && color.CGColor) {
+        CGFloat r = 0, g = 0, b = 0, a = 0;
+        if ([color getRed:&r green:&g blue:&b alpha:&a] && a > 0.01) return color;
+    }
+    // 系统尚未写入颜色时按 trait 兜底，避免富文本落到 UIKit 默认黑。
+    if (source.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark)
+        return UIColor.whiteColor;
+    return UIColor.blackColor;
+}
 
 // 绘制与系统占位分离：不把自定义代码回写到系统 StringView。
 // 本地兼容承载视图，不是原包 NBXAttributedEngine 的逐指令重建。
 @interface BCTimeCanvas : UIView
 @property(nonatomic, weak) UILabel *source;
 @property(nonatomic, copy) NSAttributedString *styledText;
+@property(nonatomic, strong) UIColor *textShadowColor;
+@property(nonatomic, assign) CGSize textShadowOffset;
+@property(nonatomic, assign) CGFloat textShadowRadius;
 @end
 @implementation BCTimeCanvas
 - (void)drawRect:(CGRect)rect {
@@ -324,6 +344,12 @@ static NSHashTable *BCTimeCanvases;
     if (!text.length || CGRectIsEmpty(self.bounds)) return;
     CGContextRef context = UIGraphicsGetCurrentContext();
     if (!context) return;
+    // 系统 _UIStatusBarStringView 在浅/深状态栏下靠 textShadowColor 保对比度；
+    // 原包 drawTextInRect: hook 直接复用 UILabel 绘制，因此阴影也在原链里。
+    // 独立 CoreText 画布必须显式复制，否则白底白字/黑底黑字都看不清。
+    if (self.textShadowColor && self.textShadowColor.CGColor)
+        CGContextSetShadowWithColor(context, self.textShadowOffset,
+                                    self.textShadowRadius, self.textShadowColor.CGColor);
     CTFramesetterRef setter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text);
     CGSize measured = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL,
         CGSizeMake(self.bounds.size.width, CGFLOAT_MAX), NULL);
@@ -389,6 +415,11 @@ static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
         if (!CGRectEqualToRect(canvas.frame, target)) canvas.frame = target;
         canvas.hidden = source.hidden;
         canvas.alpha = source.alpha;
+        // 复制系统状态栏 label 的文字阴影配置：原包 drawTextInRect: 走系统绘制，
+        // 阴影随 UIStatusBarStyle 自动切换；我们的画布不走 UILabel 绘制，需手动同步。
+        canvas.textShadowColor = source.shadowColor;
+        canvas.textShadowOffset = source.shadowOffset;
+        canvas.textShadowRadius = source.layer.shadowRadius;
         CGFloat radius = MAX(0, BCDouble(@"timeCornerRadius", 0));
         canvas.layer.cornerRadius = radius;
         canvas.clipsToBounds = YES;
@@ -483,6 +514,20 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 %end
 
 %hook _UIStatusBarStringView
+/// 原包 0x194ac：系统每次写色时先记下入参，再原样调用实现。
+/// 这里同样不改系统 label 的颜色，只把这次颜色同步给独立画布。
+- (void)setTextColor:(UIColor *)color {
+    %orig;
+    UILabel *source = (UILabel *)self;
+    if ([objc_getAssociatedObject(source, &BCTimeViewKey) integerValue] != 1) return;
+    objc_setAssociatedObject(source, &BCTimeSystemColorKey, color,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!BCBool(@"timeCustomStyle", YES)) return;
+    BCTimeCanvas *canvas = objc_getAssociatedObject(source, &BCTimeCanvasKey);
+    if (!canvas || !canvas.window) return;
+    NSString *code = BCString(@"timeCode", @"({text=HH:mm,size=14,weight=7})");
+    BCUpdateTimeCanvas(source, BCStyledTextFromCode(code, BCEffectiveTextColor(source)));
+}
 - (void)drawTextInRect:(CGRect)rect {
     UILabel *source = (UILabel *)self;
     BCTimeCanvas *canvas = objc_getAssociatedObject(source, &BCTimeCanvasKey);
@@ -821,7 +866,7 @@ static void BCRegisterStatusBar(id sb) {
         if (textOnly) {
             for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
                 if ([objc_getAssociatedObject(label, &BCTimeViewKey) integerValue] == 1)
-                    BCUpdateTimeCanvas(label, BCStyledTextFromCode(code, label.textColor));
+                    BCUpdateTimeCanvas(label, BCStyledTextFromCode(code, BCEffectiveTextColor(label)));
                 else if (activityShow) [label setText:styled.string];
             }
             continue;
@@ -838,7 +883,7 @@ static void BCRegisterStatusBar(id sb) {
                 if (activityShow && ![label.text isEqualToString:styled.string]) [label setText:styled.string];
                 continue;
             }
-            BCUpdateTimeCanvas(label, BCStyledTextFromCode(code, label.textColor));
+            BCUpdateTimeCanvas(label, BCStyledTextFromCode(code, BCEffectiveTextColor(label)));
             // 记录窗口坐标和祖先状态，不再用父坐标负值直接推断出屏。
             NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
             NSTimeInterval stamp = [objc_getAssociatedObject(label, &BCTimeVisibilityStampKey) doubleValue];
@@ -1386,7 +1431,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.62 native time metrics and separate attributed canvas; dylib loaded");
+    BCLog("hook build: 1.6.63 canvas inherits system text color and shadow; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
