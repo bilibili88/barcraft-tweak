@@ -1431,7 +1431,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.69 IOPMPowerSource AdapterDetails; dylib loaded");
+    BCLog("hook build: 1.6.70 SBRecordingIndicatorManager + SBLeafIcon utility hooks; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
