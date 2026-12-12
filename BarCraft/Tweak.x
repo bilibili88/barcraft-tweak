@@ -499,9 +499,10 @@ static void BCIApply(UIView *view) {
         }
         if (!isfinite(center.x) || !isfinite(center.y)) center = s.nativeCenter;
         if (active || s.adjusted) {
-            view.transform = active && custom ? CGAffineTransformIdentity : s.nativeTransform;
-            view.bounds = bounds;
-            view.center = center;
+            CGAffineTransform transform = active && custom ? CGAffineTransformIdentity : s.nativeTransform;
+            if (!CGAffineTransformEqualToTransform(view.transform, transform)) view.transform = transform;
+            if (!CGRectEqualToRect(view.bounds, bounds)) view.bounds = bounds;
+            if (!CGPointEqualToPoint(view.center, center)) view.center = center;
         }
         s.adjusted = active;
         BOOL hide = custom && !show && s.location;
