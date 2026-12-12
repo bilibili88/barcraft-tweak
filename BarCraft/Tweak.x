@@ -397,6 +397,13 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
             view.bounds = CGRectMake(0, 0, w, h);
             %orig(CGPointMake(x + w * 0.5, y + h * 0.5));
         }
+        static NSInteger appliedLogs = 0;
+        if (appliedLogs < 120) {
+            appliedLogs++;
+            BCLog([[NSString stringWithFormat:@"original time written: view=%p bounds=%@ center=%@ frame=%@",
+                self, NSStringFromCGRect(view.bounds), NSStringFromCGPoint(view.center),
+                NSStringFromCGRect(view.frame)] UTF8String]);
+        }
         BCTimeWriting = NO;
         return;
     }
@@ -1270,7 +1277,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.56 fixed branch via bounds+orig center path; dylib loaded");
+    BCLog("hook build: 1.6.57 post-write geometry log for fixed branch; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
