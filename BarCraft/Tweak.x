@@ -368,6 +368,8 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
     if (!BCTimeWriting && BCBool(@"timeCustomStyle", YES)
         && [objc_getAssociatedObject(self, &BCTimeViewKey) boolValue]) {
         BCTimeWriting = YES;
+        // _UIStatusBarStringView 只有前置声明，几何属性经 UIView 转型访问。
+        UIView *view = (UIView *)self;
         CGFloat y = BCDouble(@"timeYOffset", 2.0);
         CGFloat h = MAX(0.0, BCDouble(@"timeHeight", 40.0));
         static NSInteger centerLogs = 0;
@@ -375,18 +377,18 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
             centerLogs++;
             BCLog([[NSString stringWithFormat:@"original time center: view=%p adaptive=%d systemCenter=%@ bounds=%@",
                 self, BCBool(@"timeAutoFit", NO),
-                NSStringFromCGPoint(center), NSStringFromCGRect(self.bounds)] UTF8String]);
+                NSStringFromCGPoint(center), NSStringFromCGRect(view.bounds)] UTF8String]);
         }
         if (BCBool(@"timeAutoFit", NO)) {
             // 原包 adaptiveX：保留系统宽度和水平中心，只替换高度与垂直中心。
-            self.bounds = CGRectMake(0, 0, self.bounds.size.width, h);
+            view.bounds = CGRectMake(0, 0, view.bounds.size.width, h);
             %orig(CGPointMake(center.x, y + h * 0.5));
         } else {
             // 原包固定分支：直接写入完整 timeframe，不再走系统 center。
             CGFloat x = BCDouble(@"timeXOffset", 10.0);
             CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
-            self.bounds = CGRectMake(0, 0, w, h);
-            self.frame = CGRectMake(x, y, w, h);
+            view.bounds = CGRectMake(0, 0, w, h);
+            view.frame = CGRectMake(x, y, w, h);
         }
         BCTimeWriting = NO;
         return;
