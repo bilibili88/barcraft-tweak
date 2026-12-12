@@ -282,7 +282,11 @@ static void BCRegisterPrefsObserver(void);
 ///   - applyUpdate:toDisplayItem:    把更新应用到单个 display item
 ///   - canEnableDisplayItem:fromData: 控制 item 启用（系统图标开关）
 ///   - layoutSubviews                视图布局完成后兜底注册
-/// 状态栏下拉手势的起点（用于判定向下位移）。
+/// 原包在 0x47b04 给时间视图写入类型标记，setCenter hook 据此判定；
+// 这里用 associated object 等价承载，BCTimeWriting 防止自身写入重入。
+static char BCTimeViewKey;
+static BOOL BCTimeWriting = NO;
+// 状态栏下拉手势的起点（用于判定向下位移）。
 static CGPoint BCStatusBarTouchBegin = {0, 0};
 
 %hook _UIStatusBar
@@ -364,26 +368,25 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
     if (!BCTimeWriting && BCBool(@"timeCustomStyle", YES)
         && [objc_getAssociatedObject(self, &BCTimeViewKey) boolValue]) {
         BCTimeWriting = YES;
-        UILabel *label = self;
         CGFloat y = BCDouble(@"timeYOffset", 2.0);
         CGFloat h = MAX(0.0, BCDouble(@"timeHeight", 40.0));
         static NSInteger centerLogs = 0;
         if (centerLogs < 120) {
             centerLogs++;
             BCLog([[NSString stringWithFormat:@"original time center: view=%p adaptive=%d systemCenter=%@ bounds=%@",
-                label, BCBool(@"timeAutoFit", NO),
-                NSStringFromCGPoint(center), NSStringFromCGRect(label.bounds)] UTF8String]);
+                self, BCBool(@"timeAutoFit", NO),
+                NSStringFromCGPoint(center), NSStringFromCGRect(self.bounds)] UTF8String]);
         }
         if (BCBool(@"timeAutoFit", NO)) {
             // 原包 adaptiveX：保留系统宽度和水平中心，只替换高度与垂直中心。
-            label.bounds = CGRectMake(0, 0, label.bounds.size.width, h);
+            self.bounds = CGRectMake(0, 0, self.bounds.size.width, h);
             %orig(CGPointMake(center.x, y + h * 0.5));
         } else {
             // 原包固定分支：直接写入完整 timeframe，不再走系统 center。
             CGFloat x = BCDouble(@"timeXOffset", 10.0);
             CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
-            label.bounds = CGRectMake(0, 0, w, h);
-            label.frame = CGRectMake(x, y, w, h);
+            self.bounds = CGRectMake(0, 0, w, h);
+            self.frame = CGRectMake(x, y, w, h);
         }
         BCTimeWriting = NO;
         return;
@@ -396,10 +399,6 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 
 static BCTimeManager *BCTimeManagerShared = nil;
 static char BCTimeNativeStateKey;
-// 原包在 0x47b04 给时间视图写入类型标记，setCenter hook 据此判定；
-// 这里用 associated object 等价承载，BCTimeWriting 防止自身写入重入。
-static char BCTimeViewKey;
-static BOOL BCTimeWriting = NO;
 
 // 移植兼容：撤销本实现对 UILabel 的原位修改，不把它冒称为原包恢复源码。
 static void BCSaveNativeTimeState(UILabel *label) {
