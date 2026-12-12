@@ -152,6 +152,7 @@ __attribute__((used)) static const char BCUBreadcrumbMarker[] = "BCU breadcrumb 
 __attribute__((used)) static const char BCUChargeTimeMarker[] = "BCU charge widget: CSProminentDisplayView layoutSubviews";
 __attribute__((used)) static const char BCUChargeGateMarker[] = "BCU charge widget: v1.6.68 charging gate + aspect-fit icon";
 __attribute__((used)) static const char BCUIconAspectMarker[] = "BCU charge icon: aspect-fit, no square constraint";
+__attribute__((used)) static const char BCUPowerSourceMarker[] = "BCU charge power source: IOPMPowerSource AdapterDetails";
 
 static NSInteger const BCUChargeLabelTag = 0x42434354; // 旧版黑底 label，仅用于升级清理
 static NSInteger const BCUChargeWidgetTag = 0x42434357;
@@ -188,6 +189,107 @@ static id BCUSharedUIController(void) {
     Class cls = NSClassFromString(@"SBUIController");
     if (!cls) return nil;
     return BCUCall0(cls, @"sharedInstance");
+}
+
+// 原包 0xa9754-0xa97d8 的真实电池数据链：
+//   dlopen IOKit -> dlsym IOServiceMatching/IOServiceGetMatchingService/
+//   IORegistryEntryCreateCFProperties -> IOServiceMatching("IOPMPowerSource")
+//   -> CFProperties["AdapterDetails"]{Watts, InstantAmperage, ...}
+// 这里只用 Foundation/CoreFoundation 类型声明函数指针，不引入 IOKit 头文件。
+typedef uint32_t BCUMachPort;
+typedef uint32_t BCIOService;
+typedef int BCKernReturn;
+typedef uint32_t BCIOOptionBits;
+typedef CFMutableDictionaryRef (*BCUIOServiceMatchingFn)(const char *);
+typedef BCIOService (*BCUIOServiceGetMatchingServiceFn)(BCUMachPort, CFDictionaryRef);
+typedef BCKernReturn (*BCUIORegistryEntryCreateCFPropertiesFn)(BCIOService,
+                                                               CFMutableDictionaryRef *,
+                                                               CFAllocatorRef,
+                                                               BCIOOptionBits);
+typedef void (*BCUIOObjectReleaseFn)(BCIOService);
+
+static void *BCUIOKitHandle(void) {
+    static void *handle = NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        handle = dlopen("/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", RTLD_LAZY);
+        if (!handle) handle = RTLD_DEFAULT;
+    });
+    return handle;
+}
+
+static NSDictionary *BCUIOPMPowerSourceAdapterDetails(void) {
+    void *handle = BCUIOKitHandle();
+    BCUIOServiceMatchingFn matchingFn =
+        (BCUIOServiceMatchingFn)dlsym(handle, "IOServiceMatching");
+    BCUIOServiceGetMatchingServiceFn getServiceFn =
+        (BCUIOServiceGetMatchingServiceFn)dlsym(handle, "IOServiceGetMatchingService");
+    BCUIORegistryEntryCreateCFPropertiesFn createPropsFn =
+        (BCUIORegistryEntryCreateCFPropertiesFn)dlsym(handle, "IORegistryEntryCreateCFProperties");
+    BCUIOObjectReleaseFn releaseFn =
+        (BCUIOObjectReleaseFn)dlsym(handle, "IOObjectRelease");
+    if (!matchingFn || !getServiceFn || !createPropsFn) {
+        BCULog(@"IOPMPowerSource unavailable: matching=%d get=%d props=%d",
+               matchingFn != NULL, getServiceFn != NULL, createPropsFn != NULL);
+        return nil;
+    }
+
+    BCUMachPort port = 0;
+    void *portSym = dlsym(handle, "kIOMasterPortDefault");
+    if (!portSym) portSym = dlsym(handle, "kIOMainPortDefault");
+    if (portSym) port = *(BCUMachPort *)portSym;
+
+    CFMutableDictionaryRef matching = matchingFn("IOPMPowerSource");
+    if (!matching) {
+        BCULog(@"IOPMPowerSource matching returned NULL");
+        return nil;
+    }
+    BCIOService service = getServiceFn(port, matching);
+    if (!service) {
+        BCULog(@"IOPMPowerSource service not found");
+        return nil;
+    }
+
+    CFMutableDictionaryRef propsRef = NULL;
+    BCKernReturn kr = createPropsFn(service, &propsRef, kCFAllocatorDefault, 0);
+    NSDictionary *props = (__bridge NSDictionary *)propsRef;
+    BCULog(@"IOPMPowerSource kr=%d props=%@", kr, props);
+
+    NSMutableDictionary *result = [[props objectForKey:@"AdapterDetails"] mutableCopy];
+    if (!result) result = [NSMutableDictionary dictionary];
+
+    // 有些系统把功率键直接放在 CFProperties 顶层，按原包键名补齐。
+    if (![[result objectForKey:@"Watts"] isKindOfClass:[NSNumber class]]) {
+        NSInteger w = BCUIntValue([props objectForKey:@"Watts"]);
+        if (w > 0) [result setObject:@(w) forKey:@"Watts"];
+    }
+    if (![[result objectForKey:@"InstantAmperage"] isKindOfClass:[NSNumber class]]) {
+        NSInteger ma = BCUIntValue([props objectForKey:@"InstantAmperage"]);
+        if (ma != 0) [result setObject:@(ma) forKey:@"InstantAmperage"];
+    }
+    if (![[result objectForKey:@"NominalChargeCapacity"] isKindOfClass:[NSNumber class]]) {
+        NSInteger cap = BCUIntValue([props objectForKey:@"NominalChargeCapacity"]);
+        if (cap > 0) [result setObject:@(cap) forKey:@"NominalChargeCapacity"];
+    }
+    if (![[result objectForKey:@"FullyCharged"] isKindOfClass:[NSNumber class]]) {
+        NSInteger full = BCUIntValue([props objectForKey:@"FullyCharged"]);
+        [result setObject:@(full > 0) forKey:@"FullyCharged"];
+    }
+
+    // IOPS 字典只有百分比，这里一并取真实容量，修正 UIDevice 首帧 0% 的问题。
+    NSInteger currentCapacity = BCUIntValue([props objectForKey:@"Current Capacity"]);
+    NSInteger maxCapacity = BCUIntValue([props objectForKey:@"Max Capacity"]);
+    if (currentCapacity > 0 && maxCapacity > 0) {
+        [result setObject:@((double)currentCapacity * 100.0 / (double)maxCapacity)
+                   forKey:@"BarCraftPercent"];
+    }
+    BOOL charging = [[props objectForKey:@"Is Charging"] boolValue] ||
+                    [[props objectForKey:@"Power Source State"] isEqualToString:@"AC Power"];
+    [result setObject:@(charging) forKey:@"FullyChargedChargingState"];
+
+    if (propsRef) CFRelease(propsRef);
+    if (releaseFn) releaseFn(service);
+    return result.count ? result : nil;
 }
 
 typedef CFTypeRef (*BCUCopyPowerSourcesInfoFn)(void);
@@ -230,8 +332,12 @@ static NSDictionary *BCUIOKitAdapterDetails(void) {
 }
 
 static NSDictionary *BCUAdapterDetails(id ui) {
-    // 原包顺序：SBUIController 的 adapterDetails，取不到再走 IOKit 电源描述。
-    // 原包 0x1478f0 直接调用 -[? AdapterDetails]（大写 A），先试这个 selector。
+    // 原包真正的数据源是 IORegistryEntryCreateCFProperties("IOPMPowerSource")
+    // 的 AdapterDetails，不是 IOPSCopyPowerSourcesInfo；后者在 iOS 上只有百分比。
+    NSDictionary *powerSource = BCUIOPMPowerSourceAdapterDetails();
+    if (powerSource) return powerSource;
+
+    // 兼容旧路径：SBUIController 的 adapterDetails / IOPS 电源描述。
     NSArray *keys = @[@"AdapterDetails", @"adapterDetails", @"_adapterDetails",
                       @"batteryDetails", @"powerSourceDict", @"powerSourceInfo"];
     for (NSString *key in keys) {
@@ -277,7 +383,10 @@ static NSString *BCUChargeTimeText(void) {
 
     NSInteger watts = BCUIntValue([adapter objectForKey:@"Watts"]);
     NSInteger milliamps = labs(BCUIntValue([adapter objectForKey:@"InstantAmperage"]));
-    CGFloat percent = BCUBatteryPercent(ui);
+    id storedPercent = [adapter objectForKey:@"BarCraftPercent"];
+    CGFloat percent = [storedPercent isKindOfClass:[NSNumber class]]
+                      ? [(NSNumber *)storedPercent doubleValue] : 0.0;
+    if (percent <= 0.0) percent = BCUBatteryPercent(ui);
     BOOL onAC = BCUOnAC(ui) || [[adapter objectForKey:@"FullyChargedChargingState"] boolValue];
     BOOL full = [[adapter objectForKey:@"FullyCharged"] boolValue] ||
                 device.batteryState == UIDeviceBatteryStateFull ||
