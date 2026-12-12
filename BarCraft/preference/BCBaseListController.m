@@ -1682,6 +1682,11 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         CGFloat min = [row.extras[@"min"] doubleValue];
         CGFloat max = [row.extras[@"max"] doubleValue];
         CGFloat step = [row.extras[@"step"] doubleValue];
+        // 原包 initializeForm 0xa7014-0xa7040 将 mainScreen.bounds.width 存入v8，
+        // 距左及宽度最大值复用该宽度；428仅是参考设备的逻辑宽度。
+        if ([row.key isEqualToString:@"timeXOffset"] || [row.key isEqualToString:@"timeWidth"]) max = CGRectGetWidth(UIScreen.mainScreen.bounds);
+        if ([row.key isEqualToString:@"timeWidth"] || [row.key isEqualToString:@"timeHeight"]) min = 0.0;
+        if ([row.key isEqualToString:@"timeLineSpacing"]) min = -1.0;
         if (max <= min) { min = 0.0; max = 100.0; }
         if (step <= 0.0) step = 1.0;
         NSString *leftSymbol = row.extras[@"leftSymbol"];
@@ -2034,6 +2039,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (row == nil || row.key.length == 0) return;
     NSUserDefaults *d = [self defaultsForRow:row];
     [d setObject:@(sender.currentValue) forKey:row.key];
+    NSLog(@"BarCraft slider write: key=%@ value=%.1f suite=%@", row.key, sender.currentValue, row.suite);
     [d synchronize];
     // 原包 formBlock -> changemoudle；本项目使用同 suite + Darwin 通知传递实时值。
     BCPostPrefsChanged();

@@ -3,6 +3,7 @@
 // ============================================================
 
 #import "BCSliderCell.h"
+#import <math.h>
 #import "BCPreferencesKit.h"
 
 @interface BCSliderCell ()
@@ -112,6 +113,10 @@
         UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(stepHeld:)];
         [button addGestureRecognizer:hold];
     }
+    UITapGestureRecognizer *precise = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(preciseInput:)];
+    precise.numberOfTapsRequired = 2;
+    precise.cancelsTouchesInView = NO;
+    [self.contentView addGestureRecognizer:precise];
     _minValue = 0.0;
     _maxValue = 100.0;
     _stepValue = 1.0;
@@ -178,6 +183,32 @@
     if (!self.feedback) self.feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleSoft];
     [self.feedback prepare];
     [self.feedback impactOccurred];
+}
+
+- (void)preciseInput:(UITapGestureRecognizer *)gesture {
+    // 原包 doubletaps: 0x17d8e4，空文本框显示当前值placeholder；确认后回到valueChanged:。
+    UIResponder *responder = self;
+    while (responder && ![responder isKindOfClass:UIViewController.class]) responder = responder.nextResponder;
+    UIViewController *host = (UIViewController *)responder;
+    if (!host || host.presentedViewController) return;
+    [self.repeatTimer invalidate]; self.repeatTimer = nil;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"精确输入" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = [NSString stringWithFormat:@"%.1f", self.currentValue];
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+        field.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *input = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!input.length) return;
+        NSScanner *scanner = [NSScanner scannerWithString:input];
+        double value = 0;
+        if (![scanner scanDouble:&value] || !scanner.isAtEnd || !isfinite(value)) return;
+        self.slider.value = MAX(self.minValue, MIN(value, self.maxValue));
+        [self sliderChanged:self.slider];
+    }]];
+    [host presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)sliderChanged:(UISlider *)sender {

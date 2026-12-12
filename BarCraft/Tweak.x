@@ -289,8 +289,8 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 
 - (void)layoutSubviews {
     %orig;
-    if (!BCBool(@"timeCustomStyle", YES)) return;
     BCRegisterStatusBar(self);
+    if (!BCBool(@"timeCustomStyle", YES)) return;
     // 布局后立刻刷新一次：系统会在布局时重建时间 label，晚于数据更新回调。
     [[BCTimeManager shared] refreshAll];
 }
@@ -504,6 +504,13 @@ static void BCRegisterStatusBar(id sb) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self refreshAll]; });
         return;
     }
+    // 首次登记可能晚于布局或发生在自定义关闭时；从本进程现有窗口补登记，绝不创建私有item。
+    Class barClass = NSClassFromString(@"_UIStatusBar");
+    for (UIWindow *window in UIApplication.sharedApplication.windows) {
+        [self walkViews:window block:^(UIView *view) {
+            if (barClass && [view isKindOfClass:barClass]) [self->_bars addObject:view];
+        }];
+    }
     // 先同步 timer，即使主开关已关闭也能 invalidate 旧 timer。
     [self startTimer];
     [self refreshBarsTextOnly:NO];
@@ -641,8 +648,8 @@ static void BCRegisterStatusBar(id sb) {
             // adaptiveX 保留系统水平中心/宽度，只替换 y 与高度。已用 ARM64 仿真核对。
             CGFloat x = BCDouble(@"timeXOffset", 10.0);
             CGFloat y = BCDouble(@"timeYOffset", 2.0);
-            CGFloat w = MAX(10.0, BCDouble(@"timeWidth", 80.0));
-            CGFloat h = MAX(10.0, BCDouble(@"timeHeight", 40.0));
+            CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
+            CGFloat h = MAX(0.0, BCDouble(@"timeHeight", 40.0));
             label.transform = CGAffineTransformIdentity;
             if (BCBool(@"timeAutoFit", NO)) {
                 NSDictionary *native = objc_getAssociatedObject(label, &BCTimeNativeStateKey);
@@ -653,6 +660,8 @@ static void BCRegisterStatusBar(id sb) {
             } else {
                 label.frame = CGRectMake(x, y, w, h);
             }
+            static NSUInteger geometryLogs = 0;
+            if (geometryLogs++ < 200) BCLog([[NSString stringWithFormat:@"live time applied: view=%p frame=%@ text=%@", label, NSStringFromCGRect(label.frame), label.text] UTF8String]);
 
             CGFloat radius = BCDouble(@"timeCornerRadius", 0.0);
             label.layer.cornerRadius = radius;
@@ -1173,6 +1182,7 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
     // 原包点生效后的刷新也走主线程（状态栏 hook 链）；Darwin 回调线程只做转发。
     dispatch_async(dispatch_get_main_queue(), ^{
         [BCDefaults() synchronize];
+        BCLog([[NSString stringWithFormat:@"live time prefs: custom=%d adaptive=%d frame=(%.1f,%.1f,%.1f,%.1f)", BCBool(@"timeCustomStyle", YES), BCBool(@"timeAutoFit", NO), BCDouble(@"timeXOffset",10), BCDouble(@"timeYOffset",2), BCDouble(@"timeWidth",80), BCDouble(@"timeHeight",40)] UTF8String]);
         // 拖动只重绘自定义模块，不对每个事件执行全量原生数据刷新。
         if (!BCBool(@"timeCustomStyle", YES)) [[BCTimeManager shared] refreshNativeStatusBars];
         [[BCTimeManager shared] refreshAll];
@@ -1187,7 +1197,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.48 live time sliders and Preferences preview; dylib loaded");
+    BCLog("hook build: 1.6.49 precise input and native screen-width limits; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
