@@ -458,6 +458,8 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic) BOOL nativeHidden;
 @property(nonatomic) BOOL location;
 @property(nonatomic,strong) UIImage *nativeImage;
+@property(nonatomic,strong) UIImage *customImageCache;
+@property(nonatomic,copy) NSString *customImageCacheKey;
 @property(nonatomic,copy) NSString *customIconName;
 @property(nonatomic) CGFloat customIconSize;
 @end
@@ -514,6 +516,8 @@ static void BCIApply(UIView *view) {
             } else {
                 s.customIconName = nil;
                 s.customIconSize = 0;
+                s.customImageCache = nil;
+                s.customImageCacheKey = nil;
             }
             CGFloat sx = scale.origin.x * scale.size.width / 100.0;
             CGFloat sy = scale.origin.y * scale.size.width / 100.0;
@@ -541,8 +545,13 @@ static void BCIApply(UIView *view) {
             if (active && s.customIconName.length) {
                 if (@available(iOS 13.0, *)) {
                     CGFloat pointSize = s.customIconSize > 0 ? s.customIconSize : MAX(10.0, CGRectGetHeight(bounds));
-                    UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:UIImageSymbolWeightRegular];
-                    desired = [UIImage systemImageNamed:s.customIconName withConfiguration:configuration] ?: s.nativeImage;
+                    NSString *cacheKey = [NSString stringWithFormat:@"%@|%.1f", s.customIconName, pointSize];
+                    if (![s.customImageCacheKey isEqualToString:cacheKey]) {
+                        UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:UIImageSymbolWeightRegular];
+                        s.customImageCache = [UIImage systemImageNamed:s.customIconName withConfiguration:configuration];
+                        s.customImageCacheKey = cacheKey;
+                    }
+                    desired = s.customImageCache ?: s.nativeImage;
                 }
             }
             if (desired && imageView.image != desired) imageView.image = desired;
