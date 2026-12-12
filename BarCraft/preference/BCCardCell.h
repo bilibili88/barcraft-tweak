@@ -25,6 +25,9 @@
            chevron:(BOOL)chevron
       accessoryView:(UIView *)accessory;
 
+/// 与实际副标题布局共用测量，说明独占控件下方整行。
++ (CGFloat)heightForSubtitle:(NSString *)subtitle width:(CGFloat)width hasIcon:(BOOL)hasIcon;
+
 /// 纯文字行：底部信息卡 / 按钮行
 - (void)applyText:(NSString *)text centered:(BOOL)centered accent:(BOOL)accent;
 

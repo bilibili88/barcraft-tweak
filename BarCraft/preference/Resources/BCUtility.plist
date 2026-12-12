@@ -979,10 +979,21 @@
 		<dict>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>bcStyle</key>
-			<string>info-left</string>
+			<key>key</key>
+			<string>customtmindicator</string>
 			<key>label</key>
-			<string>自定系统图标：图标列表编辑器尚未移植</string>
+			<string>自定系统图标</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<dict>
+				<key>enable</key>
+				<false/>
+				<key>items</key>
+				<array/>
+			</dict>
+			<key>bcChild</key>
+			<string>BCIndicatorListController</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -2059,10 +2070,21 @@
 		<dict>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>bcStyle</key>
-			<string>info-left</string>
+			<key>key</key>
+			<string>customtmindicator</string>
 			<key>label</key>
-			<string>自定系统图标：图标列表编辑器尚未移植</string>
+			<string>自定系统图标</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<dict>
+				<key>enable</key>
+				<false/>
+				<key>items</key>
+				<array/>
+			</dict>
+			<key>bcChild</key>
+			<string>BCIndicatorListController</string>
 		</dict>
 		<dict>
 			<key>cell</key>

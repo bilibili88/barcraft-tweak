@@ -409,7 +409,10 @@ static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
         CGFloat h = MAX(0, BCDouble(@"timeHeight", 40));
         CGFloat x = BCDouble(@"timeXOffset", 10);
         if (BCBool(@"timeAutoFit", NO)) {
-            w = source.bounds.size.width;
+            // 原包自适应分支调整的是原生时间 view 的 bounds（反汇编/模拟为 62pt），
+            // 并非要求自定义 CoreText 画布也缩成原生 HH:mm 的窄宽度。独立画布宽度
+            // 仍采用用户设定值与原生可用宽度的较大者，防止双行格式被逐字换行。
+            w = MAX(w, CGRectGetWidth(source.bounds));
             x = CGRectGetMidX(source.frame) - w * 0.5;
         }
         CGRect target = CGRectMake(x, BCDouble(@"timeYOffset", 2), w, h);
@@ -444,7 +447,7 @@ static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
 // 非自定义时间：center.x += lcoffsetx；固定Y开启时 center.y=lcoffsety。
 // indicatorscale 是 CGRect 字符串 {{宽比例,高比例},{百分数,0}}，不是 CGSize。
 __attribute__((used)) static const char BCIndicatorPortMarker[] =
-    "BCIndicator original 0x164c0: indicatorpoint indicatoradppos indicatorscale lcoffsetx enablelcoffsety lcoffsety";
+    "BCIndicator original 0x164c0: indicatorpoint indicatoradppos indicatorscale lcoffsetx enablelcoffsety lcoffsety customtmindicator iconoffsetx iconoffsety iconsize location.fill";
 @interface BCIndicatorState : NSObject
 @property(nonatomic) CGPoint nativeCenter;
 @property(nonatomic) CGRect nativeBounds;
@@ -454,6 +457,9 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic) BOOL hiddenByUs;
 @property(nonatomic) BOOL nativeHidden;
 @property(nonatomic) BOOL location;
+@property(nonatomic,strong) UIImage *nativeImage;
+@property(nonatomic,copy) NSString *customIconName;
+@property(nonatomic) CGFloat customIconSize;
 @end
 @implementation BCIndicatorState
 @end
@@ -487,11 +493,35 @@ static void BCIApply(UIView *view) {
                 center.x = adaptive ? center.x + point.x : point.x;
                 center.y = point.y;
             }
+            NSDictionary *iconConfig = [BCDefaults() dictionaryForKey:@"customtmindicator"];
+            NSDictionary *locationConfig = nil;
+            if ([iconConfig[@"enable"] boolValue] && [iconConfig[@"items"] isKindOfClass:NSArray.class]) {
+                for (NSDictionary *item in iconConfig[@"items"]) {
+                    if ([item[@"id"] isEqual:@"location"]) { locationConfig = item; break; }
+                }
+            }
+            if (s.location && locationConfig) {
+                center.x += [locationConfig[@"iconoffsetx"] doubleValue];
+                center.y += [locationConfig[@"iconoffsety"] doubleValue];
+                NSString *override = [locationConfig[@"fakeicon"] isKindOfClass:NSString.class] &&
+                    [locationConfig[@"fakeicon"] length] ? locationConfig[@"fakeicon"] : locationConfig[@"icon"];
+                s.customIconName = [[override componentsSeparatedByString:@","] firstObject];
+                if ([locationConfig[@"customsize"] boolValue] && [locationConfig[@"iconsize"] doubleValue] > 0) {
+                    CGFloat side = [locationConfig[@"iconsize"] doubleValue];
+                    bounds.size = CGSizeMake(side, side);
+                    s.customIconSize = side;
+                } else s.customIconSize = 0;
+            } else {
+                s.customIconName = nil;
+                s.customIconSize = 0;
+            }
             CGFloat sx = scale.origin.x * scale.size.width / 100.0;
             CGFloat sy = scale.origin.y * scale.size.width / 100.0;
             if (isfinite(sx) && isfinite(sy) && sx > 0 && sy > 0) {
-                bounds.size.width *= sx;
-                bounds.size.height *= sy;
+                if (!s.customIconSize) {
+                    bounds.size.width *= sx;
+                    bounds.size.height *= sy;
+                }
             }
         } else if (!custom) {
             center.x += BCDouble(@"lcoffsetx",0);
@@ -505,6 +535,18 @@ static void BCIApply(UIView *view) {
             if (!CGPointEqualToPoint(view.center, center)) view.center = center;
         }
         s.adjusted = active;
+        if (s.location && [view isKindOfClass:UIImageView.class]) {
+            UIImageView *imageView = (UIImageView *)view;
+            UIImage *desired = s.nativeImage;
+            if (active && s.customIconName.length) {
+                if (@available(iOS 13.0, *)) {
+                    CGFloat pointSize = s.customIconSize > 0 ? s.customIconSize : MAX(10.0, CGRectGetHeight(bounds));
+                    UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:UIImageSymbolWeightRegular];
+                    desired = [UIImage systemImageNamed:s.customIconName withConfiguration:configuration] ?: s.nativeImage;
+                }
+            }
+            if (desired && imageView.image != desired) imageView.image = desired;
+        }
         BOOL hide = custom && !show && s.location;
         if (hide && !s.hiddenByUs) { s.nativeHidden = view.hidden; s.hiddenByUs = YES; }
         if (hide) view.hidden = YES;
@@ -519,6 +561,7 @@ static void BCITag(id object, BOOL location) {
         s = [BCIndicatorState new];
         s.nativeCenter = view.center; s.nativeBounds = view.bounds;
         s.nativeTransform = view.transform;
+        if ([view isKindOfClass:UIImageView.class]) s.nativeImage = ((UIImageView *)view).image;
         objc_setAssociatedObject(view,&BCIndicatorStateKey,s,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!BCIndicatorViews) BCIndicatorViews = [NSHashTable weakObjectsHashTable];
         [BCIndicatorViews addObject:view];
@@ -549,6 +592,25 @@ static void BCIRefresh(void) {
     for (UIView *view in BCIndicatorViews.allObjects) BCIApply(view);
 }
 %hook _UIStatusBarImageView
+- (void)setFrame:(CGRect)frame {
+    BCIndicatorState *s = BCIState(self);
+    if (!s || s.applying) { %orig(frame); return; }
+    s.nativeCenter = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+    s.nativeBounds = CGRectMake(0, 0, CGRectGetWidth(frame), CGRectGetHeight(frame));
+    s.applying = YES;
+    @try { %orig(frame); } @finally { s.applying = NO; }
+    BCIApply(self);
+}
+- (void)setImage:(UIImage *)image {
+    BCIndicatorState *s = BCIState(self);
+    if (!s || s.applying) { %orig(image); return; }
+    s.nativeImage = image;
+    if (image && (s.nativeBounds.size.width <= 0 || s.nativeBounds.size.height <= 0))
+        s.nativeBounds = CGRectMake(0, 0, image.size.width, image.size.height);
+    s.applying = YES;
+    @try { %orig(image); } @finally { s.applying = NO; }
+    BCIApply(self);
+}
 - (void)setCenter:(CGPoint)center {
     BCIndicatorState *s = BCIState(self);
     if (!s || s.applying) { %orig(center); return; }
@@ -1598,7 +1660,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.71 original indicator center/scale controls; dylib loaded");
+    BCLog("hook build: 1.6.72 location customtmindicator size/offset enabled; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];

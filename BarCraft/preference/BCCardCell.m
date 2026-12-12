@@ -104,7 +104,8 @@
     _subtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _subtitleLabel.font = [UIFont systemFontOfSize:12.0];
     _subtitleLabel.textColor = [UIColor secondaryLabelColor];
-    _subtitleLabel.numberOfLines = 2;
+    _subtitleLabel.numberOfLines = 0;
+    _subtitleLabel.lineBreakMode = NSLineBreakByWordWrapping;
     [self.contentView addSubview:_subtitleLabel];
 
     UIImageSymbolConfiguration *chevronConfig =
@@ -323,6 +324,17 @@
 
 #pragma mark - 布局
 
++ (CGFloat)heightForSubtitle:(NSString *)subtitle width:(CGFloat)width hasIcon:(BOOL)hasIcon {
+    if (!subtitle.length) return 46.0;
+    CGFloat left = BCCardSideMargin + BCCardInnerPadding;
+    if (hasIcon) left += BCCardIconSize + BCCardIconTextGap;
+    CGFloat available = MAX(40.0, width - BCCardSideMargin - BCCardRightPadding - left);
+    CGRect measured = [subtitle boundingRectWithSize:CGSizeMake(available, CGFLOAT_MAX)
+        options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
+        attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:12.0]} context:nil];
+    return MAX(58.0, 46.0 + ceil(measured.size.height) + 10.0);
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     [self bc_hideSystemSeparator];
@@ -330,6 +342,8 @@
     CGRect bounds = self.contentView.bounds;
     CGFloat width = CGRectGetWidth(bounds);
     CGFloat height = CGRectGetHeight(bounds);
+    // 控件和标题保持原来的46pt顶行，说明在下面使用整行宽度。
+    CGFloat controlHeight = self.subtitleLabel.hidden ? height : 46.0;
 
     // 卡片本体：左右边距对齐 NiceBarX（更贴边、卡片更宽）
     CGFloat cardInset = BCCardSideMargin;
@@ -377,13 +391,13 @@
 
     if (hasIcon) {
         self.iconView.frame = CGRectMake(textLeft,
-                                          (height - BCCardIconSize) / 2.0,
+                                          (controlHeight - BCCardIconSize) / 2.0,
                                           BCCardIconSize, BCCardIconSize);
     }
     if (hasEmoji) {
         CGFloat emojiSize = BCCardIconSize + 2.0;
         self.emojiLabel.frame = CGRectMake(textLeft - 1.0,
-                                           (height - emojiSize) / 2.0,
+                                           (controlHeight - emojiSize) / 2.0,
                                            emojiSize, emojiSize);
     }
 
@@ -414,13 +428,13 @@
     CGFloat groupRight = CGRectGetMaxX(cardFrame) - BCCardRightPadding;
     if (chevronWidth > 0.0) {
         self.chevronView.frame = CGRectMake(groupRight - chevronWidth,
-                                             (height - 15.0) / 2.0,
+                                             (controlHeight - 15.0) / 2.0,
                                              chevronWidth, 15.0);
     }
     if (accessoryWidth > 0.0) {
         CGFloat accessoryRight = groupRight - chevronWidth - gap;
         self.accessoryContainer.frame = CGRectMake(accessoryRight - accessoryWidth,
-                                                    (height - accessoryHeight) / 2.0,
+                                                    (controlHeight - accessoryHeight) / 2.0,
                                                     accessoryWidth, accessoryHeight);
     }
     rightUsed = accessoryWidth + chevronWidth + gap;
@@ -433,9 +447,12 @@
         self.titleLabel.frame = CGRectMake(textLeft, 0.0, textWidth, height);
         self.subtitleLabel.frame = CGRectZero;
     } else {
-        // 标题 / 副标题两行整体在卡片内垂直居中
-        self.titleLabel.frame = CGRectMake(textLeft, height / 2.0 - 21.0, textWidth, 20.0);
-        self.subtitleLabel.frame = CGRectMake(textLeft, height / 2.0 + 1.0, textWidth, 17.0);
+        // 说明文字允许按实际内容换行；行高由 heightForSubtitle: 与此处同一字体测量。
+        CGFloat subtitleTop = 46.0;
+        CGFloat subtitleHeight = MAX(17.0, height - subtitleTop - 7.0);
+        self.titleLabel.frame = CGRectMake(textLeft, 0.0, textWidth, 30.0);
+        CGFloat subtitleWidth = MAX(textWidth, CGRectGetMaxX(cardFrame) - BCCardRightPadding - textLeft);
+        self.subtitleLabel.frame = CGRectMake(textLeft, subtitleTop - 2.0, subtitleWidth, subtitleHeight);
     }
 
     // 分隔线使用统一的卡片内边距，确保首组多值行与开关行端点一致，

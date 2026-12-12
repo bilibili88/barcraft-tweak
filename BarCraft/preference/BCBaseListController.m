@@ -1462,6 +1462,15 @@ static void BCPostPrefsChanged(void) {
 }
 
 - (NSString *)titleForRow:(BCPaneRow *)row {
+    if ([row.key isEqual:@"customtmindicator"]) {
+        NSDictionary *config = [self storedValueForRow:row];
+        NSArray *items = [config isKindOfClass:NSDictionary.class] && [config[@"items"] isKindOfClass:NSArray.class] ? config[@"items"] : @[];
+        BOOL enabled = [config isKindOfClass:NSDictionary.class] && [config[@"enable"] boolValue];
+        if (!enabled || items.count == 0) return @"不使用";
+        NSMutableArray *names = [NSMutableArray array];
+        for (NSDictionary *item in items) if ([item[@"display"] isKindOfClass:NSString.class]) [names addObject:item[@"display"]];
+        return names.count ? [names componentsJoinedByString:@", "] : [NSString stringWithFormat:@"%lu项", (unsigned long)items.count];
+    }
     id stored = [self storedValueForRow:row];
     if (row.multiSelect && [stored isKindOfClass:[NSDictionary class]]) {
         NSMutableArray<NSString *> *selectedTitles = [NSMutableArray array];
@@ -1635,7 +1644,12 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
             break;
     }
 
-    if (row.detail.length > 0) return 58.0;
+    if (row.detail.length > 0) {
+        CGFloat width = CGRectGetWidth(tableView.bounds);
+        if (width < 1.0) width = CGRectGetWidth(UIScreen.mainScreen.bounds);
+        BOOL hasIcon = self.rootPane && ([self iconForRow:row] != nil || row.emoji.length > 0);
+        return [BCCardCell heightForSubtitle:row.detail width:width hasIcon:hasIcon];
+    }
     return 46.0;
 }
 
@@ -2180,9 +2194,11 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)pushChildControllerNamed:(NSString *)name {
     Class childClass = NSClassFromString(name);
     if (childClass == Nil) return;
-    if (![childClass isSubclassOfClass:[BCBaseListController class]]) return;
+    if (![childClass isSubclassOfClass:[BCBaseListController class]] &&
+        ![name isEqualToString:@"BCIndicatorListController"]) return;
 
-    BCBaseListController *next = [[childClass alloc] init];
+    UIViewController *next = [name isEqualToString:@"BCIndicatorListController"]
+        ? [[childClass alloc] initWithStyle:UITableViewStyleInsetGrouped] : [[childClass alloc] init];
     if (next == nil) return;
 
     UINavigationController *host = [self navigationHost];
