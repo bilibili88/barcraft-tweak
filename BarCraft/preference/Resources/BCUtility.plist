@@ -242,9 +242,9 @@
 			<key>key</key>
 			<string>ntl_hidebackapp</string>
 			<key>label</key>
-			<string>禁用返回按纽</string>
+			<string>禁用返回按钮</string>
 			<key>detail</key>
-			<string>禁用左上角返回按纽</string>
+			<string>禁用左上角返回按钮</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1239,9 +1239,9 @@
 			<key>key</key>
 			<string>ntl_hidebackapp</string>
 			<key>label</key>
-			<string>禁用返回按纽</string>
+			<string>禁用返回按钮</string>
 			<key>detail</key>
-			<string>禁用左上角返回按纽</string>
+			<string>禁用左上角返回按钮</string>
 		</dict>
 		<dict>
 			<key>cell</key>
