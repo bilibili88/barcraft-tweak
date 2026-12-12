@@ -23,7 +23,7 @@ TWEAK_NAME = BarCraft
 BarCraft_FILES = Tweak.x BCMenuLogout.m BCUtilityHooks.x BCSystemHooks.m BCCleaner.m
 
 # 零依赖：不链接 Cephei，不链接任何第三方 framework
-BarCraft_FRAMEWORKS = Foundation UIKit CoreFoundation
+BarCraft_FRAMEWORKS = Foundation UIKit CoreFoundation CoreText
 BarCraft_CFLAGS = -fobjc-arc -Wno-unused-parameter -Wno-error
 
 # 注入目标进程：SpringBoard（全局状态栏）

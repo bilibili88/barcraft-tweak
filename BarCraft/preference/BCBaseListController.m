@@ -2052,7 +2052,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         BCCodeCell *cell = (BCCodeCell *)sender;
         BCPaneRow *row = [self rowForTag:cell.cellTag];
         if (row != nil && row.key.length > 0) {
-            [[self defaultsForRow:row] setObject:(cell.currentCode ?: @"") forKey:row.key];
+            NSUserDefaults *defaults = [self defaultsForRow:row];
+            [defaults setObject:(cell.currentCode ?: @"") forKey:row.key];
+            [defaults synchronize];
         }
         return;
     }
@@ -2266,6 +2268,11 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 
 /// 实际落盘：把本页所有值写入偏好并通知 Hook（供「生效」调用）。
 - (void)saveCurrentPage {
+    [self.view endEditing:YES];
+    // 生效读取当前代码框，不依赖旧偏好缓存或先重置页面。
+    for (UITableViewCell *cell in self.paneTable.visibleCells) {
+        if ([cell isKindOfClass:BCCodeCell.class]) [self codeCellEvent:cell];
+    }
     NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
     for (BCPaneSection *section in self.allPaneSections ?: self.paneSections) {
         for (BCPaneRow *row in section.rows) {

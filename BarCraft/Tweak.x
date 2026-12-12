@@ -12,6 +12,8 @@
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <CoreText/CoreText.h>
+#import <math.h>
 #import <objc/runtime.h>
 #import <time.h>
 #import <unistd.h>
@@ -167,6 +169,10 @@ static NSString *BCFormatTemplate(NSString *tpl) {
 /// 解析代码串里的一个模块：(text=HH:mm,size=19,weight=7,color=#FFFFFF)
 /// 返回属性字典；text 保留原模板，格式化在绘制时做。
 static NSDictionary *BCParseModule(NSString *body) {
+    // 本页默认代码使用 ({text=...})，同时接受原版 (text=...) 写法。
+    body = [body stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ([body hasPrefix:@"{"] && [body hasSuffix:@"}"] && body.length >= 2)
+        body = [body substringWithRange:NSMakeRange(1, body.length - 2)];
     NSMutableDictionary *d = [NSMutableDictionary dictionary];
     for (NSString *part in [body componentsSeparatedByString:@","]) {
         NSArray *kv = [part componentsSeparatedByString:@"="];
@@ -303,8 +309,102 @@ static void BCRegisterPrefsObserver(void);
 /// 原包在 0x47b04 给时间视图写入类型标记，setCenter hook 据此判定；
 // 当前仅作时间视图标记；未把普通与胶囊布局实现宣称为等价移植。
 static char BCTimeViewKey;
+static char BCTimeCanvasKey;
+static NSHashTable *BCTimeCanvases;
+
+// 绘制与系统占位分离：不把自定义代码回写到系统 StringView。
+// 本地兼容承载视图，不是原包 NBXAttributedEngine 的逐指令重建。
+@interface BCTimeCanvas : UIView
+@property(nonatomic, weak) UILabel *source;
+@property(nonatomic, copy) NSAttributedString *styledText;
+@end
+@implementation BCTimeCanvas
+- (void)drawRect:(CGRect)rect {
+    NSAttributedString *text = self.styledText;
+    if (!text.length || CGRectIsEmpty(self.bounds)) return;
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    if (!context) return;
+    CTFramesetterRef setter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text);
+    CGSize measured = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL,
+        CGSizeMake(self.bounds.size.width, CGFLOAT_MAX), NULL);
+    CGFloat height = MAX(self.bounds.size.height, ceil(measured.height));
+    CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, self.bounds.size.width, height), NULL);
+    CTFrameRef frame = CTFramesetterCreateFrame(setter, CFRangeMake(0, 0), path, NULL);
+    CGContextSaveGState(context);
+    CGContextSetTextMatrix(context, CGAffineTransformIdentity);
+    CGFloat top = MAX(0, (self.bounds.size.height - ceil(measured.height)) * 0.5);
+    CGContextTranslateCTM(context, 0, height + top);
+    CGContextScaleCTM(context, 1, -1);
+    CTFrameDraw(frame, context);
+    CGContextRestoreGState(context);
+    CFRelease(frame);
+    CGPathRelease(path);
+    CFRelease(setter);
+}
+@end
+
 static char BCTimeVisibilityKey;
 static char BCTimeVisibilityStampKey;
+
+static BOOL BCRemoveTimeCanvas(UILabel *source) {
+    BCTimeCanvas *canvas = objc_getAssociatedObject(source, &BCTimeCanvasKey);
+    if (!canvas) return NO;
+    [canvas removeFromSuperview];
+    objc_setAssociatedObject(source, &BCTimeCanvasKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [source setNeedsDisplay];
+    return YES;
+}
+
+static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
+    if ([objc_getAssociatedObject(source, &BCTimeViewKey) integerValue] != 1) return;
+    if (!BCBool(@"timeCustomStyle", YES) || !source.superview || !source.window) {
+        BCRemoveTimeCanvas(source);
+        return;
+    }
+    BCTimeCanvas *canvas = objc_getAssociatedObject(source, &BCTimeCanvasKey);
+    BOOL fresh = !canvas;
+    if (!canvas) {
+        canvas = [[BCTimeCanvas alloc] initWithFrame:CGRectZero];
+        canvas.source = source;
+        canvas.userInteractionEnabled = NO;
+        canvas.opaque = NO;
+        canvas.contentMode = UIViewContentModeRedraw;
+        if (!BCTimeCanvases) BCTimeCanvases = [NSHashTable weakObjectsHashTable];
+        [BCTimeCanvases addObject:canvas];
+        objc_setAssociatedObject(source, &BCTimeCanvasKey, canvas, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [UIView performWithoutAnimation:^{
+        if (canvas.superview != source.superview) {
+            [canvas removeFromSuperview];
+            [source.superview insertSubview:canvas aboveSubview:source];
+        }
+        CGFloat w = MAX(0, BCDouble(@"timeWidth", 80));
+        CGFloat h = MAX(0, BCDouble(@"timeHeight", 40));
+        CGFloat x = BCDouble(@"timeXOffset", 10);
+        if (BCBool(@"timeAutoFit", NO)) {
+            w = source.bounds.size.width;
+            x = CGRectGetMidX(source.frame) - w * 0.5;
+        }
+        CGRect target = CGRectMake(x, BCDouble(@"timeYOffset", 2), w, h);
+        if (!CGRectEqualToRect(canvas.frame, target)) canvas.frame = target;
+        canvas.hidden = source.hidden;
+        canvas.alpha = source.alpha;
+        CGFloat radius = MAX(0, BCDouble(@"timeCornerRadius", 0));
+        canvas.layer.cornerRadius = radius;
+        canvas.clipsToBounds = YES;
+        canvas.backgroundColor = [BCColorFromHex(BCString(@"timeModuleBGColor", @"#CDCDCD"), UIColor.lightGrayColor)
+            colorWithAlphaComponent:BCDouble(@"timeBGAlpha", 0)];
+        if (![canvas.styledText isEqualToAttributedString:text]) {
+            canvas.styledText = text;
+            [canvas setNeedsDisplay];
+        }
+    }];
+    if (fresh) {
+        [source setNeedsDisplay];
+        BCLog([[NSString stringWithFormat:@"time canvas attached: source=%p canvas=%p window=%p frame=%@ native=%@",
+            source, canvas, canvas.window, NSStringFromCGRect(canvas.frame), source.text] UTF8String]);
+    }
+}
 // 状态栏下拉手势的起点（用于判定向下位移）。
 static CGPoint BCStatusBarTouchBegin = {0, 0};
 
@@ -377,8 +477,26 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 - (id)pillTimeView {
     id view = %orig;
     if ([view isKindOfClass:[UILabel class]])
-        objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view, &BCTimeViewKey, @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return view;
+}
+%end
+
+%hook _UIStatusBarStringView
+- (void)drawTextInRect:(CGRect)rect {
+    UILabel *source = (UILabel *)self;
+    BCTimeCanvas *canvas = objc_getAssociatedObject(source, &BCTimeCanvasKey);
+    // 只跳过已经有挂载画布的短时间文本，不改系统占位、颜色和隐藏策略。
+    if (BCBool(@"timeCustomStyle", YES) && canvas.superview == source.superview
+        && canvas.window && canvas.styledText.length) return;
+    %orig;
+}
+- (void)didMoveToWindow {
+    %orig;
+    UILabel *source = (UILabel *)self;
+    if ([objc_getAssociatedObject(source, &BCTimeViewKey) integerValue] != 1) return;
+    if (!source.window) BCRemoveTimeCanvas(source);
+    [[BCTimeManager shared] scheduleRefresh];
 }
 %end
 
@@ -404,8 +522,9 @@ static void BCSaveNativeTimeState(UILabel *label) {
 }
 
 static BOOL BCRestoreNativeTimeState(UILabel *label) {
+    BOOL removedCanvas = BCRemoveTimeCanvas(label);
     NSDictionary *state = objc_getAssociatedObject(label, &BCTimeNativeStateKey);
-    if (!state) return NO;
+    if (!state) return removedCanvas;
     // 先清除富文本，避免系统只更新时间时继续沿用上一版的字体属性。
     label.attributedText = nil;
     label.font = state[@"font"];
@@ -558,7 +677,8 @@ static void BCRegisterStatusBar(id sb) {
         if ([view isKindOfClass:[UILabel class]]) {
             // 与原包 0x47b04 的视图绑定等价：getter 访问之外，刷新链找到的
             // label 也补标记，保证桌面 bar 首次刷新前 setCenter 拦截即可命中。
-            objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(view, &BCTimeViewKey,
+                [name isEqualToString:@"pillTimeView"] ? @2 : @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             if (![found containsObject:view]) [found addObject:view];
         }
     }
@@ -576,6 +696,13 @@ static void BCRegisterStatusBar(id sb) {
     if (_refreshing) return;
     _refreshing = YES;
     @try {
+        for (BCTimeCanvas *canvas in BCTimeCanvases.allObjects) {
+            UILabel *source = canvas.source;
+            if (!source || !source.window || !BCBool(@"timeCustomStyle", YES)) {
+                if (source) BCRemoveTimeCanvas(source);
+                else [canvas removeFromSuperview];
+            }
+        }
         // 状态栏由布局入口登记；拖动时不递归扫描所有窗口。
         [self startTimer];
         [self refreshBarsTextOnly:NO];
@@ -692,12 +819,10 @@ static void BCRegisterStatusBar(id sb) {
         }
 
         if (textOnly) {
-            // 原包 setText 后有配套自绘引擎；本移植仍用系统绘制，保留段落属性。
             for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
-                BCSaveNativeTimeState(label);
-                NSAttributedString *value = BCStyledTextFromCode(code, label.textColor);
-                if (![label.attributedText isEqualToAttributedString:value])
-                    label.attributedText = value;
+                if ([objc_getAssociatedObject(label, &BCTimeViewKey) integerValue] == 1)
+                    BCUpdateTimeCanvas(label, BCStyledTextFromCode(code, label.textColor));
+                else if (activityShow) [label setText:styled.string];
             }
             continue;
         }
@@ -709,23 +834,11 @@ static void BCRegisterStatusBar(id sb) {
                 logCount++;
                 BCLog("style write: home label");
             }
-            BCSaveNativeTimeState(label);
-            NSAttributedString *styledForLabel = BCStyledTextFromCode(code, label.textColor);
-            if (![label.attributedText isEqualToAttributedString:styledForLabel])
-                label.attributedText = styledForLabel;
-
-            // 原包 setCenter: hook 0x19b6c：固定模式使用完整 timeframe；
-            // adaptiveX 保留系统水平中心/宽度，只替换 y 与高度。已用 ARM64 仿真核对。
-            CGFloat x = BCDouble(@"timeXOffset", 10.0);
-            CGFloat y = BCDouble(@"timeYOffset", 2.0);
-            // 兼容平移以 (10,2) 为零偏移；保留系统 frame/bounds/center。
-            // 未证明定位图标导致消失，也不假定系统永远不修改 transform。
-            CGFloat dx = x - 10.0;
-            CGFloat dy = y - 2.0;
-            CGAffineTransform desired = CGAffineTransformMakeTranslation(dx, dy);
-            if (!CGAffineTransformEqualToTransform(label.transform, desired)) {
-                [UIView performWithoutAnimation:^{ label.transform = desired; }];
+            if ([objc_getAssociatedObject(label, &BCTimeViewKey) integerValue] != 1) {
+                if (activityShow && ![label.text isEqualToString:styled.string]) [label setText:styled.string];
+                continue;
             }
+            BCUpdateTimeCanvas(label, BCStyledTextFromCode(code, label.textColor));
             // 记录窗口坐标和祖先状态，不再用父坐标负值直接推断出屏。
             NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
             NSTimeInterval stamp = [objc_getAssociatedObject(label, &BCTimeVisibilityStampKey) doubleValue];
@@ -749,22 +862,7 @@ static void BCRegisterStatusBar(id sb) {
                 }
             }
 
-            CGFloat radius = BCDouble(@"timeCornerRadius", 0.0);
-            if (label.layer.cornerRadius != radius) label.layer.cornerRadius = radius;
-            if (label.layer.masksToBounds != (radius > 0.0)) label.layer.masksToBounds = radius > 0.0;
-
-            CGFloat alpha = BCDouble(@"timeBGAlpha", 0.0);
-            UIColor *bg = [BCColorFromHex(BCString(@"timeModuleBGColor", @"#CDCDCD"),
-                                          [UIColor lightGrayColor]) colorWithAlphaComponent:alpha];
-            if (![label.backgroundColor isEqual:bg]) label.backgroundColor = bg;
-            if (label.numberOfLines != 0) label.numberOfLines = 0;
-
-            NSInteger align = BCInt(@"timeTextAlignment", 1);
-            NSTextAlignment desiredAlign = (align == 0) ? NSTextAlignmentLeft
-                                        : (align == 2) ? NSTextAlignmentRight : NSTextAlignmentCenter;
-            if (label.textAlignment != desiredAlign) label.textAlignment = desiredAlign;
-
-            // 不使用 sizeThatFits: 撑宽；原包 adaptiveX 的宽度由系统布局控制。
+            // 自定义宽高、背景和段落只用于画布；系统文本/字体/行数保持原生占位。
         }
 
         // 注意：绝不隐藏电池 / Wi-Fi / 蜂窝等核心系统图标。
@@ -1288,7 +1386,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.61 coalesced refresh and separate active time views; dylib loaded");
+    BCLog("hook build: 1.6.62 native time metrics and separate attributed canvas; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
