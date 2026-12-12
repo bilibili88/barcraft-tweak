@@ -508,8 +508,10 @@ static void BCIApply(UIView *view) {
                 NSString *override = [locationConfig[@"fakeicon"] isKindOfClass:NSString.class] &&
                     [locationConfig[@"fakeicon"] length] ? locationConfig[@"fakeicon"] : locationConfig[@"icon"];
                 s.customIconName = [[override componentsSeparatedByString:@","] firstObject];
-                if ([locationConfig[@"customsize"] boolValue] && [locationConfig[@"iconsize"] doubleValue] > 0) {
-                    CGFloat side = [locationConfig[@"iconsize"] doubleValue];
+                CGFloat configuredSize = [locationConfig[@"iconsize"] respondsToSelector:@selector(doubleValue)]
+                    ? [locationConfig[@"iconsize"] doubleValue] : 14.0;
+                if ([locationConfig[@"customsize"] boolValue] && configuredSize > 0) {
+                    CGFloat side = configuredSize;
                     bounds.size = CGSizeMake(side, side);
                     s.customIconSize = side;
                 } else s.customIconSize = 0;

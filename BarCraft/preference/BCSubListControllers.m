@@ -41,7 +41,8 @@ static NSArray *BCIndicatorCandidates(void) {
     // This build exposes only the item whose original UIKit source and update path
     // are both identified and hooked. Do not list unsupported candidates as working.
     return @[
-        @{ @"id":@"location", @"display":@"定位图标", @"icon":@"location.fill,location" }
+        @{ @"id":@"location", @"display":@"定位图标", @"icon":@"location.fill,location",
+           @"iconsize":@14, @"customsize":@NO, @"iconoffsetx":@0, @"iconoffsety":@0 }
     ];
 }
 static void BCIndicatorSave(NSDictionary *config) {
