@@ -12,6 +12,8 @@
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <CoreText/CoreText.h>
+#import <math.h>
 #import <objc/runtime.h>
 #import <time.h>
 #import <unistd.h>
@@ -258,9 +260,13 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code, UIColor *systemT
 static void BCRegisterStatusBar(id sb);
 static void BCRegisterPrefsObserver(void);
 static void BCObserveTimeView(id view);
-static void BCEnforceTimeGeometry(id view);
+static BOOL BCApplyOriginalTimeCenter(UILabel *view, CGPoint *center);
+static BOOL BCDrawTimeText(UILabel *view, CGRect rect);
+static void BCBindTimeItem(id item, id statusBar);
 static NSHashTable *BCLiveTimeViews;
 static char BCTimeViewKey;
+static char BCTimeOwnerKey;
+static char BCTimeAttributedKey;
 static __thread BOOL BCTimeWriting;
 
 /// hook 段会用到 BCTimeManager，所以完整的 @interface 必须放在 hook 之前，
@@ -344,43 +350,30 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 
 %end
 
-// 原包在 _UIStatusBarStringView.setCenter: 处保持配置几何，不能只在栏布局后写一次。
+// 原包注册：0xedf0-0xee90。只保留有二进制依据的几何/绘制入口。
 %hook _UIStatusBarStringView
-- (void)didMoveToWindow {
-    %orig;
-    BCObserveTimeView(self);
-}
-- (void)setText:(NSString *)text {
-    %orig;
-    if (!BCTimeWriting) BCObserveTimeView(self);
-}
 - (void)setCenter:(CGPoint)center {
-    %orig;
-    BCEnforceTimeGeometry(self);
+    if (BCApplyOriginalTimeCenter((UILabel *)self, &center)) return;
+    %orig(center);
 }
-- (void)setFrame:(CGRect)frame {
+- (void)setAttributedText:(NSAttributedString *)text {
     %orig;
-    BCEnforceTimeGeometry(self);
+    if ([objc_getAssociatedObject(self, &BCTimeViewKey) integerValue] == 1) {
+        objc_setAssociatedObject(self, &BCTimeAttributedKey, text, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        [(UIView *)self setNeedsDisplay];
+    }
 }
-- (void)layoutSubviews {
-    %orig;
-    BCObserveTimeView(self);
-    BCEnforceTimeGeometry(self);
+- (void)drawTextInRect:(CGRect)rect {
+    if (!BCDrawTimeText((UILabel *)self, rect)) %orig;
 }
 %end
 
-%hook _UIStatusBarTimeItem
-- (id)shortTimeView {
-    id view = %orig;
-    if ([view isKindOfClass:UILabel.class]) objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    BCObserveTimeView(view);
-    return view;
-}
-- (id)pillTimeView {
-    id view = %orig;
-    if ([view isKindOfClass:UILabel.class]) objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    BCObserveTimeView(view);
-    return view;
+// 原包0x1889c -> 0x47b04：先系统创建，再绑定归属及类型；不Hook视图getter。
+%hook _UIStatusBarItem
++ (id)createItemForIdentifier:(id)identifier statusBar:(id)statusBar {
+    id item = %orig;
+    BCBindTimeItem(item, statusBar);
+    return item;
 }
 %end
 
@@ -432,17 +425,8 @@ static void BCObserveTimeView(id view) {
         if ([className containsString:@"LockScreen"] || [className containsString:@"CoverSheet"] || [className containsString:@"Activity"]) return;
     }
     BOOL known = [objc_getAssociatedObject(label, &BCTimeViewKey) boolValue];
-    // 系统托管状态栏不一定在 UIApplication.windows；只在系统字符串视图中识别原生时钟。
-    if (!known) {
-        NSString *name = NSStringFromClass(label.class);
-        if (![name containsString:@"StatusBarStringView"]) return;
-        NSString *text = label.text ?: @"";
-        static NSRegularExpression *clock;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{ clock = [NSRegularExpression regularExpressionWithPattern:@"^[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?$" options:0 error:nil]; });
-        if (![clock firstMatchInString:text options:0 range:NSMakeRange(0, text.length)]) return;
-        objc_setAssociatedObject(label, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    // 仅接受已由TimeItem绑定的短时间视图；不再根据字符串内容猜测身份。
+    if (!known) return;
     if (!BCLiveTimeViews) BCLiveTimeViews = [NSHashTable weakObjectsHashTable];
     if ([BCLiveTimeViews containsObject:label]) return;
     BCSaveNativeTimeState(label);
@@ -451,19 +435,80 @@ static void BCObserveTimeView(id view) {
     dispatch_async(dispatch_get_main_queue(), ^{ [[BCTimeManager shared] refreshAll]; });
 }
 
-static void BCEnforceTimeGeometry(id view) {
-    if (BCTimeWriting || !BCBool(@"timeCustomStyle", YES) || ![BCLiveTimeViews containsObject:view]) return;
-    UILabel *label = view;
+@interface BCTimeOwner : NSObject
+@property(nonatomic, weak) id bar;
+@end
+@implementation BCTimeOwner
+@end
+
+static void BCBindTimeItem(id item, id statusBar) {
+    Class cls = NSClassFromString(@"_UIStatusBarTimeItem");
+    if (!cls || ![item isKindOfClass:cls]) return;
+    SEL selector = NSSelectorFromString(@"shortTimeView");
+    if (![item respondsToSelector:selector]) return;
+    id view = [item performSelector:selector];
+    if (![view isKindOfClass:UILabel.class]) return;
+    BCTimeOwner *owner = objc_getAssociatedObject(view,&BCTimeOwnerKey);
+    if (!owner) {
+        owner = [BCTimeOwner new];
+        BCLog([[NSString stringWithFormat:@"original time bind: process=%@ item=%p view=%p owner=%p",NSProcessInfo.processInfo.processName,item,view,statusBar] UTF8String]);
+    }
+    owner.bar = statusBar;
+    objc_setAssociatedObject(view, &BCTimeOwnerKey, owner, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, &BCTimeViewKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    BCObserveTimeView(view);
+}
+
+static BOOL BCApplyOriginalTimeCenter(UILabel *label, CGPoint *center) {
+    if (BCTimeWriting || !BCBool(@"timeCustomStyle", YES) ||
+        [objc_getAssociatedObject(label, &BCTimeViewKey) integerValue] != 1) return NO;
+    BCTimeOwner *owner = objc_getAssociatedObject(label, &BCTimeOwnerKey);
+    id bar = owner.bar;
+    // 原包固定分支检查currentData.shortTimeEntry.isEnabled；未知/未启用透传系统。
+    SEL current = NSSelectorFromString(@"currentData"), entrySel = NSSelectorFromString(@"shortTimeEntry");
+    id data = [bar respondsToSelector:current] ? [bar performSelector:current] : nil;
+    id entry = [data respondsToSelector:entrySel] ? [data performSelector:entrySel] : nil;
+    SEL enabledSel = NSSelectorFromString(@"isEnabled");
+    if (entry && [entry respondsToSelector:enabledSel] && !((BOOL (*)(id,SEL))objc_msgSend)(entry,enabledSel)) return NO;
+    if (!bar) return NO;
     BCTimeWriting = YES;
     BCSaveNativeTimeState(label);
-    CGFloat y = BCDouble(@"timeYOffset", 2), h = MAX(0, BCDouble(@"timeHeight", 40));
-    if (BCBool(@"timeAutoFit", NO)) {
-        label.bounds = CGRectMake(0, 0, label.bounds.size.width, h);
-        label.center = CGPointMake(label.center.x, y + h * 0.5);
-    } else {
-        label.frame = CGRectMake(BCDouble(@"timeXOffset",10), y, MAX(0,BCDouble(@"timeWidth",80)), h);
-    }
-    BCTimeWriting = NO;
+    CGFloat y = BCDouble(@"timeYOffset",2), h = MAX(0,BCDouble(@"timeHeight",40));
+    BOOL adaptive = BCBool(@"timeAutoFit",NO);
+    @try {
+        label.numberOfLines = 0;
+        if (adaptive) {
+            label.bounds = CGRectMake(0,0,label.bounds.size.width,h);
+            center->y = y + h * 0.5;
+        } else {
+            label.frame = CGRectMake(BCDouble(@"timeXOffset",10),y,MAX(0,BCDouble(@"timeWidth",80)),h);
+        }
+    } @finally { BCTimeWriting = NO; }
+    return !adaptive;
+}
+
+// 原包NBXAttributedEngine以CoreText绘制，不依赖私有StringView的单行绘制缓存。
+// 此处移植基本framesetter链；原包阴影/删除线/截断token尚未逐项实现。
+static BOOL BCDrawTimeText(UILabel *label, CGRect rect) {
+    if (!BCBool(@"timeCustomStyle",YES) || [objc_getAssociatedObject(label,&BCTimeViewKey) integerValue] != 1) return NO;
+    NSAttributedString *text = BCStyledTextFromCode(BCString(@"timeCode",@"(text=HH:mm,size=14,weight=7)"),label.textColor);
+    if (!text.length) return NO;
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    if (!context || label.bounds.size.width <= 0 || label.bounds.size.height <= 0) return NO;
+    CTFramesetterRef setter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text);
+    CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(setter,CFRangeMake(0,0),NULL,CGSizeMake(label.bounds.size.width,CGFLOAT_MAX),NULL);
+    CGFloat height = MAX(label.bounds.size.height,ceil(size.height));
+    CGPathRef path = CGPathCreateWithRect(CGRectMake(0,0,label.bounds.size.width,height),NULL);
+    CTFrameRef frame = CTFramesetterCreateFrame(setter,CFRangeMake(0,0),path,NULL);
+    CGContextSaveGState(context);
+    CGContextSetTextMatrix(context,CGAffineTransformIdentity);
+    CGFloat top = MAX(0,(label.bounds.size.height-ceil(size.height))*0.5);
+    CGContextTranslateCTM(context,0,height+top);
+    CGContextScaleCTM(context,1,-1);
+    CTFrameDraw(frame,context);
+    CGContextRestoreGState(context);
+    CFRelease(frame); CGPathRelease(path); CFRelease(setter);
+    return YES;
 }
 
 static void BCRegisterStatusBar(id sb) {
@@ -574,7 +619,8 @@ static void BCRegisterStatusBar(id sb) {
     NSMutableArray *found = [NSMutableArray array];
     if (statusBar == NSNull.null) return BCLiveTimeViews.allObjects ?: @[];
     id item = [self existingItemInStatusBar:statusBar className:@"_UIStatusBarTimeItem"];
-    for (NSString *name in @[@"shortTimeView", @"pillTimeView"]) {
+    BCBindTimeItem(item,statusBar);
+    for (NSString *name in @[@"shortTimeView"]) {
         SEL selector = NSSelectorFromString(name);
         if (![item respondsToSelector:selector]) continue;
         id view = [item performSelector:selector];
@@ -748,20 +794,11 @@ static void BCRegisterStatusBar(id sb) {
 
             // 原包 setCenter: hook 0x19b6c：固定模式使用完整 timeframe；
             // adaptiveX 保留系统水平中心/宽度，只替换 y 与高度。已用 ARM64 仿真核对。
-            CGFloat x = BCDouble(@"timeXOffset", 10.0);
-            CGFloat y = BCDouble(@"timeYOffset", 2.0);
-            CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
-            CGFloat h = MAX(0.0, BCDouble(@"timeHeight", 40.0));
-            label.transform = CGAffineTransformIdentity;
-            if (BCBool(@"timeAutoFit", NO)) {
-                NSDictionary *native = objc_getAssociatedObject(label, &BCTimeNativeStateKey);
-                CGRect nativeBounds = [native[@"bounds"] CGRectValue];
-                CGPoint nativeCenter = [native[@"center"] CGPointValue];
-                label.bounds = CGRectMake(0, 0, nativeBounds.size.width, h);
-                label.center = CGPointMake(nativeCenter.x, y + h * 0.5);
-            } else {
-                label.frame = CGRectMake(x, y, w, h);
-            }
+            // 原包0x49bdc-0x49c24通过setCenter:当前center触发布局Hook。
+            BOOL wasWriting = BCTimeWriting;
+            BCTimeWriting = NO;
+            label.center = label.center;
+            BCTimeWriting = wasWriting;
             static NSUInteger geometryLogs = 0;
             if (geometryLogs++ < 200) BCLog([[NSString stringWithFormat:@"live time applied: view=%p frame=%@ text=%@", label, NSStringFromCGRect(label.frame), label.text] UTF8String]);
 
@@ -1299,7 +1336,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.50 live time view tracking and native geometry hooks; dylib loaded");
+    BCLog("hook build: 1.6.51 item ownership, original center branch and CoreText drawing; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
