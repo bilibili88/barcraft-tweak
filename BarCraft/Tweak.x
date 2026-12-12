@@ -678,20 +678,16 @@ static void BCRegisterStatusBar(id sb) {
             // adaptiveX 保留系统水平中心/宽度，只替换 y 与高度。已用 ARM64 仿真核对。
             CGFloat x = BCDouble(@"timeXOffset", 10.0);
             CGFloat y = BCDouble(@"timeYOffset", 2.0);
-            CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
-            CGFloat h = MAX(0.0, BCDouble(@"timeHeight", 40.0));
             // 1.6.59：撤销直接写 frame/bounds/center（hook36 证实配置几何写入
             // 真实生效但该 superview 坐标系下不可见）。距左/距上改用 transform
             // 平移：transform 不参与系统布局、不会被重置；基准为默认值 (10,2)，
             // 默认值时 transform=identity，与 1.6.48 可见基线完全一致。
+            // 1.6.60：彻底不再写 bounds——hook37 证实 bounds 写入会改变系统
+            // 布局输入（容器按宽 134.8 居中 → origin=-62.4 出屏），定位图标
+            // 等触发系统重排时时间消失。几何完全交给系统，只保留 transform。
             CGFloat dx = x - 10.0;
             CGFloat dy = y - 2.0;
             label.transform = CGAffineTransformMakeTranslation(dx, dy);
-            // 宽/高仅写 bounds 作背景框（系统布局会覆盖，无害；真正生效需
-            // 原包 NBXAttributedEngine 自绘链，尚未移植）。
-            BCTimeWriting = YES;
-            label.bounds = CGRectMake(0, 0, w, h);
-            BCTimeWriting = NO;
             static NSUInteger geometryLogs = 0;
             if (geometryLogs++ < 200) BCLog([[NSString stringWithFormat:@"live time applied: view=%p frame=%@ text=%@", label, NSStringFromCGRect(label.frame), label.text] UTF8String]);
 
@@ -1229,7 +1225,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.59 offset via transform on visible baseline; dylib loaded");
+    BCLog("hook build: 1.6.60 transform only, no bounds writes; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
