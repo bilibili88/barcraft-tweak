@@ -2396,14 +2396,17 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 }
 
 - (void)resetPage {
+    // 跨进程读取（Hook 进程）需要显式 synchronize；滑块写入链有这一步，重置之前遗漏。
     for (BCPaneSection *section in self.allPaneSections ?: self.paneSections) {
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
+            NSUserDefaults *d = [self defaultsForRow:row];
             if (row.defaultValue != nil) {
-                [[self defaultsForRow:row] setObject:row.defaultValue forKey:row.key];
+                [d setObject:row.defaultValue forKey:row.key];
             } else {
-                [[self defaultsForRow:row] removeObjectForKey:row.key];
+                [d removeObjectForKey:row.key];
             }
+            [d synchronize];
         }
     }
     [self refreshVisibleRows];
