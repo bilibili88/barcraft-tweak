@@ -361,14 +361,14 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 %end
 
 /// 原包 _UIStatusBarStringView.setCenter: hook 0x19b6c（ARM64 仿真核对）：
+/// 固定分支直接写入完整 timeframe（bounds 配置宽高 + frame 配置原点）；
 /// adaptiveX 分支保留系统宽度和水平中心，bounds 高度用配置值，
-/// centerY = y + height / 2。固定模式原包虽直接写 timeframe，但 1.6.53
-/// 真机日志显示固定拦截在默认值下时间不可见（用户指令：固定模式回到
-/// 1.6.48 行为），因此拦截仅在水平自动适应开启时生效，关闭时完全透传。
+/// centerY = y + height / 2。1.6.54 真机日志（hook32）证实 adaptive
+/// 分支命中生效；固定分支拦截在 1.6.53 中同样真实生效（滑到 317 时
+/// 时间被移出屏幕即证据），这里按原包恢复双分支。
 %hook _UIStatusBarStringView
 - (void)setCenter:(CGPoint)center {
     if (!BCTimeWriting && BCBool(@"timeCustomStyle", YES)
-        && BCBool(@"timeAutoFit", NO)
         && [objc_getAssociatedObject(self, &BCTimeViewKey) boolValue]) {
         BCTimeWriting = YES;
         // _UIStatusBarStringView 只有前置声明，几何属性经 UIView 转型访问。
@@ -378,12 +378,21 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
         static NSInteger centerLogs = 0;
         if (centerLogs < 120) {
             centerLogs++;
-            BCLog([[NSString stringWithFormat:@"original time center: view=%p adaptive=1 systemCenter=%@ bounds=%@",
-                self, NSStringFromCGPoint(center), NSStringFromCGRect(view.bounds)] UTF8String]);
+            BCLog([[NSString stringWithFormat:@"original time center: view=%p adaptive=%d systemCenter=%@ bounds=%@",
+                self, BCBool(@"timeAutoFit", NO),
+                NSStringFromCGPoint(center), NSStringFromCGRect(view.bounds)] UTF8String]);
         }
-        // 原包 adaptiveX：保留系统宽度和水平中心，只替换高度与垂直中心。
-        view.bounds = CGRectMake(0, 0, view.bounds.size.width, h);
-        %orig(CGPointMake(center.x, y + h * 0.5));
+        if (BCBool(@"timeAutoFit", NO)) {
+            // 原包 adaptiveX：保留系统宽度和水平中心，只替换高度与垂直中心。
+            view.bounds = CGRectMake(0, 0, view.bounds.size.width, h);
+            %orig(CGPointMake(center.x, y + h * 0.5));
+        } else {
+            // 原包固定分支：直接写入完整 timeframe，不再走系统 center。
+            CGFloat x = BCDouble(@"timeXOffset", 10.0);
+            CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
+            view.bounds = CGRectMake(0, 0, w, h);
+            view.frame = CGRectMake(x, y, w, h);
+        }
         BCTimeWriting = NO;
         return;
     }
@@ -542,8 +551,12 @@ static void BCRegisterStatusBar(id sb) {
         SEL selector = NSSelectorFromString(name);
         if (![item respondsToSelector:selector]) continue;
         id view = [item performSelector:selector];
-        if ([view isKindOfClass:[UILabel class]] && ![found containsObject:view])
-            [found addObject:view];
+        if ([view isKindOfClass:[UILabel class]]) {
+            // 与原包 0x47b04 的视图绑定等价：getter 访问之外，刷新链找到的
+            // label 也补标记，保证桌面 bar 首次刷新前 setCenter 拦截即可命中。
+            objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (![found containsObject:view]) [found addObject:view];
+        }
     }
     return found;
 }
@@ -1253,7 +1266,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.54 adaptive-only setCenter per original 0x19b6c; dylib loaded");
+    BCLog("hook build: 1.6.55 restored fixed-branch setCenter and refresh-time view tagging; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
