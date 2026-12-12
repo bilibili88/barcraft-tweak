@@ -10,6 +10,9 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
+
+#define BCULog(fmt, ...) NSLog(@"[BCU] " fmt, ##__VA_ARGS__)
 
 static NSString *const BCUtilitySuite = @"com.research.barcraft.prefs";
 
@@ -50,17 +53,21 @@ static BOOL BCUFlag(NSString *key) {
 // 原包 1:1 对齐：禁用左上角返回按钮（英文面板 Hide Breadcrumbs）。
 // BarXSBoard.dylib arm64：
 //   0x30874  NSClassFromString("SBDeviceApplicationSceneStatusBarBreadcrumbProvider")
+//   0x30880  bl 0x2c8324 = object_getClass(...)  ← 原包 hook 的是 metaclass（类方法）
 //   0x30884  SEL _shouldAddBreadcrumbToActivatingSceneEntity:sceneHandle:withTransitionContext:
-//   0x3089c  MSHookMessageEx(cls, sel, imp=0x370ec, old=&0x40d5c8)
+//   0x3089c  MSHookMessageEx(metaCls, sel, imp=0x370ec, old=&0x40d5c8)
 //   0x371b8  读 stControl.shared.ntl_hidebackapp
 //   跳转表 0x37c898：索引0 -> 0x371f8 调用原实现；索引1 -> 0x37228 返回 NO
-// 因此开关开启时不调用原实现，直接返回 NO，不是隐藏 view 或改 frame。
-__attribute__((used)) static const char BCUBreadcrumbMarker[] = "BCU breadcrumb hook: ntl_hidebackapp";
+// v1.6.64 误写成实例方法（-），所以真机上一直无效；v1.6.66 改回类方法（+）。
+__attribute__((used)) static const char BCUBreadcrumbMarker[] = "BCU breadcrumb hook: ntl_hidebackapp class-method";
 %hook SBDeviceApplicationSceneStatusBarBreadcrumbProvider
-- (BOOL)_shouldAddBreadcrumbToActivatingSceneEntity:(id)entity
++ (BOOL)_shouldAddBreadcrumbToActivatingSceneEntity:(id)entity
                                         sceneHandle:(id)handle
                                withTransitionContext:(id)context {
-    if (BCUFlag(@"ntl_hidebackapp")) return NO;
+    BOOL hidden = BCUFlag(@"ntl_hidebackapp");
+    BCULog(@"breadcrumb class-method hit flag=%d entity=%@ handle=%@", hidden,
+           NSStringFromClass([entity class]), NSStringFromClass([handle class]));
+    if (hidden) return NO;
     return %orig;
 }
 %end
@@ -97,37 +104,248 @@ __attribute__((used)) static const char BCUBreadcrumbMarker[] = "BCU breadcrumb 
 
 #pragma mark - 预计充电时间（showcgtime）
 
-// 原包偏好面板标签键 SHOW_CHARGE_TIME，实际写入 stControl 的键是 showcgtime：
-// NiceBarX 二进制中 "showcgtime\0SHOW_CHARGE_TIME" 相邻，run time 侧读前者。
-// 文案按原包本地化串 LS_FULL_CHARGED / LS_DISCHARGING_STATE /
-// LS_TIME_FULL_CHARGED_MIN / LS_TIME_FULL_CHARGED / LS_MORE_THAN_24HOURS。
-// 公开 API 不提供 W/mA，故不伪造功率数值，只保留时间语义。
-__attribute__((used)) static const char BCUChargeTimeMarker[] = "BCU charge time hook: showcgtime";
-static NSInteger const BCUChargeLabelTag = 0x42434354;
+// 原包 1:1 样式与入口（BarXSBoard.dylib arm64）：
+//   0x2fadc  hook CSProminentDisplayView.layoutSubviews -> IMP 0x35970
+//   0x35970  读 stControl.shared.showcgtime，锁屏可见时调用 updatenbxlswidget:
+//   0x145754 取 [stControl shared] getLSChargeInfo 写进 NBXLSWidgetView.textLabel，
+//            视图以 timeView.centerX 对齐，bottomAnchor 用 cgtimeoffsety 定位。
+//   0xded0c  NBXLSWidgetView.configure：白色粗体 14pt 文案 + 绿色 battery.100.bolt
+//            图标，V:|[imgview1]|  H:|[imgview1]-2-[label1]|。
+//   0x146f30 getLSChargeInfo：AdapterDetails{Watts,InstantAmperage,
+//            NominalChargeCapacity,FullyCharged} + isOnAC。
+// 文案来自 NiceBarX.bundle/Localizable.strings（zh-Hans）：
+//   LS_TIME_FULL_CHARGED_MIN / LS_TIME_FULL_CHARGED / LS_MORE_THAN_24HOURS /
+//   LS_DISCHARGING_STATE / LS_FULL_CHARGED，均为 "%dW %dmA ..." 前缀。
+__attribute__((used)) static const char BCUChargeTimeMarker[] = "BCU charge widget: CSProminentDisplayView layoutSubviews";
+
+static NSInteger const BCUChargeLabelTag = 0x42434354; // 旧版黑底 label，仅用于升级清理
+static NSInteger const BCUChargeWidgetTag = 0x42434357;
+static __weak UIView *BCLastProminentView = nil;
+
+static id BCUCall0(id obj, NSString *name) {
+    if (!obj) return nil;
+    SEL sel = NSSelectorFromString(name);
+    if (![obj respondsToSelector:sel]) return nil;
+    @try {
+        return ((id (*)(id, SEL))objc_msgSend)(obj, sel);
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
+static id BCUObjectValue(id obj, NSString *key) {
+    id value = BCUCall0(obj, key);
+    if (value) return value;
+    if (!obj) return nil;
+    @try {
+        return [obj valueForKey:key];
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
+static NSInteger BCUIntValue(id obj) {
+    if (!obj || ![obj respondsToSelector:@selector(intValue)]) return 0;
+    @try { return [obj intValue]; } @catch (__unused NSException *exception) { return 0; }
+}
+
+static id BCUSharedUIController(void) {
+    Class cls = NSClassFromString(@"SBUIController");
+    if (!cls) return nil;
+    return BCUCall0(cls, @"sharedInstance");
+}
+
+static NSDictionary *BCUAdapterDetails(id ui) {
+    NSDictionary *adapter = BCUObjectValue(ui, @"adapterDetails");
+    if ([adapter isKindOfClass:[NSDictionary class]]) return adapter;
+    NSDictionary *details = BCUObjectValue(ui, @"batteryDetails");
+    if ([details isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *nested = [details objectForKey:@"AdapterDetails"];
+        if ([nested isKindOfClass:[NSDictionary class]]) return nested;
+        return details;
+    }
+    return nil;
+}
+
+static CGFloat BCUBatteryPercent(id ui) {
+    SEL sel = NSSelectorFromString(@"batteryCapacityAsPercentage");
+    if (ui && [ui respondsToSelector:sel]) {
+        @try {
+            CGFloat value = ((CGFloat (*)(id, SEL))objc_msgSend)(ui, sel);
+            if (value > 0.0) return value;
+        } @catch (__unused NSException *exception) { }
+    }
+    return [UIDevice currentDevice].batteryLevel * 100.0;
+}
+
+static BOOL BCUOnAC(id ui) {
+    SEL sel = NSSelectorFromString(@"isOnAC");
+    if (ui && [ui respondsToSelector:sel]) {
+        @try {
+            return ((BOOL (*)(id, SEL))objc_msgSend)(ui, sel);
+        } @catch (__unused NSException *exception) { }
+    }
+    return [UIDevice currentDevice].batteryState == UIDeviceBatteryStateCharging;
+}
 
 static NSString *BCUChargeTimeText(void) {
     UIDevice *device = [UIDevice currentDevice];
     device.batteryMonitoringEnabled = YES;
-    if (device.batteryState == UIDeviceBatteryStateFull) return @"电池已完全充满";
-    if (device.batteryState != UIDeviceBatteryStateCharging) return @"电池处于放电状态";
-    CGFloat level = device.batteryLevel;
-    if (level < 0.0) return @"";
-    NSInteger minutes = (NSInteger)((1.0 - level) * 120.0 + 0.5);
-    if (minutes <= 0) return @"电池已完全充满";
-    if (minutes > 24 * 60) return @"预计充满需超过24小时";
-    if (minutes < 60) return [NSString stringWithFormat:@"预计充满还需%ld分钟", (long)minutes];
-    return [NSString stringWithFormat:@"预计充满还需%ld小时 %ld分钟",
-            (long)(minutes / 60), (long)(minutes % 60)];
+    id ui = BCUSharedUIController();
+    NSDictionary *adapter = BCUAdapterDetails(ui);
+
+    NSInteger watts = BCUIntValue([adapter objectForKey:@"Watts"]);
+    NSInteger milliamps = labs(BCUIntValue([adapter objectForKey:@"InstantAmperage"]));
+    CGFloat percent = BCUBatteryPercent(ui);
+    BOOL onAC = BCUOnAC(ui);
+    BOOL full = [[adapter objectForKey:@"FullyCharged"] boolValue] ||
+                device.batteryState == UIDeviceBatteryStateFull ||
+                percent >= 99.5;
+
+    if (full) {
+        return [NSString stringWithFormat:@"%ldW %ldmA 电池已完全充满",
+                (long)watts, (long)milliamps];
+    }
+    if (!onAC) {
+        return [NSString stringWithFormat:@"%ldW %ldmA 电池处于放电状态",
+                (long)watts, (long)milliamps];
+    }
+
+    NSInteger nominal = BCUIntValue([adapter objectForKey:@"NominalChargeCapacity"]); // mAh
+    double remainingMah = nominal > 0 ? (double)nominal * (1.0 - percent / 100.0) : 0.0;
+    NSInteger minutes = 0;
+    if (milliamps > 0 && remainingMah > 0.0) {
+        minutes = (NSInteger)(remainingMah * 60.0 / (double)milliamps + 0.5);
+    } else if (device.batteryLevel >= 0.0) {
+        minutes = (NSInteger)((1.0 - device.batteryLevel) * 120.0 + 0.5);
+    }
+    if (minutes <= 0) {
+        return [NSString stringWithFormat:@"%ldW %ldmA 电池已完全充满",
+                (long)watts, (long)milliamps];
+    }
+    if (minutes > 24 * 60) {
+        return [NSString stringWithFormat:@"%ldW %ldmA 预计充满需超过24小时",
+                (long)watts, (long)milliamps];
+    }
+    if (minutes < 60) {
+        return [NSString stringWithFormat:@"%ldW %ldmA 预计充满还需%ld分钟",
+                (long)watts, (long)milliamps, (long)minutes];
+    }
+    return [NSString stringWithFormat:@"%ldW %ldmA 预计充满还需%ld小时 %ld分钟",
+            (long)watts, (long)milliamps, (long)(minutes / 60), (long)(minutes % 60)];
 }
 
 static BOOL BCULockScreenVisible(void) {
     Class manager = NSClassFromString(@"SBLockScreenManager");
     if (manager == Nil) return YES;
-    id shared = [manager performSelector:NSSelectorFromString(@"sharedInstance")];
+    id shared = BCUCall0(manager, @"sharedInstance");
     SEL locked = NSSelectorFromString(@"isUILocked");
     if (!shared || ![shared respondsToSelector:locked]) return YES;
-    return ((BOOL (*)(id, SEL))objc_msgSend)(shared, locked);
+    @try {
+        return ((BOOL (*)(id, SEL))objc_msgSend)(shared, locked);
+    } @catch (__unused NSException *exception) {
+        return YES;
+    }
 }
+
+static void BCURemoveLegacyChargeLabel(void) {
+    UIWindow *window = [UIApplication sharedApplication].keyWindow;
+    UIView *legacy = [window viewWithTag:BCUChargeLabelTag];
+    if (legacy) [legacy removeFromSuperview];
+}
+
+@interface BCChargeWidgetView : UIView
+@property (nonatomic, strong) UILabel *textLabel;
+@property (nonatomic, strong) UIImageView *iconView;
+@property (nonatomic, strong) NSArray<NSLayoutConstraint *> *positionConstraints;
+@end
+
+@implementation BCChargeWidgetView
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    // 原包 configure：透明容器，不画黑底气泡。
+    self.backgroundColor = [UIColor clearColor];
+    self.translatesAutoresizingMaskIntoConstraints = NO;
+    self.userInteractionEnabled = NO;
+
+    UIImageView *icon = [[UIImageView alloc] init];
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    UIImage *bolt = [UIImage systemImageNamed:@"battery.100.bolt"];
+    icon.image = [bolt imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    icon.tintColor = [UIColor systemGreenColor];
+    [self addSubview:icon];
+    self.iconView = icon;
+
+    UILabel *label = [[UILabel alloc] init];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.font = [UIFont boldSystemFontOfSize:14.0];
+    label.textColor = [UIColor whiteColor];
+    label.numberOfLines = 1;
+    [self addSubview:label];
+    self.textLabel = label;
+
+    // 原包 V:|[imgview1]| / H:|[imgview1]-2-[label1]|
+    [NSLayoutConstraint activateConstraints:@[
+        [icon.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [icon.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [icon.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [icon.widthAnchor constraintEqualToAnchor:icon.heightAnchor],
+        [label.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:2.0],
+        [label.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [label.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [label.bottomAnchor constraintEqualToAnchor:self.bottomAnchor]
+    ]];
+    return self;
+}
+@end
+
+static void BCUUpdateChargeWidgetInView(UIView *view) {
+    BCURemoveLegacyChargeLabel();
+    if (!view) return;
+    BOOL enabled = BCUFlag(@"showcgtime") && BCULockScreenVisible();
+    NSString *text = enabled ? BCUChargeTimeText() : nil;
+    BCChargeWidgetView *widget = (BCChargeWidgetView *)[view viewWithTag:BCUChargeWidgetTag];
+    if (text.length == 0) {
+        if (widget) [widget removeFromSuperview];
+        return;
+    }
+    if (![widget isKindOfClass:[BCChargeWidgetView class]]) {
+        if (widget) [widget removeFromSuperview];
+        widget = [[BCChargeWidgetView alloc] initWithFrame:CGRectZero];
+        widget.tag = BCUChargeWidgetTag;
+        [view addSubview:widget];
+    }
+    widget.textLabel.text = text;
+    [widget invalidateIntrinsicContentSize];
+
+    UIView *timeView = BCUObjectValue(view, @"timeView");
+    if (![timeView isKindOfClass:[UIView class]]) {
+        timeView = BCUObjectValue(BCUCall0(NSClassFromString(@"stControl"), @"shared"), @"timeView");
+    }
+    if (widget.positionConstraints.count) {
+        [NSLayoutConstraint deactivateConstraints:widget.positionConstraints];
+        widget.positionConstraints = nil;
+    }
+    NSLayoutXAxisAnchor *xAnchor = [timeView isKindOfClass:[UIView class]] ? timeView.centerXAnchor : view.centerXAnchor;
+    NSLayoutYAxisAnchor *yAnchor = [timeView isKindOfClass:[UIView class]] ? timeView.bottomAnchor : view.topAnchor;
+    CGFloat yConstant = [timeView isKindOfClass:[UIView class]] ? 2.0 : CGRectGetHeight(view.bounds) * 0.28;
+    widget.positionConstraints = @[
+        [widget.centerXAnchor constraintEqualToAnchor:xAnchor],
+        [widget.topAnchor constraintEqualToAnchor:yAnchor constant:yConstant]
+    ];
+    [NSLayoutConstraint activateConstraints:widget.positionConstraints];
+}
+
+%hook CSProminentDisplayView
+- (void)layoutSubviews {
+    %orig;
+    if ([[NSProcessInfo processInfo].processName isEqualToString:@"SpringBoard"]) {
+        BCLastProminentView = self;
+        BCUUpdateChargeWidgetInView(self);
+    }
+}
+%end
 
 @interface BCChargeTimeController : NSObject
 @property (nonatomic, strong) NSTimer *timer;
@@ -156,36 +374,21 @@ static BOOL BCULockScreenVisible(void) {
 }
 
 - (void)update {
-    UIWindow *window = [UIApplication sharedApplication].keyWindow;
-    if (!window) return;
-    BOOL enabled = BCUFlag(@"showcgtime") && BCULockScreenVisible();
-    NSString *text = enabled ? BCUChargeTimeText() : nil;
-    UILabel *label = (UILabel *)[window viewWithTag:BCUChargeLabelTag];
-    if (text.length == 0) {
-        if (label) [label removeFromSuperview];
-        return;
-    }
-    if (!label) {
-        label = [[UILabel alloc] initWithFrame:CGRectZero];
-        label.tag = BCUChargeLabelTag;
-        label.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-        label.textColor = [UIColor whiteColor];
-        label.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.55];
-        label.layer.cornerRadius = 6.0;
-        label.layer.masksToBounds = YES;
-        label.userInteractionEnabled = NO;
-        [window addSubview:label];
-    }
-    label.text = text;
-    [label sizeToFit];
-    label.frame = CGRectMake(12.0, CGRectGetHeight(window.bounds) - 56.0,
-                             CGRectGetWidth(label.frame) + 20.0, 26.0);
-    label.hidden = NO;
+    BCURemoveLegacyChargeLabel();
+    UIView *view = BCLastProminentView;
+    if (!view || !view.window) return;
+    BCUUpdateChargeWidgetInView(view);
 }
 @end
 
 %ctor {
     if ([[NSProcessInfo processInfo].processName isEqualToString:@"SpringBoard"]) {
+        Class cls = NSClassFromString(@"SBDeviceApplicationSceneStatusBarBreadcrumbProvider");
+        Class meta = cls ? object_getClass(cls) : Nil;
+        SEL sel = NSSelectorFromString(@"_shouldAddBreadcrumbToActivatingSceneEntity:sceneHandle:withTransitionContext:");
+        BCULog(@"breadcrumb class=%@ meta=%@ responds=%d flag=%d",
+               NSStringFromClass(cls), NSStringFromClass(meta),
+               meta && [meta respondsToSelector:sel], BCUFlag(@"ntl_hidebackapp"));
         [[BCChargeTimeController shared] install];
     }
 }
