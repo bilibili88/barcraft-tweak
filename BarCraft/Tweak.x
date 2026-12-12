@@ -1431,7 +1431,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.64 breadcrumb back-button switch ported; dylib loaded");
+    BCLog("hook build: 1.6.65 paste and charge-time switches aligned; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];

@@ -194,8 +194,10 @@ static id BCSLibraryOverscrollInit(id self, SEL _cmd) {
 
 #pragma mark - 3. 屏蔽粘贴提示
 
-/// 原包用 disablepastealert 门控；BarCraft 面板里对应 DISABLE_PASTE_ALERT
-/// 与 ntl_hidecopytag，三个键都接受。
+/// 原包门控键是 disablepastealert（偏好面板标签键 DISABLE_PASTE_ALERT，
+/// 面板写入的实际键见 NiceBarX 二进制相邻字符串 "disablepastealert\0DISABLE_PASTE_ALERT"）。
+/// 旧版本曾写 DISABLE_PASTE_ALERT / ntl_hidecopytag，这里继续接受用于迁移，
+/// 但开关已改为写原包键。
 static BOOL BCSPasteAlertEnabled(void) {
     return BCSFlag(@"disablepastealert")
         || BCSFlag(@"DISABLE_PASTE_ALERT")

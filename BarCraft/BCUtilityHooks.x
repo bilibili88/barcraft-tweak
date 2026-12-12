@@ -9,6 +9,7 @@
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <objc/message.h>
 
 static NSString *const BCUtilitySuite = @"com.research.barcraft.prefs";
 
@@ -93,3 +94,98 @@ __attribute__((used)) static const char BCUBreadcrumbMarker[] = "BCU breadcrumb 
 //     而不是隐藏 viewDidLoad 的视图（原包没有这两处 viewDidLoad hook）。
 //   - 粘贴提示走 SBAlertItemsController + _alertSource=="pasted" 判定。
 // 见 BCSystemHooks.m 内的反汇编地址注释。
+
+#pragma mark - 预计充电时间（showcgtime）
+
+// 原包偏好面板标签键 SHOW_CHARGE_TIME，实际写入 stControl 的键是 showcgtime：
+// NiceBarX 二进制中 "showcgtime\0SHOW_CHARGE_TIME" 相邻，run time 侧读前者。
+// 文案按原包本地化串 LS_FULL_CHARGED / LS_DISCHARGING_STATE /
+// LS_TIME_FULL_CHARGED_MIN / LS_TIME_FULL_CHARGED / LS_MORE_THAN_24HOURS。
+// 公开 API 不提供 W/mA，故不伪造功率数值，只保留时间语义。
+__attribute__((used)) static const char BCUChargeTimeMarker[] = "BCU charge time hook: showcgtime";
+static NSInteger const BCUChargeLabelTag = 0x42434354;
+
+static NSString *BCUChargeTimeText(void) {
+    UIDevice *device = [UIDevice currentDevice];
+    device.batteryMonitoringEnabled = YES;
+    if (device.batteryState == UIDeviceBatteryStateFull) return @"电池已完全充满";
+    if (device.batteryState != UIDeviceBatteryStateCharging) return @"电池处于放电状态";
+    CGFloat level = device.batteryLevel;
+    if (level < 0.0) return @"";
+    NSInteger minutes = (NSInteger)((1.0 - level) * 120.0 + 0.5);
+    if (minutes <= 0) return @"电池已完全充满";
+    if (minutes > 24 * 60) return @"预计充满需超过24小时";
+    if (minutes < 60) return [NSString stringWithFormat:@"预计充满还需%ld分钟", (long)minutes];
+    return [NSString stringWithFormat:@"预计充满还需%ld小时 %ld分钟",
+            (long)(minutes / 60), (long)(minutes % 60)];
+}
+
+static BOOL BCULockScreenVisible(void) {
+    Class manager = NSClassFromString(@"SBLockScreenManager");
+    if (manager == Nil) return YES;
+    id shared = [manager performSelector:NSSelectorFromString(@"sharedInstance")];
+    SEL locked = NSSelectorFromString(@"isUILocked");
+    if (!shared || ![shared respondsToSelector:locked]) return YES;
+    return ((BOOL (*)(id, SEL))objc_msgSend)(shared, locked);
+}
+
+@interface BCChargeTimeController : NSObject
+@property (nonatomic, strong) NSTimer *timer;
++ (instancetype)shared;
+- (void)install;
+- (void)update;
+@end
+
+@implementation BCChargeTimeController
++ (instancetype)shared {
+    static BCChargeTimeController *instance = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ instance = [[self alloc] init]; });
+    return instance;
+}
+
+- (void)install {
+    if (self.timer) return;
+    self.timer = [NSTimer timerWithTimeInterval:5.0
+                                         target:self
+                                       selector:@selector(update)
+                                       userInfo:nil
+                                        repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
+    [self update];
+}
+
+- (void)update {
+    UIWindow *window = [UIApplication sharedApplication].keyWindow;
+    if (!window) return;
+    BOOL enabled = BCUFlag(@"showcgtime") && BCULockScreenVisible();
+    NSString *text = enabled ? BCUChargeTimeText() : nil;
+    UILabel *label = (UILabel *)[window viewWithTag:BCUChargeLabelTag];
+    if (text.length == 0) {
+        if (label) [label removeFromSuperview];
+        return;
+    }
+    if (!label) {
+        label = [[UILabel alloc] initWithFrame:CGRectZero];
+        label.tag = BCUChargeLabelTag;
+        label.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+        label.textColor = [UIColor whiteColor];
+        label.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.55];
+        label.layer.cornerRadius = 6.0;
+        label.layer.masksToBounds = YES;
+        label.userInteractionEnabled = NO;
+        [window addSubview:label];
+    }
+    label.text = text;
+    [label sizeToFit];
+    label.frame = CGRectMake(12.0, CGRectGetHeight(window.bounds) - 56.0,
+                             CGRectGetWidth(label.frame) + 20.0, 26.0);
+    label.hidden = NO;
+}
+@end
+
+%ctor {
+    if ([[NSProcessInfo processInfo].processName isEqualToString:@"SpringBoard"]) {
+        [[BCChargeTimeController shared] install];
+    }
+}

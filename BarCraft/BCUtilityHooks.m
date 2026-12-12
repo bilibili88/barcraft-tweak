@@ -167,31 +167,11 @@ static void BCUInstallAlphaHooks(void) {
     }
 }
 
-#pragma mark - paste alert (BOOL return, separate signature)
-
-static IMP gOriginalPasteCheck = NULL;
-
-static BOOL BCUPasteCheck(id self, SEL _cmd, id pasteboard) {
-    if (BCUFlag(@"DISABLE_PASTE_ALERT") || BCUFlag(@"ntl_hidecopytag")) return NO;
-    if (!gOriginalPasteCheck) return NO;
-    return ((BOOL (*)(id, SEL, id))gOriginalPasteCheck)(self, _cmd, pasteboard);
-}
-
-static void BCUInstallPasteHook(void) {
-    if (gOriginalPasteCheck) return;
-    Class cls = NSClassFromString(@"UIPasteboard");
-    SEL sel = NSSelectorFromString(@"detectPasteFromPasteboard:generalPasteboard:");
-    if (!cls || !sel) {
-        cls = NSClassFromString(@"UIApplication");
-        sel = NSSelectorFromString(@"detectPasteFromPasteboard:");
-    }
-    Method m = cls ? class_getInstanceMethod(cls, sel) : NULL;
-    if (!m) return;
-    gOriginalPasteCheck = method_getImplementation(m);
-    method_setImplementation(m, (IMP)BCUPasteCheck);
-}
-
 #pragma mark - install
+//
+// 粘贴提示实现已统一到 BCSystemHooks.m（原包 BarXSBoard 0x62f68 / 0x63534）。
+// 本文件不参与 Makefile 编译，原有的 UIPasteboard/UIApplication 猜测型 hook
+// 在原包中不存在，已删除，避免同一功能两套实现。
 
 void BCUtilityHooksInstall(void) {
     for (size_t i = 0; i < kHookCount; i++) {
@@ -211,5 +191,4 @@ void BCUtilityHooksInstall(void) {
         entry->installed = YES;
     }
     BCUInstallAlphaHooks();
-    BCUInstallPasteHook();
 }

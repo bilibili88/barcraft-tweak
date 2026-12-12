@@ -496,7 +496,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>DISABLE_PASTE_ALERT</string>
+			<string>disablepastealert</string>
 			<key>label</key>
 			<string>禁用粘贴提示</string>
 			<key>detail</key>
@@ -566,7 +566,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>SHOW_CHARGE_TIME</string>
+			<string>showcgtime</string>
 			<key>label</key>
 			<string>预计充电时间</string>
 			<key>detail</key>
@@ -1493,7 +1493,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>DISABLE_PASTE_ALERT</string>
+			<string>disablepastealert</string>
 			<key>label</key>
 			<string>禁用粘贴提示</string>
 			<key>detail</key>
@@ -1563,7 +1563,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>SHOW_CHARGE_TIME</string>
+			<string>showcgtime</string>
 			<key>label</key>
 			<string>预计充电时间</string>
 			<key>detail</key>
