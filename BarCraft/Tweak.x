@@ -409,6 +409,39 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
     }
     %orig;
 }
+
+/// hook35 定性：setCenter 写入后系统布局经其它几何入口（setFrame:）
+/// 把 bounds/center 重置回系统值。原包靠时间更新链每秒纠正；
+/// 这里在系统 setFrame: 落点后同样纠正，保证视觉最终为配置几何。
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    if (!BCTimeWriting && BCBool(@"timeCustomStyle", YES)
+        && [objc_getAssociatedObject(self, &BCTimeViewKey) boolValue]) {
+        BCTimeWriting = YES;
+        UIView *view = (UIView *)self;
+        CGFloat y = BCDouble(@"timeYOffset", 2.0);
+        CGFloat h = MAX(0.0, BCDouble(@"timeHeight", 40.0));
+        if (BCBool(@"timeAutoFit", NO)) {
+            // 自适应：保留系统水平位置和宽度，只替换高度与垂直位置。
+            CGFloat w = frame.size.width;
+            view.bounds = CGRectMake(0, 0, w, h);
+            view.frame = CGRectMake(frame.origin.x, y, w, h);
+        } else {
+            // 固定：完整 timeframe（原包 0x1a390 setFrame:{x,y,w,h}）。
+            CGFloat x = BCDouble(@"timeXOffset", 10.0);
+            CGFloat w = MAX(0.0, BCDouble(@"timeWidth", 80.0));
+            view.bounds = CGRectMake(0, 0, w, h);
+            view.frame = CGRectMake(x, y, w, h);
+        }
+        static NSInteger frameLogs = 0;
+        if (frameLogs < 120) {
+            frameLogs++;
+            BCLog([[NSString stringWithFormat:@"original time reframed: view=%p adaptive=%d frame=%@",
+                self, BCBool(@"timeAutoFit", NO), NSStringFromCGRect(view.frame)] UTF8String]);
+        }
+        BCTimeWriting = NO;
+    }
+}
 %end
 
 #pragma mark - 状态栏管理与定时刷新
@@ -1277,7 +1310,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.57 post-write geometry log for fixed branch; dylib loaded");
+    BCLog("hook build: 1.6.58 correct geometry at both setCenter and setFrame entries; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
