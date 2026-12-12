@@ -257,6 +257,11 @@ static NSAttributedString *BCStyledTextFromCode(NSString *code, UIColor *systemT
 
 static void BCRegisterStatusBar(id sb);
 static void BCRegisterPrefsObserver(void);
+static void BCObserveTimeView(id view);
+static void BCEnforceTimeGeometry(id view);
+static NSHashTable *BCLiveTimeViews;
+static char BCTimeViewKey;
+static __thread BOOL BCTimeWriting;
 
 /// hook 段会用到 BCTimeManager，所以完整的 @interface 必须放在 hook 之前，
 /// 否则 clang 报 unknown receiver。实现写在文件后半段。
@@ -339,6 +344,46 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 
 %end
 
+// 原包在 _UIStatusBarStringView.setCenter: 处保持配置几何，不能只在栏布局后写一次。
+%hook _UIStatusBarStringView
+- (void)didMoveToWindow {
+    %orig;
+    BCObserveTimeView(self);
+}
+- (void)setText:(NSString *)text {
+    %orig;
+    if (!BCTimeWriting) BCObserveTimeView(self);
+}
+- (void)setCenter:(CGPoint)center {
+    %orig;
+    BCEnforceTimeGeometry(self);
+}
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    BCEnforceTimeGeometry(self);
+}
+- (void)layoutSubviews {
+    %orig;
+    BCObserveTimeView(self);
+    BCEnforceTimeGeometry(self);
+}
+%end
+
+%hook _UIStatusBarTimeItem
+- (id)shortTimeView {
+    id view = %orig;
+    if ([view isKindOfClass:UILabel.class]) objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    BCObserveTimeView(view);
+    return view;
+}
+- (id)pillTimeView {
+    id view = %orig;
+    if ([view isKindOfClass:UILabel.class]) objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    BCObserveTimeView(view);
+    return view;
+}
+%end
+
 #pragma mark - 状态栏管理与定时刷新
 
 static BCTimeManager *BCTimeManagerShared = nil;
@@ -377,6 +422,48 @@ static BOOL BCRestoreNativeTimeState(UILabel *label) {
     [label invalidateIntrinsicContentSize];
     [label.superview setNeedsLayout];
     return YES;
+}
+
+static void BCObserveTimeView(id view) {
+    if (BCTimeWriting || ![view isKindOfClass:UILabel.class] || ![NSThread isMainThread]) return;
+    UILabel *label = view;
+    for (UIView *parent = label.superview; parent; parent = parent.superview) {
+        NSString *className = NSStringFromClass(parent.class);
+        if ([className containsString:@"LockScreen"] || [className containsString:@"CoverSheet"] || [className containsString:@"Activity"]) return;
+    }
+    BOOL known = [objc_getAssociatedObject(label, &BCTimeViewKey) boolValue];
+    // 系统托管状态栏不一定在 UIApplication.windows；只在系统字符串视图中识别原生时钟。
+    if (!known) {
+        NSString *name = NSStringFromClass(label.class);
+        if (![name containsString:@"StatusBarStringView"]) return;
+        NSString *text = label.text ?: @"";
+        static NSRegularExpression *clock;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ clock = [NSRegularExpression regularExpressionWithPattern:@"^[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?$" options:0 error:nil]; });
+        if (![clock firstMatchInString:text options:0 range:NSMakeRange(0, text.length)]) return;
+        objc_setAssociatedObject(label, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!BCLiveTimeViews) BCLiveTimeViews = [NSHashTable weakObjectsHashTable];
+    if ([BCLiveTimeViews containsObject:label]) return;
+    BCSaveNativeTimeState(label);
+    [BCLiveTimeViews addObject:label];
+    BCLog([[NSString stringWithFormat:@"time view registered: process=%@ view=%p window=%p class=%@", NSProcessInfo.processInfo.processName, label, label.window, NSStringFromClass(label.class)] UTF8String]);
+    dispatch_async(dispatch_get_main_queue(), ^{ [[BCTimeManager shared] refreshAll]; });
+}
+
+static void BCEnforceTimeGeometry(id view) {
+    if (BCTimeWriting || !BCBool(@"timeCustomStyle", YES) || ![BCLiveTimeViews containsObject:view]) return;
+    UILabel *label = view;
+    BCTimeWriting = YES;
+    BCSaveNativeTimeState(label);
+    CGFloat y = BCDouble(@"timeYOffset", 2), h = MAX(0, BCDouble(@"timeHeight", 40));
+    if (BCBool(@"timeAutoFit", NO)) {
+        label.bounds = CGRectMake(0, 0, label.bounds.size.width, h);
+        label.center = CGPointMake(label.center.x, y + h * 0.5);
+    } else {
+        label.frame = CGRectMake(BCDouble(@"timeXOffset",10), y, MAX(0,BCDouble(@"timeWidth",80)), h);
+    }
+    BCTimeWriting = NO;
 }
 
 static void BCRegisterStatusBar(id sb) {
@@ -485,6 +572,7 @@ static void BCRegisterStatusBar(id sb) {
 /// pillTimeView 同为 item 的访问器，不是 dictionary identifier。
 - (NSArray *)timeLabelsInStatusBar:(id)statusBar {
     NSMutableArray *found = [NSMutableArray array];
+    if (statusBar == NSNull.null) return BCLiveTimeViews.allObjects ?: @[];
     id item = [self existingItemInStatusBar:statusBar className:@"_UIStatusBarTimeItem"];
     for (NSString *name in @[@"shortTimeView", @"pillTimeView"]) {
         SEL selector = NSSelectorFromString(name);
@@ -504,6 +592,8 @@ static void BCRegisterStatusBar(id sb) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self refreshAll]; });
         return;
     }
+    if (BCTimeWriting) return;
+    BCTimeWriting = YES;
     // 首次登记可能晚于布局或发生在自定义关闭时；从本进程现有窗口补登记，绝不创建私有item。
     Class barClass = NSClassFromString(@"_UIStatusBar");
     for (UIWindow *window in UIApplication.sharedApplication.windows) {
@@ -513,7 +603,11 @@ static void BCRegisterStatusBar(id sb) {
     }
     // 先同步 timer，即使主开关已关闭也能 invalidate 旧 timer。
     [self startTimer];
-    [self refreshBarsTextOnly:NO];
+    @try {
+        [self refreshBarsTextOnly:NO];
+    } @finally {
+        BCTimeWriting = NO;
+    }
 }
 
 // 原包 updateAllststusbars 0x145474 的 block 0x1455cc：
@@ -581,7 +675,10 @@ static void BCRegisterStatusBar(id sb) {
 }
 
 - (void)refreshBarsTextOnly:(BOOL)textOnly {
-    if (!BCBool(@"timeCustomStyle", YES)) return;
+    if (!BCBool(@"timeCustomStyle", YES)) {
+        for (UILabel *label in BCLiveTimeViews.allObjects) BCRestoreNativeTimeState(label);
+        return;
+    }
     NSString *code = BCString(@"timeCode", @"({text=HH:mm,size=14,weight=7})");
     // 纯文本秒刷/锁屏路径只读取 string；样式路径按目标 view.textColor 单独构造属性。
     NSAttributedString *styled = BCStyledTextFromCode(code, nil);
@@ -589,7 +686,9 @@ static void BCRegisterStatusBar(id sb) {
     BOOL lockShow = BCBool(@"timeLockScreenShow", NO);
     BOOL activityShow = BCBool(@"timeActivityView", NO);
 
-    for (id bar in [_bars allObjects]) {
+    NSMutableArray *targets = [[_bars allObjects] mutableCopy];
+    if (BCLiveTimeViews.count) [targets addObject:NSNull.null];
+    for (id bar in targets) {
         // 判断状态栏所在场景：lock / activity / home
         NSString *scene = @"home";
         UIView *barView = [bar isKindOfClass:[UIView class]] ? (UIView *)bar : nil;
@@ -628,7 +727,10 @@ static void BCRegisterStatusBar(id sb) {
             // 每秒回调不触发 attributedText / bounds / layer / 铃铛位置更新。
             for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
                 BCSaveNativeTimeState(label);
-                [label setText:styled.string];
+                BOOL wasWriting = BCTimeWriting;
+                BCTimeWriting = YES;
+                label.attributedText = BCStyledTextFromCode(code, label.textColor);
+                BCTimeWriting = wasWriting;
             }
             continue;
         }
@@ -1197,7 +1299,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.49 precise input and native screen-width limits; dylib loaded");
+    BCLog("hook build: 1.6.50 live time view tracking and native geometry hooks; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
