@@ -67,10 +67,10 @@ static void BCIndicatorSave(NSDictionary *config) {
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 2 : ([self.item[@"customsize"] boolValue] ? 3 : 2);
+    return section == 0 ? 3 : ([self.item[@"customsize"] boolValue] ? 3 : 2);
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 0) return @"开启自定义尺寸后显示大小滑块。关闭保留已设置的数值。图标仅在对应系统状态启用时显示。";
+    if (section == 0) return @"留空使用系统原图。可填系统符号名（如 location.circle.fill），或 png:文件名.png。将 PNG 放到 BarCraftPreference.bundle/icons 下（不超过 4 MB，宽高各不超过 1024 像素）。名称无效时恢复原图。“保留原色”只用于替换图标。";
     return @"单项左右/上下位移叠加在时间显示页的系统图标坐标上。本版位移和尺寸写入后立即刷新。";
 }
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)path { return path.section ? 78 : 48; }
@@ -97,7 +97,9 @@ static void BCIndicatorSave(NSDictionary *config) {
     if (path.row == 0) {
         cell.textLabel.text = @"图标名称";
         UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 190, 34)];
-        field.text = self.item[@"fakeicon"] ?: self.item[@"icon"];
+        field.text = [self.item[@"fakeicon"] isKindOfClass:NSString.class] ? self.item[@"fakeicon"] : @"";
+        field.placeholder = @"系统原图";
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
         field.font = [UIFont systemFontOfSize:13]; field.textAlignment = NSTextAlignmentRight;
         field.autocorrectionType = UITextAutocorrectionTypeNo;
         field.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -105,16 +107,22 @@ static void BCIndicatorSave(NSDictionary *config) {
         [field addTarget:self action:@selector(iconEdited:) forControlEvents:UIControlEventEditingChanged];
         cell.accessoryView = field;
     } else {
-        cell.textLabel.text = @"自定义尺寸";
-        UISwitch *toggle = [UISwitch new]; toggle.tag = 2;
-        toggle.on = [self.item[@"customsize"] boolValue];
+        BOOL color = path.row == 1;
+        cell.textLabel.text = color ? @"保留原色" : @"自定义尺寸";
+        UISwitch *toggle = [UISwitch new]; toggle.tag = color ? 1 : 2;
+        toggle.on = [self.item[color ? @"keepcolor" : @"customsize"] boolValue];
         [toggle addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = toggle;
     }
     return cell;
 }
 - (void)persist { if (self.changed) self.changed([self.item copy]); }
-- (void)iconEdited:(UITextField *)field { self.item[@"fakeicon"] = field.text ?: @""; [self persist]; }
+- (void)iconEdited:(UITextField *)field {
+    NSString *name = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (name.length) self.item[@"fakeicon"] = name;
+    else [self.item removeObjectForKey:@"fakeicon"];
+    [self persist];
+}
 - (BOOL)textFieldShouldReturn:(UITextField *)field { [field resignFirstResponder]; return YES; }
 - (void)toggleChanged:(UISwitch *)sender {
     self.item[sender.tag == 1 ? @"keepcolor" : @"customsize"] = @(sender.on);
@@ -132,6 +140,10 @@ static void BCIndicatorSave(NSDictionary *config) {
 @property(nonatomic,assign) BOOL enabled;
 @end
 @implementation BCIndicatorListController
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.tableView reloadData];
+}
 - (void)viewDidLoad {
     [super viewDidLoad]; self.title = @"自定系统图标";
     self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
@@ -163,9 +175,9 @@ static void BCIndicatorSave(NSDictionary *config) {
     return section == 1 ? @"包含的指令" : (section == 2 ? @"更多指令" : nil);
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 0) return @"启用后按系统实际状态显示选中的图标；没有定位活动时，定位图标不会常亮。";
+    if (section == 0) return @"启用后可设置定位图标的样式。调试边框关闭时，显隐跟随系统定位状态。";
     if (section == 1) return @"越靠前的图标，显示优先级越高。点选已包含的图标，调整大小、左右和上下位移。";
-    return @"时间自定义开启时，先打开时间显示页的“显示系统图标”，再用该页X/Y和比例控制整体位置。此版先接入这些系统状态项；蓝牙设备及拦截记录尚未移植。";
+    return @"请先在时间显示页打开自定义样式和显示系统图标。定位图标默认使用系统原图，点击已添加的图标可调整样式、大小和位置。";
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
@@ -178,7 +190,11 @@ static void BCIndicatorSave(NSDictionary *config) {
         cell.textLabel.text = item[@"display"] ?: item[@"id"];
         NSString *name = [[item[@"icon"] componentsSeparatedByString:@","] firstObject];
         cell.imageView.image = [UIImage systemImageNamed:name];
-        if (path.section == 1) { cell.detailTextLabel.text = @"点击编辑大小和位置"; cell.showsReorderControl = YES; }
+        if (path.section == 1) {
+            NSString *overrideName = [item[@"fakeicon"] isKindOfClass:NSString.class] ? item[@"fakeicon"] : nil;
+            cell.detailTextLabel.text = overrideName.length ? overrideName : @"系统原图 · 点击编辑大小和位置";
+            cell.showsReorderControl = YES;
+        }
     }
     return cell;
 }

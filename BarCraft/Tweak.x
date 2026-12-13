@@ -18,6 +18,8 @@
 #import <objc/message.h>
 #import <time.h>
 #import <unistd.h>
+#import <dlfcn.h>
+#import <string.h>
 #import "BCCleaner.h"
 
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
@@ -334,6 +336,7 @@ static UIColor *BCEffectiveTextColor(UILabel *source) {
 // 本地兼容承载视图，不是原包 NBXAttributedEngine 的逐指令重建。
 @interface BCTimeCanvas : UIView
 @property(nonatomic, weak) UILabel *source;
+@property(nonatomic, copy) NSString *lastLayoutDiag;
 @property(nonatomic, copy) NSAttributedString *styledText;
 @property(nonatomic, strong) UIColor *textShadowColor;
 @property(nonatomic, assign) CGSize textShadowOffset;
@@ -417,6 +420,13 @@ static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
         }
         CGRect target = CGRectMake(x, BCDouble(@"timeYOffset", 2), w, h);
         if (!CGRectEqualToRect(canvas.frame, target)) canvas.frame = target;
+        if (source.window && BCBool(@"timeAutoFit", NO) && BCBool(@"timeShowSystemIcons", NO)) {
+            NSString *diag = [NSString stringWithFormat:@"time anchor: window=%p source=%p local=%@ nativeWin=%@ canvasWin=%@",
+                source.window, source, NSStringFromCGRect(source.frame),
+                NSStringFromCGRect([source convertRect:source.bounds toView:source.window]),
+                NSStringFromCGRect([canvas convertRect:canvas.bounds toView:source.window])];
+            if (![diag isEqual:canvas.lastLayoutDiag]) { canvas.lastLayoutDiag = diag; BCLog(diag.UTF8String); }
+        } else canvas.lastLayoutDiag = nil;
         canvas.hidden = source.hidden;
         canvas.alpha = source.alpha;
         // 复制系统状态栏 label 的文字阴影配置：原包 drawTextInRect: 走系统绘制，
@@ -450,8 +460,14 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
     "BCIndicator original 0x164c0: indicatorpoint indicatoradppos indicatorscale lcoffsetx enablelcoffsety lcoffsety customtmindicator iconoffsetx iconoffsety iconsize location.fill";
 @interface BCIndicatorState : NSObject
 @property(nonatomic) CGPoint nativeCenter;
-@property(nonatomic) CGPoint nativeWindowPoint;
-@property(nonatomic) BOOL nativeWindowCaptured;
+@property(nonatomic) BOOL systemHidden;
+@property(nonatomic) BOOL wasPinned;
+@property(nonatomic,strong) UIImage *lastSystemImage;
+@property(nonatomic) CGFloat savedBorderWidth;
+@property(nonatomic,strong) UIColor *savedBorderColor;
+@property(nonatomic) BOOL hasBorder;
+@property(nonatomic) BOOL geometryActive;
+@property(nonatomic,weak) UIView *layoutParent;
 @property(nonatomic) CGRect nativeBounds;
 @property(nonatomic) CGAffineTransform nativeTransform;
 @property(nonatomic) BOOL applying;
@@ -460,8 +476,8 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic,strong) UIImage *nativeImage;
 @property(nonatomic,strong) UIImage *customImageCache;
 @property(nonatomic,copy) NSString *customImageCacheKey;
-@property(nonatomic,copy) NSString *customIconName;
-@property(nonatomic) CGFloat customIconSize;
+@property(nonatomic,strong) UIImage *debugSymbol;
+@property(nonatomic) NSTimeInterval pngCheckedAt;
 @property(nonatomic,strong) NSHashTable *pinnedAncestors;
 @property(nonatomic,copy) NSString *lastDiag;
 @end
@@ -480,13 +496,8 @@ static BCIndicatorState *BCIState(UIView *view) {
 static void BCIDebugPinTimerStart(void);
 static void BCILocationPinAncestors(UIView *view, BOOL pin);
 static BOOL BCILocationFeatureActive(void);
-static void BCILocationDebugBorder(UIView *view);
-// hook54：按原 deb 机制直接改系统定位图标（原包 0x12430 setCenter: → imp 0x164c0、
-// 0x123f8 setTransform: → imp 0x16004——hook setter，在参数进入系统 setter 之前
-// 直接替换为目标值，系统用改过的参数完成自己的布局，无二次写入、无拉锯）。
-//   调试模式=红框直接画在系统箭头 layer 上 + 常显（无论定位是否开启，无图用 SF 兜底）；
-//   关闭调试=无红框，跟随系统定位状态显示（有定位才显示），位置=调试时调好的值。
-// 不再绘制任何镜像副本（1.6.80 方案已按需求移除）。
+static void BCILocationRefresh(UIView *view, BCIndicatorState *s);
+// System layout and preference changes share the same geometry functions.
 static void BCIApply(UIView *view) {
     BCIndicatorState *s = BCIState(view);
     if (!s || s.applying) return;
@@ -495,12 +506,7 @@ static void BCIApply(UIView *view) {
         BOOL custom = BCBool(@"timeCustomStyle", YES);
         BOOL show = BCBool(@"timeShowSystemIcons", NO);
         if (s.location) {
-            // 几何全部由 setCenter:/setFrame:/setBounds: 参数拦截完成（原包机制），
-            // 这里只负责调试钉住（父链解隐藏）、红框重申与定时器开关。
-            BOOL debugPin = BCBool(@"bcIndicatorDebugBorder", NO) && BCILocationFeatureActive();
-            BCILocationDebugBorder(view);
-            BCILocationPinAncestors(view, debugPin);
-            BCIDebugPinTimerStart();
+            BCILocationRefresh(view, s);
             return;
         }
         CGPoint center = s.nativeCenter;
@@ -544,7 +550,9 @@ static void BCITag(id object, BOOL location) {
         s = [BCIndicatorState new];
         s.nativeCenter = view.center; s.nativeBounds = view.bounds;
         s.nativeTransform = view.transform;
+        s.systemHidden = view.hidden;
         if ([view isKindOfClass:UIImageView.class]) s.nativeImage = ((UIImageView *)view).image;
+        s.lastSystemImage = s.nativeImage;
         objc_setAssociatedObject(view,&BCIndicatorStateKey,s,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!BCIndicatorViews) BCIndicatorViews = [NSHashTable weakObjectsHashTable];
         [BCIndicatorViews addObject:view];
@@ -565,19 +573,109 @@ static void BCIRegisterItem(id item) {
         BCITag(BCIGet(item,sel), location);
     }
 }
+static NSHashTable *BCIndicatorBars;
 static void BCIRegisterBar(id bar) {
+    if (!BCIndicatorBars) BCIndicatorBars = [NSHashTable weakObjectsHashTable];
+    if (bar) [BCIndicatorBars addObject:bar];
     id items = BCIGet(bar,@"items");
     if ([items isKindOfClass:[NSDictionary class]]) {
         for (id item in [items allValues]) BCIRegisterItem(item);
     }
 }
-static void BCIRefresh(void) {
-    for (UIView *view in BCIndicatorViews.allObjects) BCIApply(view);
+static void BCIRefreshLocationData(void) {
+    // Ask the existing item to reconcile its container with *current* data.
+    // Never synthesize an empty status-bar update on debug exit.
+    for (id bar in [BCIndicatorBars allObjects]) {
+        id item = [[BCTimeManager shared] existingItemInStatusBar:bar className:@"_UIStatusBarIndicatorLocationItem"];
+        SEL update = NSSelectorFromString(@"updatedDisplayItemsWithData:");
+        id data = BCIGet(bar, @"currentData");
+        if (data && [item respondsToSelector:update]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(item, update, data);
+        }
+        if ([bar isKindOfClass:UIView.class]) [(UIView *)bar setNeedsLayout];
+    }
 }
-// hook53：按原包机制（0x12430 setCenter: → imp 0x164c0 等）直接修改系统
-// 定位箭头视图：在 setFrame:/setCenter:/setBounds: 的参数进入系统 setter
-// 之前就替换为目标值，系统用改过的值完成自己的布局——没有二次写入，
-// 也就没有拉锯和抖动。定位箭头本体显示/消失仍由系统定位状态决定。
+static void BCIRefresh(void) {
+    BOOL leavingDebug = NO;
+    BOOL pin = BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
+    BCIDebugPinTimerStart();
+    for (UIView *view in BCIndicatorViews.allObjects) {
+        BCIndicatorState *state = BCIState(view);
+        if (!pin && state.wasPinned) leavingDebug = YES;
+        BCIApply(view);
+    }
+    if (leavingDebug) BCIRefreshLocationData();
+}
+static NSDictionary *BCILocationItem(void) {
+    NSDictionary *config = [BCDefaults() dictionaryForKey:@"customtmindicator"];
+    if (![config[@"enable"] boolValue] || ![config[@"items"] isKindOfClass:NSArray.class]) return nil;
+    for (id entry in config[@"items"]) {
+        if ([entry isKindOfClass:NSDictionary.class] && [entry[@"id"] isEqual:@"location"]) return entry;
+    }
+    return nil;
+}
+// Only a single PNG file inside this installation's preference bundle is accepted.
+static UIImage *BCILocationPNG(NSString *name) {
+    if (![name.pathExtension.lowercaseString isEqual:@"png"] || ![name.lastPathComponent isEqual:name]) return nil;
+    Dl_info info = {0};
+    if (!dladdr((const void *)&BCIndicatorStateKey, &info) || !info.dli_fname) return nil;
+    NSString *root = [NSString stringWithUTF8String:info.dli_fname];
+    for (int i=0; i<3; i++) root = root.stringByDeletingLastPathComponent;
+    NSString *folder = [root stringByAppendingPathComponent:@"PreferenceBundles/BarCraftPreference.bundle/icons"];
+    NSString *path = [folder stringByAppendingPathComponent:name];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![[fm attributesOfItemAtPath:folder error:NULL][NSFileType] isEqual:NSFileTypeDirectory]) return nil;
+    NSDictionary *attrs = [fm attributesOfItemAtPath:path error:NULL];
+    if (![attrs[NSFileType] isEqual:NSFileTypeRegular] || [attrs fileSize] > 4194304) return nil;
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (data.length < 33 || data.length > 4194304) return nil;
+    const uint8_t *bytes = data.bytes;
+    if (memcmp(bytes, "\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR", 16) != 0) return nil;
+    uint32_t w = CFSwapInt32BigToHost(((const uint32_t *)bytes)[4]);
+    uint32_t h = CFSwapInt32BigToHost(((const uint32_t *)bytes)[5]);
+    if (!w || !h || w > 1024 || h > 1024) return nil;
+    return [UIImage imageWithData:data];
+}
+static UIImage *BCILocationImage(BCIndicatorState *s, BOOL debugPin) {
+    UIImage *original = s.nativeImage;
+    if (!BCILocationFeatureActive()) {
+        s.customImageCacheKey = nil;
+        s.customImageCache = nil;
+        return original;
+    }
+    if (!original && debugPin) {
+        original = s.lastSystemImage;
+        if (!original) {
+            if (!s.debugSymbol) s.debugSymbol = [UIImage systemImageNamed:@"location.fill"];
+            original = s.debugSymbol; // Preview only, never recorded as UIKit input.
+        }
+    }
+    if (!original) return nil;
+    NSDictionary *entry = BCILocationItem();
+    NSString *name = entry[@"fakeicon"];
+    if (![name isKindOfClass:NSString.class] || !name.length || name.length > 256) {
+        s.customImageCacheKey = nil;
+        s.customImageCache = nil;
+        return original;
+    }
+    BOOL keep = [entry[@"keepcolor"] boolValue];
+    NSString *key = [NSString stringWithFormat:@"%d:%@",keep,name];
+    BOOL retryPNG = !s.customImageCache && [name containsString:@"png:"] &&
+        NSProcessInfo.processInfo.systemUptime - s.pngCheckedAt > 2.0;
+    if (retryPNG || ![s.customImageCacheKey isEqual:key]) {
+        s.pngCheckedAt = NSProcessInfo.processInfo.systemUptime;
+        UIImage *icon = nil;
+        for (NSString *part in [name componentsSeparatedByString:@","]) {
+            NSString *n = [part stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (!n.length) continue;
+            icon = [n hasPrefix:@"png:"] ? BCILocationPNG([n substringFromIndex:4]) : [UIImage systemImageNamed:n];
+            if (icon) break;
+        }
+        s.customImageCache = [icon imageWithRenderingMode:keep ? UIImageRenderingModeAlwaysOriginal : UIImageRenderingModeAlwaysTemplate];
+        s.customImageCacheKey = key;
+    }
+    return s.customImageCache ?: original;
+}
 static BOOL BCILocationFeatureActive(void) {
     return BCBool(@"timeCustomStyle", YES) && BCBool(@"timeShowSystemIcons", NO);
 }
@@ -595,40 +693,37 @@ static CGPoint BCILocationTarget(BCIndicatorState *s, CGPoint native) {
         if (isfinite(point.x)) target.x = point.x;
         if (isfinite(point.y)) target.y = point.y;
     }
-    NSDictionary *iconConfig = [BCDefaults() dictionaryForKey:@"customtmindicator"];
-    if ([iconConfig[@"enable"] boolValue] && [iconConfig[@"items"] isKindOfClass:NSArray.class]) {
-        for (NSDictionary *item in iconConfig[@"items"]) {
-            if ([item isKindOfClass:NSDictionary.class] && [item[@"id"] isEqual:@"location"]) {
-                target.x += [item[@"iconoffsetx"] doubleValue];
-                target.y += [item[@"iconoffsety"] doubleValue];
-                break;
-            }
-        }
-    }
+    NSDictionary *item = BCILocationItem();
+    if ([item[@"iconoffsetx"] respondsToSelector:@selector(doubleValue)]) target.x += [item[@"iconoffsetx"] doubleValue];
+    if ([item[@"iconoffsety"] respondsToSelector:@selector(doubleValue)]) target.y += [item[@"iconoffsety"] doubleValue];
     return target;
 }
+static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint native) {
+    UIView *parent = view.superview;
+    if (!parent || !view.window) return native;
+    CGPoint win = [parent convertPoint:native toView:view.window];
+    CGPoint target = [parent convertPoint:BCILocationTarget(s, win) fromView:view.window];
+    return isfinite(target.x) && isfinite(target.y) ? target : native;
+}
 static CGFloat BCILocationSide(BOOL *customSize) {
-    *customSize = NO;
-    NSDictionary *iconConfig = [BCDefaults() dictionaryForKey:@"customtmindicator"];
-    if ([iconConfig[@"enable"] boolValue] && [iconConfig[@"items"] isKindOfClass:NSArray.class]) {
-        for (NSDictionary *item in iconConfig[@"items"]) {
-            if ([item isKindOfClass:NSDictionary.class] && [item[@"id"] isEqual:@"location"]) {
-                *customSize = [item[@"customsize"] boolValue];
-                return [item[@"iconsize"] respondsToSelector:@selector(doubleValue)]
-                    ? [item[@"iconsize"] doubleValue] : 0.0;
-            }
-        }
-    }
-    return 0.0;
+    NSDictionary *item = BCILocationItem();
+    *customSize = [item[@"customsize"] boolValue];
+    return [item[@"iconsize"] respondsToSelector:@selector(doubleValue)] ? [item[@"iconsize"] doubleValue] : 0;
 }
 static void BCILocationDebugBorder(UIView *view) {
-    if (BCBool(@"bcIndicatorDebugBorder", NO)) {
-        view.layer.cornerRadius = 2.0;
-        view.layer.borderWidth = 1.5;
-        view.layer.borderColor = [UIColor colorWithRed:1.0 green:0.1 blue:0.1 alpha:1.0].CGColor;
+    BCIndicatorState *s = BCIState(view);
+    BOOL on = s.location && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
+    if (on == s.hasBorder) return;
+    if (on) {
+        s.savedBorderWidth = view.layer.borderWidth;
+        s.savedBorderColor = view.layer.borderColor ? [UIColor colorWithCGColor:view.layer.borderColor] : nil;
+        view.layer.borderWidth = 1;
+        view.layer.borderColor = UIColor.redColor.CGColor;
     } else {
-        view.layer.borderWidth = 0.0;
+        view.layer.borderWidth = s.savedBorderWidth;
+        view.layer.borderColor = s.savedBorderColor.CGColor;
     }
+    s.hasBorder = on;
 }
 static NSTimer *BCIDebugPinTimer = nil;
 static void BCIDebugPinTimerStart(void) {
@@ -681,11 +776,49 @@ static CGSize BCILocationSize(CGSize native) {
         return CGSizeMake(native.width * sx, native.height * sy);
     return native;
 }
+// A settings change may arrive without any UIKit layout callback. Always derive
+// from the last system input, never the transformed view's current size/center.
+static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
+    BOOL active = BCILocationFeatureActive();
+    BOOL debugPin = active && BCBool(@"bcIndicatorDebugBorder", NO) && view.window && !view.window.hidden;
+    BOOL restoring = s.geometryActive || s.wasPinned || s.hasBorder;
+    if (!active && !restoring) return;
+    if (debugPin && !BCIDebugPinTimer) BCIDebugPinTimerStart();
+    UIImageView *iv = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
+    UIImage *image = BCILocationImage(s, debugPin);
+    if (iv && iv.image != image) iv.image = image;
+    if (s.wasPinned && s.layoutParent != view.superview) BCILocationPinAncestors(view, NO);
+    s.layoutParent = view.superview;
+    if (debugPin || s.wasPinned) {
+        BOOL hidden = debugPin ? NO : s.systemHidden;
+        if (view.hidden != hidden) view.hidden = hidden;
+        BCILocationPinAncestors(view, debugPin);
+    }
+    s.wasPinned = debugPin;
+    BCILocationDebugBorder(view);
+    if (view.window || !active) {
+        CGPoint center = active ? BCILocationCenter(view, s, s.nativeCenter) : s.nativeCenter;
+        CGRect bounds = s.nativeBounds;
+        if (active) {
+            CGSize base = bounds.size;
+            if (debugPin && (base.width <= 0 || base.height <= 0)) base = image.size;
+            CGSize size = BCILocationSize(base);
+            if (isfinite(size.width) && isfinite(size.height) && size.width > 0.5 && size.height > 0.5) bounds.size = size;
+        }
+        if (!CGRectEqualToRect(view.bounds, bounds)) view.bounds = bounds;
+        if (!CGPointEqualToPoint(view.center, center)) view.center = center;
+        if (active && view.window && !view.window.hidden) {
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ image=%d override=%d pin=%d hidden=%d preview=%d",
+                view.window, view, NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
+                NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
+                image != nil, image != nil && image == s.customImageCache, debugPin, s.systemHidden, image != nil && image == s.debugSymbol];
+            if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
+        } else s.lastDiag = nil;
+    }
+    s.geometryActive = active;
+}
 %hook _UIStatusBarImageView
-// setFrame:：先记录系统给的原生几何，再把参数替换为目标值交给 %orig。
-// 绝对坐标语义在 window 坐标系换算（各状态栏实例容器原点不同，
-// 直接用容器坐标会让滑块值落在栏外），换算方式 = 目标窗口点 - 原生窗口点，
-// delta 加到传入参数上，系统用改过的参数完成自己的布局。
+// Convert the native midpoint through the actual window, including scaled parents.
 - (void)setFrame:(CGRect)frame {
     BCIndicatorState *s = BCIState(self);
     if (!s || s.applying) { %orig(frame); return; }
@@ -698,15 +831,8 @@ static CGSize BCILocationSize(CGSize native) {
         BCIApply(self);
         return;
     }
-    // _UIStatusBarImageView 是前向声明类，superview 走消息发送取。
-    UIView *container = BCIGet(self, @"superview");
-    CGPoint nativeWin = container ? [container convertPoint:nativeMid toView:nil] : nativeMid;
-    CGPoint targetWin = BCILocationTarget(s, nativeWin);
-    CGPoint targetMid = nativeMid;
-    if (isfinite(targetWin.x) && isfinite(targetWin.y) && isfinite(nativeWin.x) && isfinite(nativeWin.y)) {
-        targetMid.x += targetWin.x - nativeWin.x;
-        targetMid.y += targetWin.y - nativeWin.y;
-    }
+    s.geometryActive = YES;
+    CGPoint targetMid = BCILocationCenter((UIView *)self, s, nativeMid);
     CGSize size = BCILocationSize(frame.size);
     if (isfinite(size.width) && isfinite(size.height) && size.width > 0.5 && size.height > 0.5) {
         // 尺寸改变后仍以目标中心为准（origin = 中心 - size/2）
@@ -732,14 +858,8 @@ static CGSize BCILocationSize(CGSize native) {
         BCIApply(self);
         return;
     }
-    UIView *container = BCIGet(self, @"superview");
-    CGPoint nativeWin = container ? [container convertPoint:center toView:nil] : center;
-    CGPoint targetWin = BCILocationTarget(s, nativeWin);
-    CGPoint target = center;
-    if (isfinite(targetWin.x) && isfinite(targetWin.y) && isfinite(nativeWin.x) && isfinite(nativeWin.y)) {
-        target.x += targetWin.x - nativeWin.x;
-        target.y += targetWin.y - nativeWin.y;
-    }
+    s.geometryActive = YES;
+    CGPoint target = BCILocationCenter((UIView *)self, s, center);
     if (!isfinite(target.x) || !isfinite(target.y)) { %orig(center); return; }
     BCILocationDebugBorder(self);
     s.applying = YES;
@@ -755,6 +875,7 @@ static CGSize BCILocationSize(CGSize native) {
         BCIApply(self);
         return;
     }
+    s.geometryActive = YES;
     CGSize size = BCILocationSize(bounds.size);
     if (isfinite(size.width) && isfinite(size.height) && size.width > 0.5 && size.height > 0.5)
         bounds.size = size;
@@ -765,18 +886,14 @@ static CGSize BCILocationSize(CGSize native) {
 - (void)setImage:(UIImage *)image {
     BCIndicatorState *s = BCIState(self);
     if (!s || s.applying) { %orig(image); return; }
-    // 系统在定位停用时会清空图标；保留最后一次捕获的原生箭头，
-    // 调试固定显示时用它兜底（没有就用 SF location.fill）。
-    if (image) {
-        s.nativeImage = image;
-        if (s.nativeBounds.size.width <= 0 || s.nativeBounds.size.height <= 0)
-            s.nativeBounds = CGRectMake(0, 0, image.size.width, image.size.height);
-    }
-    BOOL debugPin = BCILocationIntercept(s) && BCBool(@"bcIndicatorDebugBorder", NO);
-    if (debugPin && !image) {
-        UIImage *fallback = s.nativeImage;
-        if (!fallback && @available(iOS 13.0, *)) fallback = [UIImage systemImageNamed:@"location.fill"];
-        if (fallback) image = fallback;
+    // Remember nil as well: leaving debug must not revive a stale location image.
+    s.nativeImage = image;
+    if (image) s.lastSystemImage = image;
+    if (BCILocationIntercept(s)) {
+        UIWindow *window = ((UIView *)self).window;
+        BOOL debugPin = window && !window.hidden && BCBool(@"bcIndicatorDebugBorder", NO);
+        image = BCILocationImage(s, debugPin);
+        s.geometryActive = YES;
     }
     s.applying = YES;
     @try { %orig(image); } @finally { s.applying = NO; }
@@ -791,11 +908,14 @@ static CGSize BCILocationSize(CGSize native) {
 }
 - (void)setHidden:(BOOL)hidden {
     BCIndicatorState *s = BCIState(self);
-    // 调试模式强制显示本体（系统在定位停用时会 hidden=YES）；
-    // 非调试只放行系统意图，"有定位才显示"由系统自己控制。
-    BOOL debugPin = s && !s.applying && s.location && BCILocationFeatureActive()
-        && BCBool(@"bcIndicatorDebugBorder", NO);
-    if (debugPin && hidden) { %orig(NO); return; }
+    if (s.location && !s.applying) {
+        s.systemHidden = hidden;
+        UIView *v = (UIView *)self;
+        if (v.window && !v.window.hidden && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO)) {
+            s.wasPinned = YES;
+            hidden = NO;
+        }
+    }
     %orig(hidden);
 }
 %end
@@ -1816,7 +1936,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.81 native param intercept (per original deb 0x12430); dylib loaded");
+    BCLog("hook build: 1.6.82 native param intercept + live location editor; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
