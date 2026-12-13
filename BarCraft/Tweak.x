@@ -738,20 +738,34 @@ static void BCIApply(UIView *view) {
     s.applying = YES;
     @try {
         if (s.location && !s.selected && BCOwningBar(view)) {
-            BOOL enabled = BCILocationFeatureActive() && s.nativeImage && !s.systemHidden && s.systemAlpha > 0.01;
+            // v1.6.90: 只搬位置。图片样式与显隐完全交还系统 —— 不再因为
+            // systemHidden/image 缺失而跳过几何,也不在这里强制显示图标。
+            BOOL active = BCILocationFeatureActive();
             CGPoint native = s.nativeCenter;
-            if (enabled) {
+            if (active) {
                 CGPoint base = BCINativePoint(view, s, s.nativeCenter);
                 native = BCILocationCenter(view, s, base);
             }
             CGSize size = s.nativeBounds.size;
-            if (enabled && size.width > 0 && size.height > 0) size = BCILocationSize(size);
+            if (active && size.width > 0 && size.height > 0) size = BCILocationSize(size);
             if (size.width > 0 && size.height > 0 && isfinite(size.width) && isfinite(size.height)) {
                 CGRect b = view.bounds; b.size = size;
                 if (!CGRectEqualToRect(view.bounds,b)) view.bounds=b;
             }
             if (isfinite(native.x) && isfinite(native.y) && !CGPointEqualToPoint(view.center,native)) view.center=native;
-            s.adjusted = enabled;
+            s.adjusted = active;
+            // 常驻诊断: 记录系统是否真的把原生定位视图设为可见, 用于确认
+            // "天气app里该显示却没显示" 到底是系统行为还是接管残留。
+            if (active && view.window && !view.window.hidden && BCOwningBar(view)) {
+                UIImageView *diagIV = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
+                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f window=%d",
+                    view, s.locationRole ?: @"?",
+                    NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
+                    NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
+                    NSStringFromCGSize(view.bounds.size), diagIV.image != nil, diagIV.tintColor,
+                    s.systemHidden, s.systemAlpha, view.hidden, view.alpha, view.window != nil];
+                if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
+            }
             return;
         }
         BOOL custom = BCBool(@"timeCustomStyle", YES);
@@ -974,7 +988,9 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
     UIView *bar = BCOwningBar(view);
     if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds))) return native;
     CGPoint base = [parent convertPoint:native toView:bar];
-    if (BCBool(@"timeAutoFit", NO) && !s.selected && s.nativeImage && !s.systemHidden && s.systemAlpha > 0.01) {
+    // v1.6.90: 锚点缓存只看几何有效性, 不看显隐/图片。系统在隐藏阶段给出的
+    // 原生坐标同样有效, 缓存下来定位激活时才有正确基准。
+    if (BCBool(@"timeAutoFit", NO) && !s.selected) {
         // Cache only a native point in bar space, never window animation coordinates.
         if (base.x > 30 && CGRectContainsPoint(bar.bounds, base)) {
             s.nativeAnchor = base;
@@ -1203,16 +1219,19 @@ static void BCIRememberOutput(UIView *v, BCIndicatorState *s, BOOL point, BOOL s
 static CGPoint BCILocationBase(UIView *v, BCIndicatorState *s, BOOL pin, CGSize *size) {
     UIView *bar = BCOwningBar(v), *parent = v.superview;
     if (!bar || !parent) return s.nativeCenter;
-    if (!s.selected && (!s.nativeImage || s.systemHidden || s.systemAlpha <= 0.01)) return s.nativeCenter;
+    // v1.6.90: 显隐交给系统, 位置照搬。系统隐藏时也要把原生几何记下来,
+    // 否则定位激活的那一刻没有可用基准, 图标就停在错误位置/不出现。
     BCLocationLayout *layout = BCLayout(bar);
     CGPoint p = [parent convertPoint:s.nativeCenter toView:bar];
+    // v1.6.90: 记录原生基准不再要求 image/visible。尺寸有效、点落在栏内即可,
+    // 这样冷启动和定位刚激活时也能拿到基准, 显隐仍由系统掌握。
     BOOL valid = !s.borrowed && !CGRectIsEmpty(s.nativeBounds) && p.x > 0 && p.y > 0 &&
-        CGRectContainsPoint(bar.bounds, p) && s.nativeImage && !s.systemHidden && s.systemAlpha > 0.01;
+        CGRectContainsPoint(bar.bounds, p);
     if (valid) {
         layout.nativePoint = p;
         layout.nativeSize = s.nativeBounds.size;
         layout.hasNative = YES;
-        layout.systemImage = s.nativeImage;
+        layout.systemImage = s.nativeImage ?: layout.systemImage;
     } else if (pin) {
         if (layout.hasNative) {
             *size = layout.nativeSize;
@@ -2473,7 +2492,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.89 native location geometry + debug-only borrowing + native style; dylib loaded");
+    BCLog("hook build: 1.6.90 native location geometry + system-owned visibility/style; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
