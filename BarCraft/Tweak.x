@@ -698,7 +698,8 @@ static CGSize BCILocationSize(CGSize native) {
         BCIApply(self);
         return;
     }
-    UIView *container = self.superview;
+    // _UIStatusBarImageView 是前向声明类，superview 走消息发送取。
+    UIView *container = BCIGet(self, @"superview");
     CGPoint nativeWin = container ? [container convertPoint:nativeMid toView:nil] : nativeMid;
     CGPoint targetWin = BCILocationTarget(s, nativeWin);
     CGPoint targetMid = nativeMid;
@@ -731,7 +732,7 @@ static CGSize BCILocationSize(CGSize native) {
         BCIApply(self);
         return;
     }
-    UIView *container = self.superview;
+    UIView *container = BCIGet(self, @"superview");
     CGPoint nativeWin = container ? [container convertPoint:center toView:nil] : center;
     CGPoint targetWin = BCILocationTarget(s, nativeWin);
     CGPoint target = center;
