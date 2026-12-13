@@ -86,6 +86,14 @@ static NSString *BCString(NSString *key, NSString *def) {
 // 跑飞钳制在滑块事件后的短窗口内豁免, 其余时间只拦远超滑块量程的污染跳变。
 static CFTimeInterval BCLastPrefsChangeAt = 0;
 
+// v1.6.98: 全局可信原生点。hook68 天气阶段实锤: 桌面 bar 的实例 native={88,25.7}
+// center={335} 正常(电池下), 同刻天气 bar 的实例 native={540,25.7} center={787}
+// 以及过渡实例 native={2712,0} —— 图标被甩出屏幕, 天气里就"不显示"。
+// 原版是常驻自绘层所以跨窗口永远正常; 我们搬移各窗口的系统 view, 必须把
+// 污染原生点挡掉: 只有落在状态栏合理带内的原生点才可信并全局共享。
+static CGPoint BCGoodNativePoint = {0, 0};
+static BOOL BCHasGoodNativePoint = NO;
+
 static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
     if (hex.length == 0 || [hex characterAtIndex:0] != '#') return fallback;
     NSString *s = [hex substringFromIndex:1];
@@ -1014,6 +1022,18 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
     UIView *bar = BCOwningBar(view);
     if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds))) return native;
     CGPoint base = [parent convertPoint:native toView:bar];
+    // v1.6.98: 原生点污染过滤(先于 anchor 缓存)。系统原生定位点应在状态栏带内
+    // (hook68 实测健康值 ~{86-88, 25}); 540/2712 这类值是布局污染, 会把图标
+    // 甩到屏幕外。可信点全局共享, 污染实例直接采用, 保证天气等新窗口的
+    // 实例与桌面落在同一位置。
+    if (isfinite(base.x) && isfinite(base.y) && base.x > 5 && base.x < 520 && base.y > -10 && base.y < 120) {
+        BCGoodNativePoint = base;
+        BCHasGoodNativePoint = YES;
+    } else if (BCHasGoodNativePoint) {
+        base = BCGoodNativePoint;
+    } else {
+        return native;
+    }
     // v1.6.90: 锚点缓存只看几何有效性, 不看显隐/图片。系统在隐藏阶段给出的
     // 原生坐标同样有效, 缓存下来定位激活时才有正确基准。
     if (BCBool(@"timeAutoFit", NO) && !s.selected) {
@@ -2574,7 +2594,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.97 SHOW_NAV_ICON persistence: always-visible blue location icon (location.fill fallback); dylib loaded");
+    BCLog("hook build: 1.6.98 global sane native point filter (weather-bar instances no longer flung offscreen); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
