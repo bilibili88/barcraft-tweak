@@ -370,7 +370,7 @@
 			<key>default</key>
 			<false/>
 			<key>detail</key>
-			<string>在调整显示系统图标位置大小时建议打开此选项,能够精确显示边框</string>
+			<string>在调整显示系统图标位置大小时建议打开此选项,能够精确显示边框;调试期间定位图标会固定显示,调试完关闭后仅在定位启用时显示</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>timeShowSystemIcons</key>
@@ -1156,7 +1156,7 @@
 			<key>default</key>
 			<false/>
 			<key>detail</key>
-			<string>在调整显示系统图标位置大小时建议打开此选项,能够精确显示边框</string>
+			<string>在调整显示系统图标位置大小时建议打开此选项,能够精确显示边框;调试期间定位图标会固定显示,调试完关闭后仅在定位启用时显示</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>timeShowSystemIcons</key>

@@ -563,10 +563,18 @@ static void BCIApply(UIView *view) {
             }
             if (desired && imageView.image != desired) imageView.image = desired;
         }
-        BOOL hide = custom && !show && s.location;
+        // 调试模式（显示调试边框开启）期间固定显示定位图标，不受系统定位状态
+        // 影响避免天气取完定位箭头就消失、调试被打断；关闭调试开关后恢复
+        // "有定位才显示"的原生行为。
+        BOOL debugPin = BCBool(@"bcIndicatorDebugBorder", NO);
+        BOOL hide = custom && !show && s.location && !debugPin;
         if (hide && !s.hiddenByUs) { s.nativeHidden = view.hidden; s.hiddenByUs = YES; }
         if (hide) view.hidden = YES;
         else if (s.hiddenByUs) { s.hiddenByUs = NO; view.hidden = s.nativeHidden; }
+        if (debugPin && s.location && active) {
+            if (view.hidden) view.hidden = NO;
+            if (![view isKindOfClass:UIImageView.class]) view.hidden = NO;
+        }
         // hook44 排查：时间左右漂移来自系统前置 item 插入/移除；定位图标看不到时
         // 需要它的最终 center/bounds/hidden/image 证据。仅在变化时写日志，避免刷屏。
         if (s.location) {
@@ -682,7 +690,9 @@ static void BCIUpdateDebugOverlay(UIView *view, BCIndicatorState *s) {
 - (void)setImage:(UIImage *)image {
     BCIndicatorState *s = BCIState(self);
     if (!s || s.applying) { %orig(image); return; }
-    s.nativeImage = image;
+    // 系统在定位停用时会清空图标；保留最后一次捕获的原生箭头，
+    // 调试固定显示时可以用它恢复。
+    if (image) s.nativeImage = image;
     if (image && (s.nativeBounds.size.width <= 0 || s.nativeBounds.size.height <= 0))
         s.nativeBounds = CGRectMake(0, 0, image.size.width, image.size.height);
     s.applying = YES;
@@ -718,7 +728,10 @@ static void BCIUpdateDebugOverlay(UIView *view, BCIndicatorState *s) {
     BCIndicatorState *s = BCIState(self);
     if (s && !s.applying) {
         s.nativeHidden = hidden;
-        if (BCBool(@"timeCustomStyle",YES) && !BCBool(@"timeShowSystemIcons",NO) && s.location) {
+        if (BCBool(@"bcIndicatorDebugBorder",NO) && s.location) {
+            // 调试固定显示：系统因定位停用而隐藏箭头时保持可见。
+            hidden = NO;
+        } else if (BCBool(@"timeCustomStyle",YES) && !BCBool(@"timeShowSystemIcons",NO) && s.location) {
             s.hiddenByUs = YES; hidden = YES;
         }
     }
@@ -1742,7 +1755,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.75 adaptive indicator y offset from native center; dylib loaded");
+    BCLog("hook build: 1.6.76 debug pinned location icon; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
