@@ -450,6 +450,8 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
     "BCIndicator original 0x164c0: indicatorpoint indicatoradppos indicatorscale lcoffsetx enablelcoffsety lcoffsety customtmindicator iconoffsetx iconoffsety iconsize location.fill";
 @interface BCIndicatorState : NSObject
 @property(nonatomic) CGPoint nativeCenter;
+@property(nonatomic) CGPoint nativeWindowPoint;
+@property(nonatomic) BOOL nativeWindowCaptured;
 @property(nonatomic) CGRect nativeBounds;
 @property(nonatomic) CGAffineTransform nativeTransform;
 @property(nonatomic) BOOL applying;
@@ -495,12 +497,32 @@ static void BCIApply(UIView *view) {
             NSString *key = adaptive ? @"indicatoradppos" : @"indicatorpoint";
             CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,0}" : @"{70,20}"));
             CGRect scale = CGRectFromString(BCString(@"indicatorscale",@"{{1,1},{50,0}}"));
-            if (isfinite(point.x) && isfinite(point.y)) {
-                center.x = adaptive ? center.x + point.x : point.x;
-                // hook45/46/48 实测：本机图标容器原点比状态栏文字行低约 48pt，
-                // 原包自适应 y 绝对值({0,20})在 BarCraft 坐标系里永远落在栏外。
-                // 改为相对原生中心偏移：Y=0 即原生高度（与时间同一行），保证可见。
-                center.y = adaptive ? center.y + point.y : point.y;
+            // hook50/51：各状态栏实例的 item 容器原点不同（实测箭头被放到
+            // window(113,80)），容器内坐标永远对不准。统一改用 window 坐标：
+            // 先捕获系统原生箭头的屏幕位置作锚点，自适应=锚点+滑块偏移，
+            // 非自适应=绝对状态栏坐标（window 顶部）。捕获前（首帧 0 尺寸）
+            // 不写几何，避免把图标拽到左上角。
+            BOOL haveNativeWindow = NO;
+            CGPoint desired = CGPointZero;
+            if (view.window && CGRectGetWidth(view.frame) > 0.5) {
+                if (!s.nativeWindowCaptured) {
+                    s.nativeWindowPoint = [view.superview convertPoint:view.center toView:view.window];
+                    s.nativeWindowCaptured = YES;
+                }
+                desired = s.nativeWindowPoint;
+                haveNativeWindow = YES;
+            }
+            if (haveNativeWindow) {
+                if (adaptive) {
+                    if (isfinite(point.x) && isfinite(point.y)) {
+                        desired.x += point.x;
+                        desired.y += point.y;
+                    }
+                } else {
+                    desired = CGPointMake(
+                        isfinite(point.x) ? point.x : desired.x,
+                        isfinite(point.y) ? point.y : desired.y);
+                }
             }
             NSDictionary *iconConfig = [BCDefaults() dictionaryForKey:@"customtmindicator"];
             NSDictionary *locationConfig = nil;
@@ -510,8 +532,10 @@ static void BCIApply(UIView *view) {
                 }
             }
             if (s.location && locationConfig) {
-                center.x += [locationConfig[@"iconoffsetx"] doubleValue];
-                center.y += [locationConfig[@"iconoffsety"] doubleValue];
+                if (haveNativeWindow) {
+                    desired.x += [locationConfig[@"iconoffsetx"] doubleValue];
+                    desired.y += [locationConfig[@"iconoffsety"] doubleValue];
+                }
                 NSString *override = [locationConfig[@"fakeicon"] isKindOfClass:NSString.class] &&
                     [locationConfig[@"fakeicon"] length] ? locationConfig[@"fakeicon"] : locationConfig[@"icon"];
                 s.customIconName = [[override componentsSeparatedByString:@","] firstObject];
@@ -535,6 +559,10 @@ static void BCIApply(UIView *view) {
                     bounds.size.width *= sx;
                     bounds.size.height *= sy;
                 }
+            }
+            if (haveNativeWindow && view.superview) {
+                CGPoint superviewCenter = [view.superview convertPoint:desired fromView:view.window];
+                if (isfinite(superviewCenter.x) && isfinite(superviewCenter.y)) center = superviewCenter;
             }
         } else if (!custom) {
             center.x += BCDouble(@"lcoffsetx",0);
@@ -597,9 +625,10 @@ static void BCIApply(UIView *view) {
         // 需要它的最终 center/bounds/hidden/image 证据。仅在变化时写日志，避免刷屏。
         if (s.location) {
             UIImageView *iv = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
-            NSString *diag = [NSString stringWithFormat:@"final center=%@ bounds=%@ hidden=%d image=%@",
+            NSString *diag = [NSString stringWithFormat:@"final center=%@ bounds=%@ hidden=%d image=%@ anchor=%@",
                 NSStringFromCGPoint(view.center), NSStringFromCGRect(view.bounds),
-                view.hidden, iv.image ? NSStringFromCGSize(iv.image.size) : @"nil"];
+                view.hidden, iv.image ? NSStringFromCGSize(iv.image.size) : @"nil",
+                s.nativeWindowCaptured ? NSStringFromCGPoint(s.nativeWindowPoint) : @"uncaptured"];
             if (![s.lastDiag isEqualToString:diag]) {
                 s.lastDiag = diag;
                 BCLog([[NSString stringWithFormat:@"location icon apply: %@ %@ custom=%d show=%d adppos=%@ scale=%@",
@@ -1782,7 +1811,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.78 debug pin timer and per-instance borders; dylib loaded");
+    BCLog("hook build: 1.6.79 window-space icon anchor and offsets; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
