@@ -20,6 +20,7 @@
 #import <unistd.h>
 #import <dlfcn.h>
 #import <string.h>
+#import <stdlib.h>
 #import "BCCleaner.h"
 
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
@@ -342,6 +343,20 @@ static UIColor *BCEffectiveTextColor(UILabel *source) {
 @property(nonatomic, assign) CGSize textShadowOffset;
 @property(nonatomic, assign) CGFloat textShadowRadius;
 @end
+// Drawing and collision use exactly the same CoreText line breaks and baseline.
+static CTFrameRef BCCreateTimeFrame(NSAttributedString *text, CGSize size, CGFloat *flipY) {
+    CTFramesetterRef setter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text);
+    CGSize measured = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL,
+        CGSizeMake(size.width, CGFLOAT_MAX), NULL);
+    CGFloat height = MAX(size.height, ceil(measured.height));
+    *flipY = height + MAX(0, (size.height - ceil(measured.height)) * 0.5);
+    CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, size.width, height), NULL);
+    CTFrameRef frame = CTFramesetterCreateFrame(setter, CFRangeMake(0, 0), path, NULL);
+    CGPathRelease(path);
+    CFRelease(setter);
+    return frame;
+}
+static CGRect BCTimeAvoidLocation(UILabel *source, NSAttributedString *text, CGRect target, CGFloat *shift);
 @implementation BCTimeCanvas
 - (void)drawRect:(CGRect)rect {
     NSAttributedString *text = self.styledText;
@@ -354,22 +369,15 @@ static UIColor *BCEffectiveTextColor(UILabel *source) {
     if (self.textShadowColor && self.textShadowColor.CGColor)
         CGContextSetShadowWithColor(context, self.textShadowOffset,
                                     self.textShadowRadius, self.textShadowColor.CGColor);
-    CTFramesetterRef setter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text);
-    CGSize measured = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL,
-        CGSizeMake(self.bounds.size.width, CGFLOAT_MAX), NULL);
-    CGFloat height = MAX(self.bounds.size.height, ceil(measured.height));
-    CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, self.bounds.size.width, height), NULL);
-    CTFrameRef frame = CTFramesetterCreateFrame(setter, CFRangeMake(0, 0), path, NULL);
+    CGFloat flipY;
+    CTFrameRef frame = BCCreateTimeFrame(text, self.bounds.size, &flipY);
     CGContextSaveGState(context);
     CGContextSetTextMatrix(context, CGAffineTransformIdentity);
-    CGFloat top = MAX(0, (self.bounds.size.height - ceil(measured.height)) * 0.5);
-    CGContextTranslateCTM(context, 0, height + top);
+    CGContextTranslateCTM(context, 0, flipY);
     CGContextScaleCTM(context, 1, -1);
     CTFrameDraw(frame, context);
     CGContextRestoreGState(context);
     CFRelease(frame);
-    CGPathRelease(path);
-    CFRelease(setter);
 }
 @end
 
@@ -385,6 +393,7 @@ static BOOL BCRemoveTimeCanvas(UILabel *source) {
     return YES;
 }
 
+static UIView *BCOwningBar(UIView *view);
 static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
     if ([objc_getAssociatedObject(source, &BCTimeViewKey) integerValue] != 1) return;
     if (!BCBool(@"timeCustomStyle", YES) || !source.superview || !source.window) {
@@ -419,12 +428,15 @@ static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
             x = CGRectGetMidX(source.frame) - w * 0.5;
         }
         CGRect target = CGRectMake(x, BCDouble(@"timeYOffset", 2), w, h);
+        BOOL avoid = BCBool(@"timeAutoFit", NO) && BCBool(@"timeShowSystemIcons", NO);
+        CGFloat shift = 0;
+        if (avoid) target = BCTimeAvoidLocation(source, text, target, &shift);
         if (!CGRectEqualToRect(canvas.frame, target)) canvas.frame = target;
-        if (source.window && BCBool(@"timeAutoFit", NO) && BCBool(@"timeShowSystemIcons", NO)) {
-            NSString *diag = [NSString stringWithFormat:@"time anchor: window=%p source=%p local=%@ nativeWin=%@ canvasWin=%@",
-                source.window, source, NSStringFromCGRect(source.frame),
+        if (source.window && avoid) {
+            NSString *diag = [NSString stringWithFormat:@"time anchor: window=%p source=%p baseX=%.2f shift=%.2f local=%@ nativeWin=%@ canvasWin=%@ bar=%p",
+                source.window, source, target.origin.x + shift, shift, NSStringFromCGRect(source.frame),
                 NSStringFromCGRect([source convertRect:source.bounds toView:source.window]),
-                NSStringFromCGRect([canvas convertRect:canvas.bounds toView:source.window])];
+                NSStringFromCGRect([canvas convertRect:canvas.bounds toView:source.window]), BCOwningBar(source)];
             if (![diag isEqual:canvas.lastLayoutDiag]) { canvas.lastLayoutDiag = diag; BCLog(diag.UTF8String); }
         } else canvas.lastLayoutDiag = nil;
         canvas.hidden = source.hidden;
@@ -468,6 +480,8 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic) BOOL hasBorder;
 @property(nonatomic) BOOL geometryActive;
 @property(nonatomic,weak) UIView *layoutParent;
+@property(nonatomic) CGPoint lastBarOutput;
+@property(nonatomic) BOOL hasBarOutput;
 @property(nonatomic) CGRect nativeBounds;
 @property(nonatomic) CGAffineTransform nativeTransform;
 @property(nonatomic) BOOL applying;
@@ -478,7 +492,16 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic,copy) NSString *customImageCacheKey;
 @property(nonatomic,strong) UIImage *debugSymbol;
 @property(nonatomic) NSTimeInterval pngCheckedAt;
-@property(nonatomic,strong) NSHashTable *pinnedAncestors;
+@property(nonatomic,weak) UIView *ownerBar;
+@property(nonatomic,weak) UIView *borrowedFrom;
+@property(nonatomic) NSUInteger originalIndex;
+@property(nonatomic) BOOL borrowed;
+@property(nonatomic) BOOL selected;
+@property(nonatomic) CGFloat systemAlpha;
+@property(nonatomic) CGPoint lastOutput;
+@property(nonatomic) CGSize lastSize;
+@property(nonatomic) BOOL hasOutput;
+@property(nonatomic) BOOL hasSize;
 @property(nonatomic,copy) NSString *lastDiag;
 @end
 @implementation BCIndicatorState
@@ -493,8 +516,211 @@ static id BCIGet(id obj, NSString *name) {
 static BCIndicatorState *BCIState(UIView *view) {
     return objc_getAssociatedObject(view, &BCIndicatorStateKey);
 }
+// One layout record per real bar, not per process/window (transition windows
+// can contain multiple bars). Store native coordinates in the bar's space.
+@interface BCLocationLayout : NSObject
+@property(nonatomic,weak) UIView *primary;
+@property(nonatomic,strong) UIView *pin;
+@property(nonatomic,strong) UIView *standby;
+@property(nonatomic) BOOL missingReported;
+@property(nonatomic) CGPoint nativePoint;
+@property(nonatomic) CGSize nativeSize;
+@property(nonatomic) CGSize barSize;
+@property(nonatomic) CGFloat anchor;
+@property(nonatomic) CGFloat rowY;
+@property(nonatomic) BOOL hasAnchor;
+@property(nonatomic) BOOL hasNative;
+@property(nonatomic) BOOL reserved;
+@property(nonatomic) BOOL estimated;
+@property(nonatomic) NSTimeInterval pendingSince;
+@property(nonatomic,strong) UIImage *systemImage;
+@end
+@implementation BCLocationLayout
+@end
+static char BCLayoutKey;
+static BCLocationLayout *BCLayout(UIView *bar) {
+    if (!bar) return nil;
+    BCLocationLayout *layout = objc_getAssociatedObject(bar, &BCLayoutKey);
+    if (!layout) {
+        layout = [BCLocationLayout new];
+        objc_setAssociatedObject(bar, &BCLayoutKey, layout, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!CGSizeEqualToSize(layout.barSize, bar.bounds.size)) {
+        layout.barSize = bar.bounds.size;
+        layout.hasAnchor = layout.hasNative = layout.reserved = layout.estimated = NO;
+        layout.pendingSince = 0;
+        layout.nativeSize = CGSizeZero;
+    }
+    return layout;
+}
+static UIView *BCOwningBar(UIView *view) {
+    for (UIView *p = view.superview; p; p = p.superview)
+        if ([p isKindOfClass:NSClassFromString(@"_UIStatusBar")]) return p;
+    return nil;
+}
+static CGRect BCVisibleRect(UIView *v) {
+    UIWindow *w = v.window;
+    if (!w || CGRectIsEmpty(v.bounds)) return CGRectNull;
+    CGRect r = [v convertRect:v.bounds toView:w];
+    for (UIView *p = v; p; p = p.superview) {
+        if (p.hidden || p.alpha <= 0.01 || p.layer.hidden || p.layer.opacity <= 0.01) return CGRectNull;
+        if (p.clipsToBounds || p == w) r = CGRectIntersection(r, [p convertRect:p.bounds toView:w]);
+    }
+    return r;
+}
+// Narrow phase: inspect alpha in the overlapping patch only. This bitmap is
+// never added to the view tree. Do not count borders, shadows or empty glyphs.
+static BOOL BCInkOverlapsIcon(CTFrameRef frame, CGFloat flipY, CGRect target,
+                              UIImageView *view, UIView *parent, CGRect patch) {
+    UIImage *image = view.image;
+    if (!image || CGRectIsEmpty(patch) || image.size.width <= 0 || image.size.height <= 0) return NO;
+    CGRect dst = [view convertRect:view.bounds toView:parent];
+    if (CGRectIsEmpty(dst)) return NO;
+    UIViewContentMode mode = view.contentMode;
+    if (mode == UIViewContentModeScaleAspectFit || mode == UIViewContentModeScaleAspectFill || mode == UIViewContentModeCenter) {
+        CGFloat sx = dst.size.width / image.size.width, sy = dst.size.height / image.size.height;
+        CGFloat k = mode == UIViewContentModeCenter ? 1 : (mode == UIViewContentModeScaleAspectFit ? MIN(sx,sy) : MAX(sx,sy));
+        CGSize size = CGSizeMake(image.size.width * k, image.size.height * k);
+        dst = CGRectMake(CGRectGetMidX(dst) - size.width/2, CGRectGetMidY(dst) - size.height/2, size.width, size.height);
+    }
+    patch = CGRectIntersection(patch, dst);
+    if (CGRectIsEmpty(patch)) return NO;
+    CGFloat scale = MAX(1, MIN(3, parent.window.screen.scale));
+    if (!isfinite(patch.size.width) || !isfinite(patch.size.height)) return NO;
+    scale = MIN(scale, 512.0 / MAX(patch.size.width, patch.size.height));
+    size_t w = (size_t)ceil(patch.size.width * scale), h = (size_t)ceil(patch.size.height * scale);
+    if (!w || !h || w > 513 || h > 513) return NO;
+    CGColorSpaceRef colors = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(NULL, w, h, 8, w*4, colors, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(colors);
+    if (!ctx) return NO;
+    uint8_t *pixels = CGBitmapContextGetData(ctx);
+    uint8_t *alpha = malloc(w*h);
+    if (!pixels || !alpha) { free(alpha); CGContextRelease(ctx); return NO; }
+    CGContextTranslateCTM(ctx, 0, h);
+    CGContextScaleCTM(ctx, scale, -scale);
+    CGContextTranslateCTM(ctx, -patch.origin.x, -patch.origin.y);
+    CGContextSaveGState(ctx);
+    CGContextClearRect(ctx, CGRectInset(patch, -1/scale, -1/scale));
+    CGContextClipToRect(ctx, patch);
+    CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
+    CGContextTranslateCTM(ctx, target.origin.x, target.origin.y + flipY);
+    CGContextScaleCTM(ctx, 1, -1);
+    CTFrameDraw(frame, ctx);
+    CGContextRestoreGState(ctx);
+    for (size_t i = 0; i < w*h; ++i) alpha[i] = pixels[4*i+3];
+    CGContextClearRect(ctx, CGRectInset(patch, -1/scale, -1/scale));
+    CGContextClipToRect(ctx, patch);
+    UIGraphicsPushContext(ctx);
+    [image drawInRect:dst];
+    UIGraphicsPopContext();
+    BOOL hit = NO;
+    for (size_t i = 0; i < w*h; ++i) {
+        if (alpha[i] > 8 && pixels[4*i+3] > 8) { hit = YES; break; }
+    }
+    free(alpha);
+    CGContextRelease(ctx);
+    return hit;
+}
+static CGRect BCTimeAvoidLocation(UILabel *source, NSAttributedString *text, CGRect target, CGFloat *shift) {
+    UIView *parent = source.superview, *bar = BCOwningBar(source);
+    if (!bar || CGRectIsEmpty(target) || !text.length || CGRectIsEmpty(source.bounds)) return target;
+    BCLocationLayout *layout = BCLayout(bar);
+    CGRect native = [source convertRect:source.bounds toView:bar];
+    CGFloat mid = CGRectGetMidX(native), row = CGRectGetMidY(native);
+    if (!isfinite(mid) || !isfinite(row) || mid <= 0 || mid >= bar.bounds.size.width || source.hidden || source.alpha <= 0.01) return target;
+    BOOL slot = NO;
+    NSMutableArray<UIImageView *> *icons = nil;
+    for (UIView *v in BCIndicatorViews.allObjects) {
+        BCIndicatorState *s = BCIState(v);
+        if (!s.location || v.window != source.window || BCOwningBar(v) != bar) continue;
+        if (s.nativeImage && !s.systemHidden && s.systemAlpha > 0.01 && !CGRectIsEmpty(s.nativeBounds) &&
+            (!s.borrowed || (s.borrowedFrom && [s.borrowedFrom isDescendantOfView:bar]))) slot = YES;
+        if (![v isKindOfClass:UIImageView.class]) continue;
+        UIImageView *iv = (UIImageView *)v;
+        if (!iv.image || iv.image == s.debugSymbol || CGRectIsEmpty(BCVisibleRect(iv))) continue;
+        if (!icons) icons = [NSMutableArray array];
+        [icons addObject:iv];
+    }
+    // hook53: 62.83 -> 52.50 while the 9.4pt arrow is 16.33pt BELOW the
+    // canvas. Learn the unreserved center before a transition, never from
+    // canvas.frame. Discard it for unrelated row/size or large layout changes.
+    CGFloat limit = MAX(16, layout.nativeSize.width + 8);
+    BOOL valid = layout.hasAnchor && fabs(row - layout.rowY) < 1.0 && fabs(mid - layout.anchor) <= limit;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    CGFloat delta = layout.anchor - mid;
+    BOOL pending = valid && !slot && delta > 0.5 && (layout.reserved || delta >= 3);
+    if (!pending) layout.pendingSince = 0;
+    else if (layout.pendingSince == 0) {
+        // Time and icon setters can arrive in either order within a transition.
+        layout.pendingSince = now;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            [[BCTimeManager shared] scheduleRefresh];
+        });
+    }
+    BOOL hold = pending && now - layout.pendingSince < 0.25;
+    if (!valid || delta <= 0.5 || (!slot && !hold)) {
+        layout.anchor = mid;
+        layout.rowY = row;
+        layout.hasAnchor = YES;
+        layout.reserved = layout.estimated = NO;
+        // A cold bar may not yet have a clean sample. Only estimate when
+        // there is an actual native slot, not a detached editor preview.
+        if (slot && layout.hasNative && (!valid || fabs(delta) <= 0.5)) {
+            CGFloat gap = layout.nativePoint.x - CGRectGetMaxX(native);
+            if (gap >= 3 && gap < limit) {
+                layout.anchor += gap;
+                layout.reserved = layout.estimated = YES;
+            }
+        }
+    } else if (slot) layout.reserved = YES;
+    if (layout.estimated && !slot && delta < 3) {
+        layout.anchor = mid;
+        layout.reserved = layout.estimated = NO;
+    }
+    CGPoint base = [parent convertPoint:CGPointMake(layout.anchor, row) fromView:bar];
+    if (isfinite(base.x)) target.origin.x = base.x - target.size.width * 0.5;
+    if (!icons.count) return target;
+    CGRect area = [parent convertRect:target toView:source.window];
+    BOOL possible = NO;
+    for (UIImageView *iv in icons) {
+        if (CGRectIntersectsRect(area, BCVisibleRect(iv))) { possible = YES; break; }
+    }
+    if (!possible) return target;
+    CGFloat flipY, left = CGFLOAT_MAX, needed = 0;
+    CTFrameRef frame = BCCreateTimeFrame(text, target.size, &flipY);
+    CFArrayRef lines = CTFrameGetLines(frame);
+    for (CFIndex i = 0; i < CFArrayGetCount(lines); ++i) {
+        CGPoint origin;
+        CTFrameGetLineOrigins(frame, CFRangeMake(i, 1), &origin);
+        CTLineRef line = (CTLineRef)CFArrayGetValueAtIndex(lines, i);
+        CGRect ink = CTLineGetBoundsWithOptions(line, kCTLineBoundsUseGlyphPathBounds);
+        if (CGRectIsEmpty(ink)) continue;
+        ink.origin.x += target.origin.x + origin.x;
+        ink.origin.y = target.origin.y + flipY - origin.y - CGRectGetMaxY(ink);
+        ink = CGRectIntersection(target, ink);
+        if (CGRectIsEmpty(ink)) continue;
+        CGRect win = [parent convertRect:ink toView:source.window];
+        left = MIN(left, CGRectGetMinX(ink));
+        for (UIImageView *iv in icons) {
+            CGRect icon = BCVisibleRect(iv);
+            if (!CGRectIntersectsRect(win, icon)) continue;
+            CGRect local = [parent convertRect:icon fromView:source.window];
+            if (BCInkOverlapsIcon(frame, flipY, target, iv, parent, CGRectIntersection(ink, local)))
+                needed = MAX(needed, CGRectGetMaxX(ink) - CGRectGetMinX(local));
+        }
+    }
+    CFRelease(frame);
+    // Never trade an overlap for pushing the leading digits off screen.
+    CGFloat edge = [parent convertPoint:source.window.bounds.origin fromView:source.window].x;
+    *shift = MIN(needed, MAX(0, left - edge));
+    target.origin.x -= *shift;
+    return target;
+}
+static NSTimer *BCIDebugPinTimer = nil;
 static void BCIDebugPinTimerStart(void);
-static void BCILocationPinAncestors(UIView *view, BOOL pin);
+static void BCIReconcilePins(void);
+static void BCIQueuePins(void);
 static BOOL BCILocationFeatureActive(void);
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s);
 // System layout and preference changes share the same geometry functions.
@@ -551,6 +777,7 @@ static void BCITag(id object, BOOL location) {
         s.nativeCenter = view.center; s.nativeBounds = view.bounds;
         s.nativeTransform = view.transform;
         s.systemHidden = view.hidden;
+        s.systemAlpha = view.alpha;
         if ([view isKindOfClass:UIImageView.class]) s.nativeImage = ((UIImageView *)view).image;
         s.lastSystemImage = s.nativeImage;
         objc_setAssociatedObject(view,&BCIndicatorStateKey,s,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -563,14 +790,27 @@ static void BCITag(id object, BOOL location) {
     s.location = location;
     BCIApply(view);
 }
-static void BCIRegisterItem(id item) {
+static void BCIRegisterItem(id item, id owner) {
     NSString *name = NSStringFromClass([item class]);
     BOOL location = [name isEqualToString:@"_UIStatusBarIndicatorLocationItem"];
     BOOL quiet = [name containsString:@"QuietModeItem"];
     if (!location && !quiet) return;
     // 原包0x49074/0x49298/0x49358，仅标记附加图标，绝不碰电池/Wi-Fi/蜂窝。
     for (NSString *sel in @[@"imageView",@"prominentImageView",@"emphasizedImageView"]) {
-        BCITag(BCIGet(item,sel), location);
+        UIView *v = BCIGet(item,sel);
+        BCITag(v, location);
+        if (location && [v isKindOfClass:UIImageView.class] && [owner isKindOfClass:UIView.class]) {
+            UIView *attached = BCOwningBar(v);
+            if (attached && attached != owner) continue;
+            BCIndicatorState *state = BCIState(v);
+            if (state.ownerBar && state.ownerBar != owner && !attached && state.selected) continue;
+            state.ownerBar = owner;
+            BCLocationLayout *layout = BCLayout(owner);
+            if (!layout.primary || [sel isEqualToString:@"imageView"]) layout.primary = v;
+            // A reuse-pool bar may lose its item before it becomes visible again.
+            if (BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO))
+                layout.standby = layout.primary;
+        }
     }
 }
 static NSHashTable *BCIndicatorBars;
@@ -579,8 +819,9 @@ static void BCIRegisterBar(id bar) {
     if (bar) [BCIndicatorBars addObject:bar];
     id items = BCIGet(bar,@"items");
     if ([items isKindOfClass:[NSDictionary class]]) {
-        for (id item in [items allValues]) BCIRegisterItem(item);
+        for (id item in [items allValues]) BCIRegisterItem(item, bar);
     }
+    if (BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO)) BCIQueuePins();
 }
 static void BCIRefreshLocationData(void) {
     // Ask the existing item to reconcile its container with *current* data.
@@ -596,13 +837,11 @@ static void BCIRefreshLocationData(void) {
     }
 }
 static void BCIRefresh(void) {
-    BOOL leavingDebug = NO;
-    BOOL pin = BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
+    BOOL leavingDebug = BCIDebugPinTimer && !(BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO));
     BCIDebugPinTimerStart();
+    BCIReconcilePins();
     for (UIView *view in BCIndicatorViews.allObjects) {
-        BCIndicatorState *state = BCIState(view);
-        if (!pin && state.wasPinned) leavingDebug = YES;
-        BCIApply(view);
+        if (!BCIState(view).selected) BCIApply(view);
     }
     if (leavingDebug) BCIRefreshLocationData();
 }
@@ -644,7 +883,7 @@ static UIImage *BCILocationImage(BCIndicatorState *s, BOOL debugPin) {
         return original;
     }
     if (!original && debugPin) {
-        original = s.lastSystemImage;
+        original = s.lastSystemImage ?: BCLayout(s.ownerBar).systemImage;
         if (!original) {
             if (!s.debugSymbol) s.debugSymbol = [UIImage systemImageNamed:@"location.fill"];
             original = s.debugSymbol; // Preview only, never recorded as UIKit input.
@@ -712,7 +951,7 @@ static CGFloat BCILocationSide(BOOL *customSize) {
 }
 static void BCILocationDebugBorder(UIView *view) {
     BCIndicatorState *s = BCIState(view);
-    BOOL on = s.location && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
+    BOOL on = s.selected && s.location && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
     if (on == s.hasBorder) return;
     if (on) {
         s.savedBorderWidth = view.layer.borderWidth;
@@ -725,40 +964,128 @@ static void BCILocationDebugBorder(UIView *view) {
     }
     s.hasBorder = on;
 }
-static NSTimer *BCIDebugPinTimer = nil;
 static void BCIDebugPinTimerStart(void) {
-    // 仅调试模式需要 0.5s 轮询重申父链可见（定位关闭时系统会藏容器）。
+    // Fallback for container-only visibility changes, never unhide whole bars.
     BOOL on = BCBool(@"bcIndicatorDebugBorder", NO) && BCILocationFeatureActive();
     if (on && !BCIDebugPinTimer) {
         BCIDebugPinTimer = [NSTimer timerWithTimeInterval:0.5 repeats:YES
-            block:^(__unused NSTimer *timer) { BCIRefresh(); }];
+            block:^(__unused NSTimer *timer) { BCIReconcilePins(); }];
         [[NSRunLoop mainRunLoop] addTimer:BCIDebugPinTimer forMode:NSRunLoopCommonModes];
     } else if (!on && BCIDebugPinTimer) {
         [BCIDebugPinTimer invalidate];
         BCIDebugPinTimer = nil;
     }
 }
-// 调试钉住：沿父链解隐藏（系统在定位停用时藏的是 item 父容器，不只是 image view），
-// 并记录被我们改动过的祖先，退出调试后逐一恢复系统原值。
-static void BCILocationPinAncestors(UIView *view, BOOL pin) {
-    BCIndicatorState *s = BCIState(view);
-    if (!s) return;
-    if (pin) {
-        if (!s.pinnedAncestors) s.pinnedAncestors = [NSHashTable weakObjectsHashTable];
-        UIView *p = view.superview;
-        while (p && p != view.window) {
-            if (p.hidden) {
-                p.hidden = NO;
-                [s.pinnedAncestors addObject:p];
-                BCLog([[NSString stringWithFormat:@"debugPin unhide container: %@",
-                    NSStringFromClass(p.class)] UTF8String]);
-            }
-            p = p.superview;
-        }
-    } else if (s.pinnedAncestors.count > 0) {
-        for (UIView *p in s.pinnedAncestors.allObjects) p.hidden = YES;
-        [s.pinnedAncestors removeAllObjects];
+// Only move the existing image view if UIKit detached it or its container
+// hides/clips it. Never unhide a reuse window, a whole bar or sibling items.
+static void BCIReleasePin(UIView *bar, BCLocationLayout *layout) {
+    UIView *v = layout.pin;
+    if (!v) return;
+    layout.pin = nil;
+    BCIndicatorState *s = BCIState(v);
+    if (s.ownerBar != bar && BCOwningBar(v) != bar) return;
+    s.selected = NO;
+    if (s.borrowed && (!v.superview || v.superview == bar)) {
+        UIView *parent = s.borrowedFrom;
+        s.applying = YES;
+        @try {
+            [v removeFromSuperview];
+            if (parent && ([parent isDescendantOfView:bar] || (!parent.window && !BCOwningBar(parent))))
+                [parent insertSubview:v atIndex:MIN(s.originalIndex, parent.subviews.count)];
+            v.bounds = s.nativeBounds;
+            v.center = s.nativeCenter;
+            s.hasOutput = s.hasSize = s.hasBarOutput = NO;
+        } @finally { s.applying = NO; }
     }
+    s.borrowed = NO;
+    s.borrowedFrom = nil;
+    BCIApply(v);
+    BCLog([[NSString stringWithFormat:@"location pin: release bar=%p view=%p parent=%p hidden=%d alpha=%.2f",bar,v,v.superview,s.systemHidden,s.systemAlpha] UTF8String]);
+}
+static void BCIReconcilePins(void) {
+    BOOL debug = BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
+    NSArray *views = BCIndicatorViews.allObjects;
+    for (UIView *bar in BCIndicatorBars.allObjects) {
+        if (![bar isKindOfClass:UIView.class]) continue;
+        BCLocationLayout *layout = BCLayout(bar);
+        UIView *best = nil;
+        NSInteger score = 0;
+        UIView *old = layout.pin;
+        if (!debug) {
+            layout.standby = nil;
+            layout.missingReported = NO;
+        } else {
+            // A transition can temporarily hide the entire bar. Keep its own
+            // view alive, without reviving the window or changing its hierarchy.
+            if (CGRectIsEmpty(BCVisibleRect(bar))) {
+                if (old) layout.standby = old;
+                continue;
+            }
+            for (UIView *v in views) {
+                BCIndicatorState *s = BCIState(v);
+                if (!s.location || ![v isKindOfClass:UIImageView.class] || s.applying) continue;
+                UIView *owner = BCOwningBar(v);
+                if (owner != bar || v.window != bar.window) continue;
+                BOOL live = !s.borrowed && s.nativeImage && !s.systemHidden && s.systemAlpha > 0.01 && !CGRectIsEmpty(s.nativeBounds);
+                NSInteger rank = (live ? 128 : 0) + (!s.borrowed ? 16 : 0) +
+                    (s.nativeImage || s.lastSystemImage ? 8 : 0) + (old == v ? 32 : 0) + (layout.primary == v ? 2 : 1);
+                if (rank > score) { score = rank; best = v; }
+            }
+            // Only recover a detached view registered by *this* bar; a view
+            // already in a different window must never be taken from UIKit.
+            if (score < 128) {
+                UIView *fallback[] = { old, layout.standby, layout.primary };
+                for (int i = 0; i < 3; ++i) {
+                    UIView *v = fallback[i];
+                    if (![v isKindOfClass:UIImageView.class] || v.window || BCOwningBar(v)) continue;
+                    BCIndicatorState *state = BCIState(v);
+                    if (!state.location || state.ownerBar != bar || state.applying) continue;
+                    if (v == old || !best) best = v;
+                    break;
+                }
+            }
+            if (!best && old && BCIState(old).ownerBar == bar && !BCOwningBar(old)) continue;
+            if (!best && !layout.missingReported)
+                BCLog([[NSString stringWithFormat:@"location pin: missing bar=%p window=%p",bar,bar.window] UTF8String]);
+            layout.missingReported = !best;
+            if (best) layout.standby = best;
+        }
+        if (old != best) BCIReleasePin(bar, layout);
+        if (!best) {
+            if (old) [[BCTimeManager shared] scheduleRefresh];
+            continue;
+        }
+        BCIndicatorState *s = BCIState(best);
+        s.ownerBar = bar;
+        layout.pin = best;
+        s.selected = YES;
+        BCIApply(best);
+        BOOL borrow = !best.superview || (best.superview != bar && CGRectIsEmpty(BCVisibleRect(best)));
+        if (borrow && (!best.window || BCOwningBar(best) == bar)) {
+            if (!s.borrowed || best.superview) {
+                s.borrowedFrom = best.superview;
+                s.originalIndex = [best.superview.subviews indexOfObjectIdenticalTo:best];
+            }
+            s.borrowed = YES;
+            s.applying = YES;
+            @try { [bar addSubview:best]; } @finally { s.applying = NO; }
+            BCIApply(best);
+        }
+        if (old != best || borrow) {
+            BCLog([[NSString stringWithFormat:@"location pin: select bar=%p view=%p borrowed=%d from=%p visible=%@",bar,best,s.borrowed,s.borrowedFrom,NSStringFromCGRect(BCVisibleRect(best))] UTF8String]);
+            [[BCTimeManager shared] scheduleRefresh];
+        }
+    }
+}
+static void BCIQueuePins(void) {
+    static BOOL queued;
+    if (queued) return;
+    queued = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        BCIDebugPinTimerStart();
+        BCIReconcilePins();
+        queued = NO;
+    });
 }
 // 判定本视图是否走"参数拦截"路径：定位箭头 + 功能开启 + 非我们自己的回调。
 static BOOL BCILocationIntercept(BCIndicatorState *s) {
@@ -776,55 +1103,149 @@ static CGSize BCILocationSize(CGSize native) {
         return CGSizeMake(native.width * sx, native.height * sy);
     return native;
 }
+// UIKit may submit a pixel-rounded copy of our previous output in a later
+// layout pass. The synchronous applying guard cannot catch that second pass.
+static CGFloat BCIInput(CGFloat proposed, CGFloat output, CGFloat native, CGFloat epsilon) {
+    return fabs(proposed - output) <= epsilon ? native : proposed;
+}
+static CGPoint BCINativePoint(UIView *v, BCIndicatorState *s, CGPoint point) {
+    if (!BCILocationIntercept(s) || !s.hasOutput) return point;
+    UIView *parent = v.superview, *bar = BCOwningBar(v);
+    CGFloat epsilon = 0.51 / MAX(1, v.window.screen.scale);
+    if (s.layoutParent == parent || !parent) {
+        point.x = BCIInput(point.x, s.lastOutput.x, s.nativeCenter.x, epsilon);
+        point.y = BCIInput(point.y, s.lastOutput.y, s.nativeCenter.y, epsilon);
+    } else if (bar && bar == s.ownerBar && s.hasBarOutput && BCLayout(bar).hasNative) {
+        CGPoint out = [parent convertPoint:s.lastBarOutput fromView:bar];
+        CGPoint native = [parent convertPoint:BCLayout(bar).nativePoint fromView:bar];
+        point.x = BCIInput(point.x, out.x, native.x, epsilon);
+        point.y = BCIInput(point.y, out.y, native.y, epsilon);
+    }
+    return point;
+}
+static CGSize BCINativeSize(UIView *v, BCIndicatorState *s, CGSize size) {
+    if (!BCILocationIntercept(s) || !s.hasSize) return size;
+    CGFloat epsilon = 0.51 / MAX(1, v.window.screen.scale);
+    size.width = BCIInput(size.width, s.lastSize.width, s.nativeBounds.size.width, epsilon);
+    size.height = BCIInput(size.height, s.lastSize.height, s.nativeBounds.size.height, epsilon);
+    return size;
+}
+static void BCIRememberOutput(UIView *v, BCIndicatorState *s, BOOL point, BOOL size) {
+    if (point) {
+        s.layoutParent = v.superview;
+        s.lastOutput = v.center;
+        s.hasOutput = YES;
+        UIView *bar = BCOwningBar(v);
+        s.hasBarOutput = bar != nil;
+        if (bar) s.lastBarOutput = [v.superview convertPoint:v.center toView:bar];
+    }
+    if (size) { s.lastSize = v.bounds.size; s.hasSize = YES; }
+}
+// Use the actual bar's last native geometry when its item disappears. If no
+// layout has run yet, place the editor preview beside this bar's time label.
+static CGPoint BCILocationBase(UIView *v, BCIndicatorState *s, BOOL pin, CGSize *size) {
+    UIView *bar = BCOwningBar(v), *parent = v.superview;
+    if (!bar || !parent) return s.nativeCenter;
+    BCLocationLayout *layout = BCLayout(bar);
+    CGPoint p = [parent convertPoint:s.nativeCenter toView:bar];
+    BOOL valid = !s.borrowed && !CGRectIsEmpty(s.nativeBounds) && p.x > 0 && p.y > 0 &&
+        CGRectContainsPoint(bar.bounds, p) && s.nativeImage && !s.systemHidden && s.systemAlpha > 0.01;
+    if (valid) {
+        layout.nativePoint = p;
+        layout.nativeSize = s.nativeBounds.size;
+        layout.hasNative = YES;
+        layout.systemImage = s.nativeImage;
+    } else if (pin) {
+        if (layout.hasNative) {
+            *size = layout.nativeSize;
+            p = layout.nativePoint;
+        } else {
+            if (size->width < 1 || size->height < 1) *size = CGSizeMake(14, 14);
+            CGFloat x = layout.hasAnchor ? layout.anchor + 24 : MIN(86, CGRectGetWidth(bar.bounds) * 0.21);
+            CGFloat y = layout.hasAnchor ? layout.rowY : CGRectGetMidY(bar.bounds);
+            p = CGPointMake(x, y);
+        }
+        return [parent convertPoint:p fromView:bar];
+    }
+    return s.nativeCenter;
+}
 // A settings change may arrive without any UIKit layout callback. Always derive
 // from the last system input, never the transformed view's current size/center.
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     BOOL active = BCILocationFeatureActive();
-    BOOL debugPin = active && BCBool(@"bcIndicatorDebugBorder", NO) && view.window && !view.window.hidden;
+    BOOL debugPin = active && s.selected && BCBool(@"bcIndicatorDebugBorder", NO);
     BOOL restoring = s.geometryActive || s.wasPinned || s.hasBorder;
     if (!active && !restoring) return;
     if (debugPin && !BCIDebugPinTimer) BCIDebugPinTimerStart();
     UIImageView *iv = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
     UIImage *image = BCILocationImage(s, debugPin);
     if (iv && iv.image != image) iv.image = image;
-    if (s.wasPinned && s.layoutParent != view.superview) BCILocationPinAncestors(view, NO);
-    s.layoutParent = view.superview;
     if (debugPin || s.wasPinned) {
         BOOL hidden = debugPin ? NO : s.systemHidden;
         if (view.hidden != hidden) view.hidden = hidden;
-        BCILocationPinAncestors(view, debugPin);
+        CGFloat alpha = debugPin ? 1 : s.systemAlpha;
+        if (fabs(view.alpha - alpha) > 0.001) view.alpha = alpha;
+        CGAffineTransform transform = debugPin ? CGAffineTransformIdentity : s.nativeTransform;
+        if (!CGAffineTransformEqualToTransform(view.transform, transform)) view.transform = transform;
     }
     s.wasPinned = debugPin;
     BCILocationDebugBorder(view);
     if (view.window || !active) {
-        CGPoint center = active ? BCILocationCenter(view, s, s.nativeCenter) : s.nativeCenter;
         CGRect bounds = s.nativeBounds;
-        if (active) {
-            CGSize base = bounds.size;
-            if (debugPin && (base.width <= 0 || base.height <= 0)) base = image.size;
+        CGSize base = bounds.size;
+        CGPoint native = active ? BCILocationBase(view, s, debugPin, &base) : s.nativeCenter;
+        CGPoint center = active ? BCILocationCenter(view, s, native) : native;
+        if (active && base.width > 0 && base.height > 0) {
             CGSize size = BCILocationSize(base);
             if (isfinite(size.width) && isfinite(size.height) && size.width > 0.5 && size.height > 0.5) bounds.size = size;
         }
         if (!CGRectEqualToRect(view.bounds, bounds)) view.bounds = bounds;
         if (!CGPointEqualToPoint(view.center, center)) view.center = center;
+        if (active) BCIRememberOutput(view, s, YES, YES);
+        else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ image=%d override=%d pin=%d hidden=%d preview=%d",
-                view.window, view, NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@",
+                view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
-                image != nil, image != nil && image == s.customImageCache, debugPin, s.systemHidden, image != nil && image == s.debugSymbol];
+                image != nil, image != nil && image == s.customImageCache, debugPin, s.systemHidden, image != nil && image == s.debugSymbol,
+                BCOwningBar(view), s.borrowed, s.systemAlpha, NSStringFromCGRect(BCVisibleRect(view))];
             if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
         } else s.lastDiag = nil;
     }
     s.geometryActive = active;
+}
+static void BCILocationMoved(UIView *v) {
+    BCIndicatorState *s = BCIState(v);
+    if (!s.location || s.applying) return;
+    UIView *bar = BCOwningBar(v);
+    if (s.borrowed && v.superview && v.superview != s.ownerBar) {
+        s.borrowed = NO;
+        s.borrowedFrom = nil;
+    }
+    if (bar && bar != s.ownerBar) {
+        BCLocationLayout *old = BCLayout(s.ownerBar);
+        if (old.standby == v) old.standby = nil;
+        if (old.primary == v) old.primary = nil;
+        if (old.pin == v) { old.pin = nil; s.selected = NO; }
+        s.ownerBar = bar;
+        s.hasBarOutput = NO;
+        if (s.wasPinned && !s.selected) BCIApply(v);
+    }
+    if (BCBool(@"timeAutoFit", NO)) [[BCTimeManager shared] scheduleRefresh];
+    if (!BCILocationFeatureActive() || !BCBool(@"bcIndicatorDebugBorder", NO)) return;
+    BCLog([[NSString stringWithFormat:@"location pin: move view=%p bar=%p parent=%p window=%p selected=%d",v,s.ownerBar,v.superview,v.window,s.selected] UTF8String]);
+    BCIQueuePins();
 }
 %hook _UIStatusBarImageView
 // Convert the native midpoint through the actual window, including scaled parents.
 - (void)setFrame:(CGRect)frame {
     BCIndicatorState *s = BCIState(self);
     if (!s || s.applying) { %orig(frame); return; }
-    CGPoint nativeMid = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+    UIView *v = (UIView *)self;
+    if (s.borrowed && s.selected && v.superview == s.ownerBar) { BCIApply(v); return; }
+    CGPoint nativeMid = BCINativePoint(v, s, CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame)));
     s.nativeCenter = nativeMid;
-    s.nativeBounds = CGRectMake(0, 0, CGRectGetWidth(frame), CGRectGetHeight(frame));
+    s.nativeBounds = (CGRect){CGPointZero, BCINativeSize(v, s, frame.size)};
     if (!BCILocationIntercept(s)) {
         s.applying = YES;
         @try { %orig(frame); } @finally { s.applying = NO; }
@@ -833,25 +1254,29 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     }
     s.geometryActive = YES;
     CGPoint targetMid = BCILocationCenter((UIView *)self, s, nativeMid);
-    CGSize size = BCILocationSize(frame.size);
+    CGSize size = BCILocationSize(s.nativeBounds.size);
     if (isfinite(size.width) && isfinite(size.height) && size.width > 0.5 && size.height > 0.5) {
         // 尺寸改变后仍以目标中心为准（origin = 中心 - size/2）
         frame.origin.x = targetMid.x - size.width / 2.0;
         frame.origin.y = targetMid.y - size.height / 2.0;
         frame.size = size;
     } else {
-        frame.origin.x += targetMid.x - nativeMid.x;
-        frame.origin.y += targetMid.y - nativeMid.y;
+        frame.origin.x = targetMid.x - frame.size.width * 0.5;
+        frame.origin.y = targetMid.y - frame.size.height * 0.5;
     }
     if (!isfinite(frame.origin.x) || !isfinite(frame.origin.y)) { %orig(frame); return; }
     BCILocationDebugBorder(self);
     s.applying = YES;
     @try { %orig(frame); } @finally { s.applying = NO; }
+    BCIRememberOutput(v, s, YES, YES);
+    if (s.selected) BCIQueuePins();
 }
 - (void)setCenter:(CGPoint)center {
     BCIndicatorState *s = BCIState(self);
     if (!s || s.applying) { %orig(center); return; }
-    s.nativeCenter = center;
+    UIView *v = (UIView *)self;
+    if (s.borrowed && s.selected && v.superview == s.ownerBar) { BCIApply(v); return; }
+    s.nativeCenter = BCINativePoint(v, s, center);
     if (!BCILocationIntercept(s)) {
         s.applying = YES;
         @try { %orig(center); } @finally { s.applying = NO; }
@@ -859,15 +1284,20 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         return;
     }
     s.geometryActive = YES;
-    CGPoint target = BCILocationCenter((UIView *)self, s, center);
+    CGPoint target = BCILocationCenter(v, s, s.nativeCenter);
     if (!isfinite(target.x) || !isfinite(target.y)) { %orig(center); return; }
     BCILocationDebugBorder(self);
     s.applying = YES;
     @try { %orig(target); } @finally { s.applying = NO; }
+    BCIRememberOutput(v, s, YES, NO);
+    if (s.selected) BCIQueuePins();
 }
 - (void)setBounds:(CGRect)bounds {
     BCIndicatorState *s = BCIState(self);
     if (!s || s.applying) { %orig(bounds); return; }
+    UIView *v = (UIView *)self;
+    if (s.borrowed && s.selected && v.superview == s.ownerBar) { BCIApply(v); return; }
+    bounds.size = BCINativeSize(v, s, bounds.size);
     s.nativeBounds = bounds;
     if (!BCILocationIntercept(s)) {
         s.applying = YES;
@@ -882,6 +1312,8 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     BCILocationDebugBorder(self);
     s.applying = YES;
     @try { %orig(bounds); } @finally { s.applying = NO; }
+    BCIRememberOutput(v, s, NO, YES);
+    if (s.selected) BCIQueuePins();
 }
 - (void)setImage:(UIImage *)image {
     BCIndicatorState *s = BCIState(self);
@@ -891,7 +1323,7 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     if (image) s.lastSystemImage = image;
     if (BCILocationIntercept(s)) {
         UIWindow *window = ((UIView *)self).window;
-        BOOL debugPin = window && !window.hidden && BCBool(@"bcIndicatorDebugBorder", NO);
+        BOOL debugPin = s.selected && window && !window.hidden && BCBool(@"bcIndicatorDebugBorder", NO);
         image = BCILocationImage(s, debugPin);
         s.geometryActive = YES;
     }
@@ -902,21 +1334,38 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
 }
 - (void)setTransform:(CGAffineTransform)transform {
     BCIndicatorState *s = BCIState(self);
-    if (s && !s.applying) s.nativeTransform = transform;
-    // 原包 0x123f8 hook setTransform:；这里保持记录，几何以 center/frame 为准。
+    if (s && !s.applying) {
+        s.nativeTransform = transform;
+        if (s.selected && s.wasPinned) transform = CGAffineTransformIdentity;
+    }
+    // Keep the latest system transform to restore when the editor closes.
     %orig(transform);
 }
 - (void)setHidden:(BOOL)hidden {
     BCIndicatorState *s = BCIState(self);
     if (s.location && !s.applying) {
         s.systemHidden = hidden;
-        UIView *v = (UIView *)self;
-        if (v.window && !v.window.hidden && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO)) {
-            s.wasPinned = YES;
-            hidden = NO;
-        }
+        if (s.selected && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO)) hidden = NO;
+        if (BCIDebugPinTimer) BCIQueuePins();
     }
     %orig(hidden);
+}
+- (void)setAlpha:(CGFloat)alpha {
+    BCIndicatorState *s = BCIState(self);
+    if (s.location && !s.applying) {
+        s.systemAlpha = alpha;
+        if (s.selected && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO)) alpha = 1;
+        if (BCIDebugPinTimer) BCIQueuePins();
+    }
+    %orig(alpha);
+}
+- (void)didMoveToSuperview {
+    %orig;
+    BCILocationMoved((UIView *)self);
+}
+- (void)didMoveToWindow {
+    %orig;
+    BCILocationMoved((UIView *)self);
 }
 %end
 %hook _UIStatusBarItem
@@ -926,7 +1375,7 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     // hook44：确认时间左右漂移是否伴随定位 item 反复创建/销毁。
     if ([name isEqualToString:@"_UIStatusBarIndicatorLocationItem"] || [name containsString:@"QuietModeItem"])
         BCLog([[NSString stringWithFormat:@"indicator item created: class=%@ id=%@", name, identifier ?: @"nil"] UTF8String]);
-    BCIRegisterItem(item);
+    BCIRegisterItem(item, bar);
     return item;
 }
 %end
@@ -1936,7 +2385,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.82 native param intercept + live location editor; dylib loaded");
+    BCLog("hook build: 1.6.83 native param intercept + per-bar debug pin + time collision; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
