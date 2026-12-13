@@ -505,7 +505,8 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic,copy) NSString *lastDiag;
 @property(nonatomic) CGPoint nativeAnchor;
 @property(nonatomic) BOOL hasNativeAnchor;
-@property(nonatomic) BOOL bootstrapPending;
+@property(nonatomic,copy) NSString *locationRole;
+@property(nonatomic) BOOL imageOverridden;
 @end
 @implementation BCIndicatorState
 @end
@@ -728,11 +729,31 @@ static BOOL BCILocationFeatureActive(void);
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s);
 static CGSize BCILocationScale(void);
 // System layout and preference changes share the same geometry functions.
+static CGSize BCILocationSize(CGSize native);
+static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint native);
+static CGPoint BCINativePoint(UIView *v, BCIndicatorState *s, CGPoint point);
 static void BCIApply(UIView *view) {
     BCIndicatorState *s = BCIState(view);
     if (!s || s.applying) return;
     s.applying = YES;
     @try {
+        if (s.location && !s.selected && BCOwningBar(view)) {
+            BOOL enabled = BCILocationFeatureActive() && s.nativeImage && !s.systemHidden && s.systemAlpha > 0.01;
+            CGPoint native = s.nativeCenter;
+            if (enabled) {
+                CGPoint base = BCINativePoint(view, s, s.nativeCenter);
+                native = BCILocationCenter(view, s, base);
+            }
+            CGSize size = s.nativeBounds.size;
+            if (enabled && size.width > 0 && size.height > 0) size = BCILocationSize(size);
+            if (size.width > 0 && size.height > 0 && isfinite(size.width) && isfinite(size.height)) {
+                CGRect b = view.bounds; b.size = size;
+                if (!CGRectEqualToRect(view.bounds,b)) view.bounds=b;
+            }
+            if (isfinite(native.x) && isfinite(native.y) && !CGPointEqualToPoint(view.center,native)) view.center=native;
+            s.adjusted = enabled;
+            return;
+        }
         BOOL custom = BCBool(@"timeCustomStyle", YES);
         BOOL show = BCBool(@"timeShowSystemIcons", NO);
         if (s.location) {
@@ -788,18 +809,6 @@ static void BCITag(id object, BOOL location) {
             NSStringFromCGRect(s.nativeBounds)] UTF8String]);
     }
     s.location = location;
-    // hook56: after a logout/restart the native item briefly appears at its
-    // pool/start position before UIKit supplies real geometry. Hide it until
-    // a stable native base is available, then restore the system's own
-    // hidden/alpha state. Debug mode is exempt: the border must always show.
-    if (location && BCILocationFeatureActive() && !BCBool(@"bcIndicatorDebugBorder", NO)) {
-        s.bootstrapPending = YES;
-        s.applying = YES;
-        @try {
-            view.hidden = YES;
-            view.alpha = 0;
-        } @finally { s.applying = NO; }
-    }
     BCIApply(view);
 }
 static void BCIRegisterItem(id item, id owner) {
@@ -817,6 +826,7 @@ static void BCIRegisterItem(id item, id owner) {
             BCIndicatorState *state = BCIState(v);
             if (state.ownerBar && state.ownerBar != owner && !attached && state.selected) continue;
             state.ownerBar = owner;
+            state.locationRole = sel;
             BCLocationLayout *layout = BCLayout(owner);
             if (!layout.primary || [sel isEqualToString:@"imageView"]) layout.primary = v;
             // A reuse-pool bar may lose its item before it becomes visible again.
@@ -836,17 +846,9 @@ static void BCIRegisterBar(id bar) {
     if (BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO)) BCIQueuePins();
 }
 static void BCIRefreshLocationData(void) {
-    // Ask the existing item to reconcile its container with *current* data.
-    // Never synthesize an empty status-bar update on debug exit.
-    for (id bar in [BCIndicatorBars allObjects]) {
-        id item = [[BCTimeManager shared] existingItemInStatusBar:bar className:@"_UIStatusBarIndicatorLocationItem"];
-        SEL update = NSSelectorFromString(@"updatedDisplayItemsWithData:");
-        id data = BCIGet(bar, @"currentData");
-        if (data && [item respondsToSelector:update]) {
-            ((void (*)(id, SEL, id))objc_msgSend)(item, update, data);
-        }
-        if ([bar isKindOfClass:UIView.class]) [(UIView *)bar setNeedsLayout];
-    }
+    for (UIView *bar in BCIndicatorBars.allObjects)
+        if ([bar isKindOfClass:UIView.class]) [bar setNeedsLayout];
+    [[BCTimeManager shared] scheduleRefresh];
 }
 static void BCIRefresh(void) {
     BOOL leavingDebug = BCIDebugPinTimer && !(BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO));
@@ -856,14 +858,7 @@ static void BCIRefresh(void) {
         BCIndicatorState *state = BCIState(view);
         if (!state.selected) BCIApply(view);
     }
-    // Apply the saved geometry after the pin is released, then ask the real
-    // item to sync visibility from current location data.
-    if (leavingDebug) {
-        for (UIView *view in BCIndicatorViews.allObjects) {
-            if (BCIState(view).location) BCIApply(view);
-        }
-        BCIRefreshLocationData();
-    }
+    if (leavingDebug) BCIRefreshLocationData();
 }
 static NSDictionary *BCILocationItem(void) {
     NSDictionary *config = [BCDefaults() dictionaryForKey:@"customtmindicator"];
@@ -976,8 +971,19 @@ static CGPoint BCILocationTarget(BCIndicatorState *s, CGPoint native) {
 static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint native) {
     UIView *parent = view.superview;
     if (!parent || !view.window) return native;
-    CGPoint win = [parent convertPoint:native toView:view.window];
-    CGPoint target = [parent convertPoint:BCILocationTarget(s, win) fromView:view.window];
+    UIView *bar = BCOwningBar(view);
+    if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds))) return native;
+    CGPoint base = [parent convertPoint:native toView:bar];
+    if (BCBool(@"timeAutoFit", NO) && !s.selected && s.nativeImage && !s.systemHidden && s.systemAlpha > 0.01) {
+        // Cache only a native point in bar space, never window animation coordinates.
+        if (base.x > 30 && CGRectContainsPoint(bar.bounds, base)) {
+            s.nativeAnchor = base;
+            s.hasNativeAnchor = YES;
+        } else if (s.hasNativeAnchor && base.x < s.nativeAnchor.x - 30 && CGRectContainsPoint(bar.bounds, s.nativeAnchor)) {
+            base = s.nativeAnchor;
+        }
+    }
+    CGPoint target = [parent convertPoint:BCILocationTarget(s, base) fromView:bar];
     return isfinite(target.x) && isfinite(target.y) ? target : native;
 }
 static CGFloat BCILocationSide(BOOL *customSize) {
@@ -987,7 +993,7 @@ static CGFloat BCILocationSide(BOOL *customSize) {
 }
 static void BCILocationDebugBorder(UIView *view) {
     BCIndicatorState *s = BCIState(view);
-    BOOL on = s.location && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
+    BOOL on = s.selected && s.location && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
     if (on == s.hasBorder) return;
     if (on) {
         s.savedBorderWidth = view.layer.borderWidth;
@@ -1030,14 +1036,10 @@ static void BCIReleasePin(UIView *bar, BCLocationLayout *layout) {
                 NSUInteger index = s.originalIndex == NSNotFound ? parent.subviews.count : MIN(s.originalIndex, parent.subviews.count);
                 [parent insertSubview:v atIndex:index];
             }
-            // Keep the user's geometry when the feature remains enabled.
-            // Returning to system position here made the icon appear somewhere
-            // else as soon as location data arrived after debug was closed.
-            if (!BCILocationFeatureActive()) {
-                v.bounds = s.nativeBounds;
-                v.center = s.nativeCenter;
-                s.hasOutput = s.hasSize = s.hasBarOutput = NO;
-            }
+            // Discard preview geometry before restoring the original coordinate space.
+            v.bounds = s.nativeBounds;
+            v.center = s.nativeCenter;
+            s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         } @finally { s.applying = NO; }
     }
     s.borrowed = NO;
@@ -1055,8 +1057,7 @@ static void BCIReconcilePins(void) {
         UIView *best = nil;
         NSInteger score = 0;
         UIView *old = layout.pin;
-        if (!active) {
-            // Feature fully disabled: give the native view back to UIKit.
+        if (!debug) {
             layout.standby = nil;
             layout.missingReported = NO;
             if (old) BCIReleasePin(bar, layout);
@@ -1077,13 +1078,10 @@ static void BCIReconcilePins(void) {
                 // bar and must remain eligible; otherwise no pin is selected
                 // and neither the debug border nor the live icon appears.
                 BOOL attachedHere = owner == bar && v.window == bar.window;
-                BOOL detachedOwned = !v.window && s.ownerBar == bar;
+                BOOL detachedOwned = !owner && !v.window && s.ownerBar == bar;
                 if (!attachedHere && !detachedOwned) continue;
-                // Use the view's real visibility. The stored systemHidden/
-                // systemAlpha can only describe the last system call; after a
-                // forced reattach they used to claim "visible" forever.
-                BOOL live = !s.borrowed && s.nativeImage && !v.hidden &&
-                    v.alpha > 0.01 && !CGRectIsEmpty(s.nativeBounds);
+                BOOL live = attachedHere && !s.borrowed && s.nativeImage && !s.systemHidden &&
+                    s.systemAlpha > 0.01 && !CGRectIsEmpty(s.nativeBounds);
                 NSInteger rank = (live ? 128 : 0) + (!s.borrowed ? 16 : 0) +
                     (s.nativeImage || s.lastSystemImage ? 8 : 0) + (old == v ? 32 : 0) + (layout.primary == v ? 2 : 1);
                 if (rank > score) { score = rank; best = v; }
@@ -1115,8 +1113,6 @@ static void BCIReconcilePins(void) {
         BCIndicatorState *s = BCIState(best);
         s.ownerBar = bar;
         layout.pin = best;
-        // Keep ownership while the feature is on even with the border closed;
-        // selected only controls the debug highlight and forced visibility.
         s.selected = debug;
         BCIApply(best);
         BOOL borrow = !best.superview || (best.superview != bar && CGRectIsEmpty(BCVisibleRect(best)));
@@ -1157,6 +1153,7 @@ static CGSize BCILocationSize(CGSize native) {
     BOOL customSize = NO;
     CGFloat side = BCILocationSide(&customSize);
     CGSize scale = BCILocationScale();
+    if (native.width <= 0 || native.height <= 0) return native;
     if (customSize && side > 0 && isfinite(side))
         return CGSizeMake(side * scale.width, side * scale.height);
     if (native.width > 0 && native.height > 0)
@@ -1180,19 +1177,6 @@ static CGPoint BCINativePoint(UIView *v, BCIndicatorState *s, CGPoint point) {
         CGPoint native = [parent convertPoint:BCLayout(bar).nativePoint fromView:bar];
         point.x = BCIInput(point.x, out.x, native.x, epsilon);
         point.y = BCIInput(point.y, out.y, native.y, epsilon);
-    }
-    // hook55: closing the debug border moves the native item back to a
-    // reusable-pool start (native x≈8). Horizontal auto-fit adds the user's
-    // offset to that native point, so the icon jumped from the battery area
-    // (x≈333) to the screen middle (x≈255). Anchor the last plausible native
-    // location and ignore large leftward jumps to the pool.
-    if (BCBool(@"timeAutoFit", NO) && isfinite(point.x) && isfinite(point.y)) {
-        if (s.hasNativeAnchor && point.x < s.nativeAnchor.x - 30) {
-            point = s.nativeAnchor;
-        } else if (point.x > 30) {
-            s.nativeAnchor = point;
-            s.hasNativeAnchor = YES;
-        }
     }
     return point;
 }
@@ -1219,6 +1203,7 @@ static void BCIRememberOutput(UIView *v, BCIndicatorState *s, BOOL point, BOOL s
 static CGPoint BCILocationBase(UIView *v, BCIndicatorState *s, BOOL pin, CGSize *size) {
     UIView *bar = BCOwningBar(v), *parent = v.superview;
     if (!bar || !parent) return s.nativeCenter;
+    if (!s.selected && (!s.nativeImage || s.systemHidden || s.systemAlpha <= 0.01)) return s.nativeCenter;
     BCLocationLayout *layout = BCLayout(bar);
     CGPoint p = [parent convertPoint:s.nativeCenter toView:bar];
     BOOL valid = !s.borrowed && !CGRectIsEmpty(s.nativeBounds) && p.x > 0 && p.y > 0 &&
@@ -1242,30 +1227,23 @@ static CGPoint BCILocationBase(UIView *v, BCIndicatorState *s, BOOL pin, CGSize 
     }
     return s.nativeCenter;
 }
-// The icon is only allowed to appear once UIKit has supplied a real native
-// point/size. This prevents the post-logout flash at the pool/start position.
-static BOOL BCIBootstrapReady(UIView *view, BCIndicatorState *s) {
-    if (!view.window || s.nativeBounds.size.width < 0.5 || s.nativeBounds.size.height < 0.5) return NO;
-    UIView *bar = BCOwningBar(view) ?: s.ownerBar;
-    BCLocationLayout *layout = bar ? BCLayout(bar) : nil;
-    if (layout && layout.hasNative) return YES;
-    return BCBool(@"timeAutoFit", NO) && s.hasNativeAnchor;
-}
 // A settings change may arrive without any UIKit layout callback. Always derive
 // from the last system input, never the transformed view's current size/center.
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     BOOL active = BCILocationFeatureActive();
     BOOL debugPref = BCBool(@"bcIndicatorDebugBorder", NO);
-    // hook57: do not wait for reconcile to mark one view as selected. While
-    // the editor is open every native location view must be adjustable, even
-    // if UIKit has not run a layout pass after the toggle.
-    BOOL debugPin = active && debugPref;
+    BOOL debugPin = active && debugPref && s.selected;
     BOOL restoring = s.geometryActive || s.wasPinned || s.hasBorder;
     if (!active && !restoring) return;
     if (debugPin && !BCIDebugPinTimer) BCIDebugPinTimerStart();
     UIImageView *iv = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
     UIImage *image = BCILocationImage(s, debugPin);
-    if (iv && iv.image != image) iv.image = image;
+    BOOL override = debugPin || (image && image == s.customImageCache);
+    if (iv && (override || s.imageOverridden) && iv.image != image) {
+        s.applying = YES;
+        @try { iv.image = image; } @finally { s.applying = NO; }
+    }
+    s.imageOverridden = override;
     if (debugPin || s.wasPinned) {
         BOOL hidden = debugPin ? NO : s.systemHidden;
         if (view.hidden != hidden) view.hidden = hidden;
@@ -1274,26 +1252,9 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         CGAffineTransform transform = debugPin ? CGAffineTransformIdentity : s.nativeTransform;
         if (!CGAffineTransformEqualToTransform(view.transform, transform)) view.transform = transform;
     }
-    // Debug mode has its own forced visibility; opening the editor cancels
-    // the cold-start guard so the bordered native icon is always adjustable.
-    if (debugPref) s.bootstrapPending = NO;
-    if (s.bootstrapPending && !debugPref) {
-        BOOL ready = BCIBootstrapReady(view, s);
-        s.applying = YES;
-        @try {
-            if (!ready) {
-                view.hidden = YES;
-                view.alpha = 0;
-            } else {
-                s.bootstrapPending = NO;
-                view.hidden = s.systemHidden;
-                view.alpha = s.systemAlpha;
-            }
-        } @finally { s.applying = NO; }
-    }
     s.wasPinned = debugPin;
     BCILocationDebugBorder(view);
-    if (view.window || !active) {
+    if ((view.window && BCOwningBar(view)) || !active || s.geometryActive) {
         CGRect bounds = s.nativeBounds;
         CGSize base = bounds.size;
         CGPoint native = active ? BCILocationBase(view, s, debugPin, &base) : s.nativeCenter;
@@ -1304,17 +1265,17 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         }
         if (!CGRectEqualToRect(view.bounds, bounds)) view.bounds = bounds;
         if (!CGPointEqualToPoint(view.center, center)) view.center = center;
-        if (active) BCIRememberOutput(view, s, YES, YES);
+        if (active && view.window && BCOwningBar(view)) BCIRememberOutput(view, s, YES, YES);
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
             CGSize spec = BCILocationScale();
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f bootstrap=%d",
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld",
                 view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
                 spec.width, spec.height, s.nativeAnchor.x, s.nativeAnchor.y, s.hasNativeAnchor,
                 image != nil, image != nil && image == s.customImageCache, debugPin, s.systemHidden, image != nil && image == s.debugSymbol,
                 BCOwningBar(view), s.borrowed, s.systemAlpha, NSStringFromCGRect(BCVisibleRect(view)),
-                view.hidden, view.alpha, s.bootstrapPending];
+                view.hidden, view.alpha, s.locationRole, NSStringFromClass(view.superview.class), iv.tintColor, (long)iv.image.renderingMode];
             if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
         } else s.lastDiag = nil;
     }
@@ -1334,9 +1295,9 @@ static void BCILocationMoved(UIView *v) {
         if (old.primary == v) old.primary = nil;
         if (old.pin == v) { old.pin = nil; s.selected = NO; }
         s.ownerBar = bar;
-        s.hasBarOutput = NO;
-        if (s.wasPinned && !s.selected) BCIApply(v);
+        s.hasBarOutput = s.hasNativeAnchor = NO;
     }
+    if (!s.selected && (s.geometryActive || (bar && v.window))) BCIApply(v);
     if (BCBool(@"timeAutoFit", NO)) [[BCTimeManager shared] scheduleRefresh];
     if (!BCILocationFeatureActive() || !BCBool(@"bcIndicatorDebugBorder", NO)) return;
     BCLog([[NSString stringWithFormat:@"location pin: move view=%p bar=%p parent=%p window=%p selected=%d",v,s.ownerBar,v.superview,v.window,s.selected] UTF8String]);
@@ -1425,47 +1386,31 @@ static void BCILocationMoved(UIView *v) {
     BCIndicatorState *s = BCIState(self);
     if (!s || s.applying) { %orig(image); return; }
     // Remember nil as well: leaving debug must not revive a stale location image.
-    BOOL visibilityChanged = (image != nil) != (s.nativeImage != nil);
+    BOOL changed = image != s.nativeImage;
     s.nativeImage = image;
     if (image) s.lastSystemImage = image;
     if (BCILocationIntercept(s)) {
         UIWindow *window = ((UIView *)self).window;
         BOOL debugPin = s.selected && window && !window.hidden && BCBool(@"bcIndicatorDebugBorder", NO);
         image = BCILocationImage(s, debugPin);
+        s.imageOverridden = image != s.nativeImage;
         s.geometryActive = YES;
     }
     s.applying = YES;
     @try { %orig(image); } @finally { s.applying = NO; }
     BCILocationDebugBorder(self);
     BCIApply(self);
-    // hook56: only repair the hierarchy. Visibility stays with the system:
-    // setImage:/setHidden:/setAlpha: decide whether the native location icon
-    // is shown. Forcing hidden=NO/alpha=1 here made the icon stick in apps while
-    // the home screen hid it, which is exactly the inconsistency reported.
-    if (visibilityChanged && BCILocationFeatureActive() && !BCBool(@"bcIndicatorDebugBorder", NO)) {
-        UIView *view = (UIView *)self;
-        UIView *bar = s.ownerBar ?: BCOwningBar(view);
-        BCLocationLayout *layout = bar ? BCLayout(bar) : nil;
-        BOOL realImage = s.nativeImage != nil && s.nativeImage != s.debugSymbol;
-        BOOL detached = !view.superview;
-        BOOL hiddenParent = !detached && view.superview != bar && CGRectIsEmpty(BCVisibleRect(view));
-        // hook57: a real location image can be set on an item whose container
-        // is hidden/clipped. Repair the hierarchy, but keep the system's
-        // hidden/alpha unchanged. Let reconcile restore the saved geometry.
-        if (bar && realImage && (detached || hiddenParent)) {
-            s.ownerBar = bar;
-            if (layout) layout.standby = view;
-            if (detached || view.superview != bar) {
-                s.applying = YES;
-                @try { [bar addSubview:view]; } @finally { s.applying = NO; }
-            }
-            BCIApply(view);
-            BCIQueuePins();
-            BCLog([[NSString stringWithFormat:@"location pin: live reattach bar=%p view=%p image=1 parent=%p hidden=%d alpha=%.2f",bar,view,view.superview,view.hidden,view.alpha] UTF8String]);
-        } else if (bar && !realImage) {
-            BCLog([[NSString stringWithFormat:@"location live: image cleared view=%p hidden=%d alpha=%.2f",view,view.hidden,view.alpha] UTF8String]);
-        }
+    if (s.location && changed) {
+        if (BCIDebugPinTimer) BCIQueuePins();
+        if (BCBool(@"timeAutoFit", NO)) [[BCTimeManager shared] scheduleRefresh];
     }
+}
+- (void)tintColorDidChange {
+    %orig;
+    UIView *v = (UIView *)self;
+    BCIndicatorState *s = BCIState(v);
+    if (s.location && !s.applying && v.window)
+        BCLog([[NSString stringWithFormat:@"location tint: view=%p role=%@ tint=%@",v,s.locationRole,v.tintColor] UTF8String]);
 }
 - (void)setTransform:(CGAffineTransform)transform {
     BCIndicatorState *s = BCIState(self);
@@ -2528,7 +2473,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.88 native location geometry + system visibility + debug always-on; dylib loaded");
+    BCLog("hook build: 1.6.89 native location geometry + debug-only borrowing + native style; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
