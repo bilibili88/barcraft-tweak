@@ -781,10 +781,12 @@ static void BCIApply(UIView *view) {
         if (custom && show) {
             BOOL adaptive = BCBool(@"timeAutoFit",NO);
             NSString *key = adaptive ? @"indicatoradppos" : @"indicatorpoint";
-            CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,0}" : @"{70,20}"));
+            // v1.6.91 原包默认值: indicatoradppos={0,20}(自适应), indicatorpoint={70,20}(绝对)。
+            CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,20}" : @"{70,20}"));
             if (isfinite(point.x) && isfinite(point.y)) {
+                // v1.6.91 原包 1:1: adaptive 时 Y 为绝对坐标, 不再叠加系统 baseline。
                 center.x = adaptive ? center.x + point.x : point.x;
-                center.y = adaptive ? center.y + point.y : point.y;
+                center.y = adaptive ? point.y : point.y;
             }
             CGSize scale = BCILocationScale();
             bounds.size.width *= scale.width;
@@ -945,7 +947,10 @@ static UIImage *BCILocationImage(BCIndicatorState *s, BOOL debugPin) {
     return s.customImageCache ?: original;
 }
 static BOOL BCILocationFeatureActive(void) {
-    return BCBool(@"timeCustomStyle", YES) && BCBool(@"timeShowSystemIcons", NO);
+    // v1.6.91 原包 1:1: 位置搬移只取决于是否启用自定时间样式。
+    // 原包把「显示系统图标」当成显隐开关, 不参与几何计算; 显隐完全交系统。
+    // 之前写成 !timeShowSystemIcons, 导致该开关打开时位移反而被关掉。
+    return BCBool(@"timeCustomStyle", YES);
 }
 static CGSize BCILocationScale(void) {
     CGRect spec = CGRectFromString(BCString(@"indicatorscale", @"{{1,1},{50,0}}"));
@@ -966,12 +971,17 @@ static CGSize BCILocationScale(void) {
 static CGPoint BCILocationTarget(BCIndicatorState *s, CGPoint native) {
     BOOL adaptive = BCBool(@"timeAutoFit", NO);
     NSString *key = adaptive ? @"indicatoradppos" : @"indicatorpoint";
-    CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,0}" : @"{70,20}"));
+    // v1.6.91 原包默认值: indicatoradppos={0,20}(自适应), indicatorpoint={70,20}(绝对)。
+    CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,20}" : @"{70,20}"));
     CGPoint target = native;
     if (adaptive) {
-        // 自适应=相对系统本次布局位置的偏移（X=0/Y=0 即原生位置）
+        // v1.6.91 原包 1:1: 原包 0x164c0 语义为
+        //   center = (system.x + indicatoradppos.x, indicatoradppos.y)
+        // X 相对系统本次布局位置, Y 是状态栏绝对坐标(默认 {0,20},
+        // 即图标落在时间所在行下方 20pt)。之前两轴都做 += 是错的,
+        // 导致 Y 从系统 baseline 再叠加配置值, 图标整体偏低。
         if (isfinite(point.x)) target.x += point.x;
-        if (isfinite(point.y)) target.y += point.y;
+        if (isfinite(point.y)) target.y = point.y;
     } else {
         // 原包语义：绝对状态栏坐标
         if (isfinite(point.x)) target.x = point.x;
@@ -2492,7 +2502,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.90 native location geometry + system-owned visibility/style; dylib loaded");
+    BCLog("hook build: 1.6.91 original NiceBarX geometry (adaptive Y absolute, visibility system-owned); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
