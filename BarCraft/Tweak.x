@@ -82,29 +82,9 @@ static NSString *BCString(NSString *key, NSString *def) {
     return def;
 }
 
-// v1.6.94 位置锁定：调试边框标定的绝对 bar 坐标。滑块只作为标定输入，
-// 一旦标定，平时真图标直接用这个点，不再跟随每帧漂移/被污染的 native。
-static NSString * const BCLockedPointKey = @"indicatorLockedPoint";
-static NSString * const BCLockedEnabledKey = @"indicatorLockEnabled";
-static CGPoint BCLockedPoint(BOOL *valid) {
-    CGPoint p = CGPointFromString(BCString(BCLockedPointKey, @""));
-    BOOL ok = BCBool(BCLockedEnabledKey, NO) && isfinite(p.x) && isfinite(p.y) &&
-              !(fabs(p.x) < 0.01 && fabs(p.y) < 0.01);
-    if (valid) *valid = ok;
-    return ok ? p : CGPointZero;
-}
-static void BCSaveLockedPoint(CGPoint p) {
-    if (!isfinite(p.x) || !isfinite(p.y)) return;
-    static CGPoint last = {NAN, NAN};
-    // 滑块高频事件里做节流，坐标几乎不变时不落盘，避免 synchronize 抖动。
-    if (isfinite(last.x) && fabs(last.x - p.x) < 0.4 && fabs(last.y - p.y) < 0.4) return;
-    last = p;
-    @synchronized (BCDefaults()) {
-        [BCDefaults() setObject:NSStringFromCGPoint(p) forKey:BCLockedPointKey];
-        [BCDefaults() setBool:YES forKey:BCLockedEnabledKey];
-        [BCDefaults() synchronize];
-    }
-}
+// v1.6.96: 最近一次滑块写入时刻。绝对坐标语义下滑块大跳是合法操作,
+// 跑飞钳制在滑块事件后的短窗口内豁免, 其余时间只拦远超滑块量程的污染跳变。
+static CFTimeInterval BCLastPrefsChangeAt = 0;
 
 static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
     if (hex.length == 0 || [hex characterAtIndex:0] != '#') return fallback;
@@ -979,10 +959,10 @@ static UIImage *BCILocationImage(BCIndicatorState *s, BOOL debugPin) {
     return s.customImageCache ?: original;
 }
 static BOOL BCILocationFeatureActive(void) {
-    // v1.6.91 原包 1:1: 位置搬移只取决于是否启用自定时间样式。
-    // 原包把「显示系统图标」当成显隐开关, 不参与几何计算; 显隐完全交系统。
-    // 之前写成 !timeShowSystemIcons, 导致该开关打开时位移反而被关掉。
-    return BCBool(@"timeCustomStyle", YES);
+    // v1.6.96 原包 1:1: 「显示系统图标」(原版 SHOW_NAV_ICON) 是定位等原生图标的
+    // 显隐总开关 —— 打开才显示和搬移, 关闭就交还系统。用户实测原版打开
+    // 「水平自适应」+「显示系统图标」两个开关即正常显示定位图标。
+    return BCBool(@"timeCustomStyle", YES) && BCBool(@"timeShowSystemIcons", NO);
 }
 static CGSize BCILocationScale(void) {
     CGRect spec = CGRectFromString(BCString(@"indicatorscale", @"{{1,1},{50,0}}"));
@@ -1007,14 +987,14 @@ static CGPoint BCILocationTarget(BCIndicatorState *s, CGPoint native) {
     CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,20}" : @"{70,20}"));
     CGPoint target = native;
     if (adaptive) {
-        // v1.6.92: 两轴都相对系统原生位置。hook63 证据: 绝对语义下用户填
-        // Y=-10.7 得到 center.y=9.6(状态栏顶端/时间行上方), 图标与时间重叠
-        // 看起来像"不显示"。原包 indicatoradppos 默认 {0,20} 也是相对
-        // 时间行的偏移(下方 20pt), 不是屏幕绝对坐标。
+        // v1.6.96 原包公式 1:1: center = (system.x + adppos.x, adppos.y)。
+        // 自适应模式 x 在系统原生 x 上叠加偏移, y 是绝对 bar 坐标 —— 原版
+        // Y=154.2 能正常显示正是因为 y 不叠加原生位置。v1.6.92 把两轴都改成
+        // 相对是我们自己改的, 用户实测与原版行为不符, 现按原包公式还原。
         if (isfinite(point.x)) target.x += point.x;
-        if (isfinite(point.y)) target.y += point.y;
+        if (isfinite(point.y)) target.y = point.y;
     } else {
-        // 原包语义：绝对状态栏坐标
+        // 原包语义：indicatorpoint 绝对状态栏坐标 {70,20}
         if (isfinite(point.x)) target.x = point.x;
         if (isfinite(point.y)) target.y = point.y;
     }
@@ -1027,11 +1007,7 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
     UIView *parent = view.superview;
     if (!parent || !view.window) return native;
     UIView *bar = BCOwningBar(view);
-    // v1.6.94: 已有标定锁定点时, 即使短命天气图标这一帧 bounds 为空也要照常定位,
-    // 不能因为 guard 直接返回漂移的原生坐标。
-    BOOL validLock = NO;
-    CGPoint lockedPoint = BCLockedPoint(&validLock);
-    if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds) && !validLock)) return native;
+    if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds))) return native;
     CGPoint base = [parent convertPoint:native toView:bar];
     // v1.6.90: 锚点缓存只看几何有效性, 不看显隐/图片。系统在隐藏阶段给出的
     // 原生坐标同样有效, 缓存下来定位激活时才有正确基准。
@@ -1044,29 +1020,15 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
             base = s.nativeAnchor;
         }
     }
-    CGPoint barTarget = BCILocationTarget(s, base);  // bar 坐标, native + 滑块偏移
-
-    // v1.6.94 位置锁定：调试边框开着、view 被选中时, 用户正用红框标定位置。
-    // 把红框此刻的 bar 坐标固化下来 —— 这就是"边框调好的位置"。
-    BOOL calibrating = s.selected && BCBool(@"bcIndicatorDebugBorder", NO) && BCILocationFeatureActive();
-    if (calibrating) {
-        // 用户会把图标放到状态栏下方(y 常 >bar 高度), 不能用 bar.bounds 严格包含;
-        // 只挡离屏污染值(如 hook65 出现过的 native.x=561)和 NaN。
-        BOOL sensible = isfinite(barTarget.x) && isfinite(barTarget.y) &&
-                        barTarget.x > -20 && barTarget.x < 550 &&
-                        barTarget.y > -20 && barTarget.y < 250;
-        if (sensible) BCSaveLockedPoint(barTarget);
-    } else if (!s.selected && validLock && BCILocationFeatureActive()) {
-        // 平时真图标出现时直接用标定坐标, 不再跟随每帧漂移/被污染的 native。
-        barTarget = lockedPoint;
-    }
-    CGPoint target = [parent convertPoint:barTarget fromView:bar];
-    // v1.6.95: 跑飞钳制(第二道保险)。非调试且无锁定时, 若目标与上次输出偏离
-    // >150pt, 说明污染 native 参与了计算 —— 保持上次输出, 等真实布局稳定。
-    // 调试标定和锁定点分支可信, 不钳。
-    if (!calibrating && !validLock && s.hasOutput) {
+    // v1.6.96: 纯原版几何 —— BCILocationTarget 按原包公式出 bar 坐标。
+    // 移除 v1.6.94 自创的锁定应用/捕获, 用户要求与原版行为完全一致。
+    CGPoint target = [parent convertPoint:BCILocationTarget(s, base) fromView:bar];
+    // v1.6.95 跑飞兜底保留: 滑块事件后 0.6s 内豁免(绝对坐标大跳合法);
+    // 其余时间偏离上次输出 >400pt(超出滑块量程的跳变)视为污染, 保持原位。
+    if (!s.selected && s.hasOutput) {
+        BOOL sliderMoving = [NSDate date].timeIntervalSince1970 - BCLastPrefsChangeAt < 0.6;
         CGFloat ddx = target.x - s.lastOutput.x, ddy = target.y - s.lastOutput.y;
-        if (ddx * ddx + ddy * ddy > 150.0 * 150.0) {
+        if (!sliderMoving && ddx * ddx + ddy * ddy > 400.0 * 400.0) {
             target = isfinite(s.lastOutput.x) && isfinite(s.lastOutput.y) ? s.lastOutput : native;
         }
     }
@@ -2567,6 +2529,8 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
     dispatch_async(dispatch_get_main_queue(), ^{
         @synchronized (BCDefaults()) { pending = NO; }
         [BCDefaults() synchronize];
+        // v1.6.96: 记录滑块/开关写入时刻, 跑飞钳制在该窗口内豁免。
+        BCLastPrefsChangeAt = [NSDate date].timeIntervalSince1970;
         BCLog([[NSString stringWithFormat:@"live time prefs: custom=%d adaptive=%d frame=(%.1f,%.1f,%.1f,%.1f)", BCBool(@"timeCustomStyle", YES), BCBool(@"timeAutoFit", NO), BCDouble(@"timeXOffset",10), BCDouble(@"timeYOffset",2), BCDouble(@"timeWidth",80), BCDouble(@"timeHeight",40)] UTF8String]);
         // 拖动只重绘自定义模块，不对每个事件执行全量原生数据刷新。
         if (!BCBool(@"timeCustomStyle", YES)) [[BCTimeManager shared] refreshNativeStatusBars];
@@ -2583,7 +2547,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.95 break setCenter feedback loop (icon no longer flung offscreen when dragging); dylib loaded");
+    BCLog("hook build: 1.6.96 original NiceBarX semantics: SHOW_NAV_ICON gate + (system.x+adppos.x, adppos.y); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
