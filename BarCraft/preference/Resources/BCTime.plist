@@ -360,6 +360,25 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>key</key>
+			<string>bcIndicatorDebugBorder</string>
+			<key>label</key>
+			<string>显示调试边框</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<false/>
+			<key>detail</key>
+			<string>在调整显示系统图标位置大小时建议打开此选项,能够精确显示边框</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>timeShowSystemIcons</key>
+				<true/>
+			</dict>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>字体样式选择等宽字体后时间样式不会因为时间的改变而变形 如 11:11 和 22:22 所占宽度是相同的</string>
@@ -1124,6 +1143,25 @@
 			<string>{{1,1},{50,0}}</string>
 			<key>bcComponent</key>
 			<string>ratio</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>key</key>
+			<string>bcIndicatorDebugBorder</string>
+			<key>label</key>
+			<string>显示调试边框</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>default</key>
+			<false/>
+			<key>detail</key>
+			<string>在调整显示系统图标位置大小时建议打开此选项,能够精确显示边框</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>timeShowSystemIcons</key>
+				<true/>
+			</dict>
 		</dict>
 		<dict>
 			<key>cell</key>

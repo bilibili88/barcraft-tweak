@@ -576,6 +576,7 @@ static void BCIApply(UIView *view) {
                     NSStringFromClass(view.class), diag, custom, show,
                     BCString(@"indicatoradppos", @"-"), BCString(@"indicatorscale", @"-")] UTF8String]);
             }
+            BCIUpdateDebugOverlay(view, s);
         }
     } @finally { s.applying = NO; }
 }
@@ -616,6 +617,53 @@ static void BCIRegisterBar(id bar) {
 }
 static void BCIRefresh(void) {
     for (UIView *view in BCIndicatorViews.allObjects) BCIApply(view);
+}
+// hook46：用户把图标滑出状态栏后就找不到了。调试边框画在图标所在 window 的
+// 置顶红框里（含实时坐标小字），即使图标被顶出状态栏、被桌面内容盖住，
+// 红框也会标出它的真实位置；开关关闭时移除。
+static UIView *BCIDebugBox = nil;
+static void BCIUpdateDebugOverlay(UIView *view, BCIndicatorState *s) {
+    if (!BCBool(@"bcIndicatorDebugBorder", NO) || !view.window) {
+        if (BCIDebugBox.superview) [BCIDebugBox removeFromSuperview];
+        return;
+    }
+    if (!BCIDebugBox) {
+        BCIDebugBox = [UIView new];
+        BCIDebugBox.userInteractionEnabled = NO;
+        BCIDebugBox.backgroundColor = [UIColor colorWithRed:1.0 green:0.1 blue:0.1 alpha:0.20];
+        BCIDebugBox.layer.borderWidth = 1.5;
+        BCIDebugBox.layer.borderColor = [UIColor colorWithRed:1.0 green:0.1 blue:0.1 alpha:1.0].CGColor;
+        UILabel *label = [UILabel new];
+        label.tag = 0xBEEF;
+        label.font = [UIFont monospacedDigitSystemFontOfSize:9.0 weight:UIFontWeightRegular];
+        label.textColor = [UIColor colorWithRed:1.0 green:0.15 blue:0.15 alpha:1.0];
+        label.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+        label.numberOfLines = 1;
+        label.layer.cornerRadius = 2.0;
+        label.clipsToBounds = YES;
+        [BCIDebugBox addSubview:label];
+    }
+    CGRect frame = [view.superview convertRect:view.bounds toView:view.window];
+    if (CGRectIsNull(frame) || CGRectIsEmpty(frame)) return;
+    if (CGRectGetWidth(frame) < 12.0) {
+        frame.origin.x -= (12.0 - CGRectGetWidth(frame)) / 2.0;
+        frame.size.width = 12.0;
+    }
+    if (CGRectGetHeight(frame) < 12.0) {
+        frame.origin.y -= (12.0 - CGRectGetHeight(frame)) / 2.0;
+        frame.size.height = 12.0;
+    }
+    BCIDebugBox.frame = frame;
+    UILabel *label = [BCIDebugBox viewWithTag:0xBEEF];
+    label.text = [NSString stringWithFormat:@"%.0f,%.0f", view.center.x, view.center.y];
+    [label sizeToFit];
+    CGFloat labelWidth = MAX(30.0, CGRectGetWidth(label.frame) + 4.0);
+    label.frame = CGRectMake(0, CGRectGetHeight(frame) + 1.0, labelWidth, 12.0);
+    if (BCIDebugBox.superview != view.window) {
+        [BCIDebugBox removeFromSuperview];
+        [view.window addSubview:BCIDebugBox];
+    }
+    [view.window bringSubviewToFront:BCIDebugBox];
 }
 %hook _UIStatusBarImageView
 - (void)setFrame:(CGRect)frame {
@@ -1690,7 +1738,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.73 location item churn diagnostics; dylib loaded");
+    BCLog("hook build: 1.6.74 indicator debug border overlay; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
