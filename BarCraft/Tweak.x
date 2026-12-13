@@ -531,6 +531,7 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic) BOOL hasNativeAnchor;
 @property(nonatomic,copy) NSString *locationRole;
 @property(nonatomic) BOOL imageOverridden;
+@property(nonatomic) NSTimeInterval lastGeomWrite;
 @end
 @implementation BCIndicatorState
 @end
@@ -779,7 +780,11 @@ static void BCIApply(UIView *view) {
                 CGRect b = view.bounds; b.size = size;
                 if (!CGRectEqualToRect(view.bounds,b)) view.bounds=b;
             }
-            if (isfinite(native.x) && isfinite(native.y) && !CGPointEqualToPoint(view.center,native)) view.center=native;
+            if (isfinite(native.x) && isfinite(native.y) && !CGPointEqualToPoint(view.center,native)) {
+                view.center=native;
+                // v1.6.95: 记录写入时刻, 供 BCINativePoint 的动画回馈窗判定。
+                s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
+            }
             s.adjusted = active;
             // 常驻诊断: 记录系统是否真的把原生定位视图设为可见, 用于确认
             // "天气app里该显示却没显示" 到底是系统行为还是接管残留。
@@ -1056,6 +1061,15 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
         barTarget = lockedPoint;
     }
     CGPoint target = [parent convertPoint:barTarget fromView:bar];
+    // v1.6.95: 跑飞钳制(第二道保险)。非调试且无锁定时, 若目标与上次输出偏离
+    // >150pt, 说明污染 native 参与了计算 —— 保持上次输出, 等真实布局稳定。
+    // 调试标定和锁定点分支可信, 不钳。
+    if (!calibrating && !validLock && s.hasOutput) {
+        CGFloat ddx = target.x - s.lastOutput.x, ddy = target.y - s.lastOutput.y;
+        if (ddx * ddx + ddy * ddy > 150.0 * 150.0) {
+            target = isfinite(s.lastOutput.x) && isfinite(s.lastOutput.y) ? s.lastOutput : native;
+        }
+    }
     return isfinite(target.x) && isfinite(target.y) ? target : native;
 }
 static CGFloat BCILocationSide(BOOL *customSize) {
@@ -1239,6 +1253,16 @@ static CGFloat BCIInput(CGFloat proposed, CGFloat output, CGFloat native, CGFloa
 }
 static CGPoint BCINativePoint(UIView *v, BCIndicatorState *s, CGPoint point) {
     if (!BCILocationIntercept(s) || !s.hasOutput) return point;
+    // v1.6.95: 动画回馈窗。hook66 实锤: 我们写入 target=native+offset 后, 系统动画/
+    // 布局会回吐一串插值 setCenter, 旧 epsilon(0.17pt) 挡不住, 被当成新 native 后
+    // 再加 offset 写入, 正反馈把 native 从 86 一路放大到 357/149/-365/532,
+    // 图标飞出屏幕 —— 表现为"一拖滑块就不显示"。写入后 0.4s 内、
+    // 距上次输出 <100pt 的传入值一律视为回馈, 不更新 native。
+    NSTimeInterval now = [NSDate date].timeIntervalSince1970;
+    if (now - s.lastGeomWrite < 0.4) {
+        CGFloat dx = point.x - s.lastOutput.x, dy = point.y - s.lastOutput.y;
+        if (dx * dx + dy * dy < 100.0 * 100.0) return s.nativeCenter;
+    }
     UIView *parent = v.superview, *bar = BCOwningBar(v);
     CGFloat epsilon = 0.51 / MAX(1, v.window.screen.scale);
     if (s.layoutParent == parent || !parent) {
@@ -1342,7 +1366,11 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
             if (isfinite(size.width) && isfinite(size.height) && size.width > 0.5 && size.height > 0.5) bounds.size = size;
         }
         if (!CGRectEqualToRect(view.bounds, bounds)) view.bounds = bounds;
-        if (!CGPointEqualToPoint(view.center, center)) view.center = center;
+        if (!CGPointEqualToPoint(view.center, center)) {
+            view.center = center;
+            // v1.6.95: 记录写入时刻, 供 BCINativePoint 的动画回馈窗判定。
+            s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
+        }
         if (active && view.window && BCOwningBar(view)) BCIRememberOutput(view, s, YES, YES);
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
@@ -1413,6 +1441,8 @@ static void BCILocationMoved(UIView *v) {
     BCILocationDebugBorder(self);
     s.applying = YES;
     @try { %orig(frame); } @finally { s.applying = NO; }
+    // v1.6.95: 记录写入时刻, 供 BCINativePoint 的动画回馈窗判定。
+    s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
     BCIRememberOutput(v, s, YES, YES);
     if (s.selected) BCIQueuePins();
 }
@@ -1434,6 +1464,8 @@ static void BCILocationMoved(UIView *v) {
     BCILocationDebugBorder(self);
     s.applying = YES;
     @try { %orig(target); } @finally { s.applying = NO; }
+    // v1.6.95: 记录写入时刻, 供 BCINativePoint 的动画回馈窗判定。
+    s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
     BCIRememberOutput(v, s, YES, NO);
     if (s.selected) BCIQueuePins();
 }
@@ -2551,7 +2583,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.94 calibrated border position locked, icon aligns to lock (debug show / system hide); dylib loaded");
+    BCLog("hook build: 1.6.95 break setCenter feedback loop (icon no longer flung offscreen when dragging); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
