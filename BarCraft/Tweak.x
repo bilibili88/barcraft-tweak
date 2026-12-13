@@ -1076,8 +1076,8 @@ static void BCIReconcilePins(void) {
                 // Use the view's real visibility. The stored systemHidden/
                 // systemAlpha can only describe the last system call; after a
                 // forced reattach they used to claim "visible" forever.
-                BOOL live = !s.borrowed && s.nativeImage && !view.hidden &&
-                    view.alpha > 0.01 && !CGRectIsEmpty(s.nativeBounds);
+                BOOL live = !s.borrowed && s.nativeImage && !v.hidden &&
+                    v.alpha > 0.01 && !CGRectIsEmpty(s.nativeBounds);
                 NSInteger rank = (live ? 128 : 0) + (!s.borrowed ? 16 : 0) +
                     (s.nativeImage || s.lastSystemImage ? 8 : 0) + (old == v ? 32 : 0) + (layout.primary == v ? 2 : 1);
                 if (rank > score) { score = rank; best = v; }
@@ -1239,7 +1239,7 @@ static CGPoint BCILocationBase(UIView *v, BCIndicatorState *s, BOOL pin, CGSize 
 // The icon is only allowed to appear once UIKit has supplied a real native
 // point/size. This prevents the post-logout flash at the pool/start position.
 static BOOL BCIBootstrapReady(UIView *view, BCIndicatorState *s) {
-    if (!view.window || s.nativeBounds.width < 0.5 || s.nativeBounds.height < 0.5) return NO;
+    if (!view.window || s.nativeBounds.size.width < 0.5 || s.nativeBounds.size.height < 0.5) return NO;
     UIView *bar = BCOwningBar(view) ?: s.ownerBar;
     BCLocationLayout *layout = bar ? BCLayout(bar) : nil;
     if (layout && layout.hasNative) return YES;
