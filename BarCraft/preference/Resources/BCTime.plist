@@ -185,7 +185,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>default</key>
-			<integer>20</integer>
+			<integer>0</integer>
 			<key>min</key>
 			<integer>0</integer>
 			<key>max</key>
@@ -245,7 +245,7 @@
 			<key>bcCompositeKey</key>
 			<string>indicatoradppos</string>
 			<key>bcCompositeDefault</key>
-			<string>{0,20}</string>
+			<string>{0,0}</string>
 			<key>bcComponent</key>
 			<string>x</string>
 			<key>bcScreenWidthMax</key>
@@ -267,11 +267,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>default</key>
-			<integer>20</integer>
-			<key>min</key>
 			<integer>0</integer>
+			<key>min</key>
+			<integer>-100</integer>
 			<key>max</key>
-			<integer>200</integer>
+			<integer>100</integer>
 			<key>step</key>
 			<real>0.1</real>
 			<key>bcVisibleWhenAll</key>
@@ -286,7 +286,7 @@
 			<key>bcCompositeKey</key>
 			<string>indicatoradppos</string>
 			<key>bcCompositeDefault</key>
-			<string>{0,20}</string>
+			<string>{0,0}</string>
 			<key>bcComponent</key>
 			<string>y</string>
 			<key>bcScreenWidthMax</key>
@@ -971,7 +971,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>default</key>
-			<integer>20</integer>
+			<integer>0</integer>
 			<key>min</key>
 			<integer>0</integer>
 			<key>max</key>
@@ -1031,7 +1031,7 @@
 			<key>bcCompositeKey</key>
 			<string>indicatoradppos</string>
 			<key>bcCompositeDefault</key>
-			<string>{0,20}</string>
+			<string>{0,0}</string>
 			<key>bcComponent</key>
 			<string>x</string>
 			<key>bcScreenWidthMax</key>
@@ -1053,11 +1053,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>default</key>
-			<integer>20</integer>
-			<key>min</key>
 			<integer>0</integer>
+			<key>min</key>
+			<integer>-100</integer>
 			<key>max</key>
-			<integer>200</integer>
+			<integer>100</integer>
 			<key>step</key>
 			<real>0.1</real>
 			<key>bcVisibleWhenAll</key>
@@ -1072,7 +1072,7 @@
 			<key>bcCompositeKey</key>
 			<string>indicatoradppos</string>
 			<key>bcCompositeDefault</key>
-			<string>{0,20}</string>
+			<string>{0,0}</string>
 			<key>bcComponent</key>
 			<string>y</string>
 			<key>bcScreenWidthMax</key>

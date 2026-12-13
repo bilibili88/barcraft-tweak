@@ -491,11 +491,14 @@ static void BCIApply(UIView *view) {
         if (custom && show) {
             BOOL adaptive = BCBool(@"timeAutoFit",NO);
             NSString *key = adaptive ? @"indicatoradppos" : @"indicatorpoint";
-            CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,20}" : @"{70,20}"));
+            CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,0}" : @"{70,20}"));
             CGRect scale = CGRectFromString(BCString(@"indicatorscale",@"{{1,1},{50,0}}"));
             if (isfinite(point.x) && isfinite(point.y)) {
                 center.x = adaptive ? center.x + point.x : point.x;
-                center.y = point.y;
+                // hook45/46/48 实测：本机图标容器原点比状态栏文字行低约 48pt，
+                // 原包自适应 y 绝对值({0,20})在 BarCraft 坐标系里永远落在栏外。
+                // 改为相对原生中心偏移：Y=0 即原生高度（与时间同一行），保证可见。
+                center.y = adaptive ? center.y + point.y : point.y;
             }
             NSDictionary *iconConfig = [BCDefaults() dictionaryForKey:@"customtmindicator"];
             NSDictionary *locationConfig = nil;
@@ -1739,7 +1742,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.74 indicator debug border overlay; dylib loaded");
+    BCLog("hook build: 1.6.75 adaptive indicator y offset from native center; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
