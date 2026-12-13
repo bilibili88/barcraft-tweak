@@ -784,9 +784,9 @@ static void BCIApply(UIView *view) {
             // v1.6.91 原包默认值: indicatoradppos={0,20}(自适应), indicatorpoint={70,20}(绝对)。
             CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,20}" : @"{70,20}"));
             if (isfinite(point.x) && isfinite(point.y)) {
-                // v1.6.91 原包 1:1: adaptive 时 Y 为绝对坐标, 不再叠加系统 baseline。
+                // v1.6.92: adaptive 两轴相对原生; 绝对模式沿用配置坐标。
                 center.x = adaptive ? center.x + point.x : point.x;
-                center.y = adaptive ? point.y : point.y;
+                center.y = adaptive ? center.y + point.y : point.y;
             }
             CGSize scale = BCILocationScale();
             bounds.size.width *= scale.width;
@@ -975,13 +975,12 @@ static CGPoint BCILocationTarget(BCIndicatorState *s, CGPoint native) {
     CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,20}" : @"{70,20}"));
     CGPoint target = native;
     if (adaptive) {
-        // v1.6.91 原包 1:1: 原包 0x164c0 语义为
-        //   center = (system.x + indicatoradppos.x, indicatoradppos.y)
-        // X 相对系统本次布局位置, Y 是状态栏绝对坐标(默认 {0,20},
-        // 即图标落在时间所在行下方 20pt)。之前两轴都做 += 是错的,
-        // 导致 Y 从系统 baseline 再叠加配置值, 图标整体偏低。
+        // v1.6.92: 两轴都相对系统原生位置。hook63 证据: 绝对语义下用户填
+        // Y=-10.7 得到 center.y=9.6(状态栏顶端/时间行上方), 图标与时间重叠
+        // 看起来像"不显示"。原包 indicatoradppos 默认 {0,20} 也是相对
+        // 时间行的偏移(下方 20pt), 不是屏幕绝对坐标。
         if (isfinite(point.x)) target.x += point.x;
-        if (isfinite(point.y)) target.y = point.y;
+        if (isfinite(point.y)) target.y += point.y;
     } else {
         // 原包语义：绝对状态栏坐标
         if (isfinite(point.x)) target.x = point.x;
@@ -1286,7 +1285,10 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     if ((view.window && BCOwningBar(view)) || !active || s.geometryActive) {
         CGRect bounds = s.nativeBounds;
         CGSize base = bounds.size;
-        CGPoint native = active ? BCILocationBase(view, s, debugPin, &base) : s.nativeCenter;
+        // v1.6.92: 调试边框只负责画框/强制显隐, 绝不参与坐标。
+        // pass pin=NO -> BCILocationBase 永远走原生几何, 不再用 anchor+24 兜底,
+        // 否则开着「显示边框」时滑块 X/Y 被兜底坐标覆盖, 图标停在错误位置。
+        CGPoint native = active ? BCILocationBase(view, s, NO, &base) : s.nativeCenter;
         CGPoint center = active ? BCILocationCenter(view, s, native) : native;
         if (active && base.width > 0 && base.height > 0) {
             CGSize size = BCILocationSize(base);
@@ -2502,7 +2504,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.91 original NiceBarX geometry (adaptive Y absolute, visibility system-owned); dylib loaded");
+    BCLog("hook build: 1.6.92 debug-border independent of geometry, adaptive Y relative; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
