@@ -511,6 +511,8 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic) BOOL hasNativeAnchor;
 @property(nonatomic,copy) NSString *locationRole;
 @property(nonatomic) BOOL imageOverridden;
+@property(nonatomic,strong) UIColor *savedTint;
+@property(nonatomic) BOOL tintChanged;
 @property(nonatomic) NSTimeInterval lastGeomWrite;
 @end
 @implementation BCIndicatorState
@@ -925,11 +927,14 @@ static UIImage *BCILocationImage(BCIndicatorState *s, BOOL debugPin) {
         s.customImageCache = nil;
         return original;
     }
-    if (!original && debugPin) {
+    if (!original) {
         original = s.lastSystemImage ?: BCLayout(s.ownerBar).systemImage;
-        if (!original) {
+        // v1.6.97 原版 1:1: 天气 app 的 prominentImageView 是短命 view, 销毁后
+        // image 为空 —— 原版「显示系统图标」打开时用 SF Symbol location.fill
+        // 补上并常驻蓝色。这里只补视图内容, 不新建 view。
+        if (!original && BCILocationFeatureActive()) {
             if (!s.debugSymbol) s.debugSymbol = [UIImage systemImageNamed:@"location.fill"];
-            original = s.debugSymbol; // Preview only, never recorded as UIKit input.
+            original = s.debugSymbol;
         }
     }
     if (!original) return nil;
@@ -1299,16 +1304,35 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     if (debugPin && !BCIDebugPinTimer) BCIDebugPinTimerStart();
     UIImageView *iv = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
     UIImage *image = BCILocationImage(s, debugPin);
-    BOOL override = debugPin || (image && image == s.customImageCache);
+    // v1.6.97: debugSymbol 也是接管内容(原版 location.fill 常驻), 不只调试预览。
+    BOOL override = debugPin || (image && (image == s.customImageCache || image == s.debugSymbol));
     if (iv && (override || s.imageOverridden) && iv.image != image) {
         s.applying = YES;
         @try { iv.image = image; } @finally { s.applying = NO; }
     }
     s.imageOverridden = override;
+    // v1.6.97 原版 1:1: 接管期间定位图标染系统定位蓝(原版天气 app 打开时
+    // 显示的蓝色定位箭头); 「显示系统图标」关闭后恢复系统 tint。
+    if (iv && override) {
+        if (!s.tintChanged) { s.savedTint = iv.tintColor; s.tintChanged = YES; }
+        UIColor *locBlue = [UIColor systemBlueColor];
+        if (![iv.tintColor isEqual:locBlue]) {
+            s.applying = YES;
+            @try { iv.tintColor = locBlue; } @finally { s.applying = NO; }
+        }
+    } else if (iv && s.tintChanged) {
+        s.applying = YES;
+        @try { iv.tintColor = s.savedTint; } @finally { s.applying = NO; }
+        s.tintChanged = NO;
+        s.savedTint = nil;
+    }
     if (debugPin || s.wasPinned) {
-        BOOL hidden = debugPin ? NO : s.systemHidden;
+        // v1.6.97 原版 1:1: 「显示系统图标」打开时定位图标本来就常驻,
+        // 恢复值不是系统隐藏值; 只有关闭开关后才交还系统显隐。
+        BOOL persist = BCILocationFeatureActive();
+        BOOL hidden = (debugPin || persist) ? NO : s.systemHidden;
         if (view.hidden != hidden) view.hidden = hidden;
-        CGFloat alpha = debugPin ? 1 : s.systemAlpha;
+        CGFloat alpha = (debugPin || persist) ? 1 : s.systemAlpha;
         if (fabs(view.alpha - alpha) > 0.001) view.alpha = alpha;
         CGAffineTransform transform = debugPin ? CGAffineTransformIdentity : s.nativeTransform;
         if (!CGAffineTransformEqualToTransform(view.transform, transform)) view.transform = transform;
@@ -1501,7 +1525,9 @@ static void BCILocationMoved(UIView *v) {
         BOOL after = !hidden && s.systemAlpha > 0.01;
         if (before != after)
             BCLog([[NSString stringWithFormat:@"location system visibility: view=%p visible=%d hidden=%d alpha=%.2f",self,after,hidden,s.systemAlpha] UTF8String]);
-        if (s.selected && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO)) hidden = NO;
+        // v1.6.97 原版 1:1: 「显示系统图标」打开时定位图标常驻显示 —— 原版在
+        // 天气 app 打开几秒系统隐藏后仍持续显示蓝色定位箭头。
+        if (BCILocationFeatureActive()) hidden = NO;
         if (BCIDebugPinTimer) BCIQueuePins();
     }
     %orig(hidden);
@@ -1514,7 +1540,8 @@ static void BCILocationMoved(UIView *v) {
         BOOL after = !s.systemHidden && alpha > 0.01;
         if (before != after)
             BCLog([[NSString stringWithFormat:@"location system visibility: view=%p visible=%d hidden=%d alpha=%.2f",self,after,s.systemHidden,alpha] UTF8String]);
-        if (s.selected && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO)) alpha = 1;
+        // v1.6.97 原版 1:1: 「显示系统图标」打开时常驻, alpha 保持 1。
+        if (BCILocationFeatureActive()) alpha = 1;
         if (BCIDebugPinTimer) BCIQueuePins();
     }
     %orig(alpha);
@@ -2547,7 +2574,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.96 original NiceBarX semantics: SHOW_NAV_ICON gate + (system.x+adppos.x, adppos.y); dylib loaded");
+    BCLog("hook build: 1.6.97 SHOW_NAV_ICON persistence: always-visible blue location icon (location.fill fallback); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
