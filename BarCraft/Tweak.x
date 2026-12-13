@@ -743,8 +743,11 @@ static void BCIApply(UIView *view) {
             BOOL active = BCILocationFeatureActive();
             CGPoint native = s.nativeCenter;
             if (active) {
-                CGPoint base = BCINativePoint(view, s, s.nativeCenter);
-                native = BCILocationCenter(view, s, base);
+                // v1.6.93: 不用 BCINativePoint。天气/定位图标是短命 view, 每帧重建,
+                // s.lastOutput 来自上一个实例(不同坐标系)。那套"防系统回写"会把
+                // 系统真实传入的 y=23 误判成旧输出, 替换成 stale nativeCenter.y,
+                // 导致 center.y 恒 70.8、Y 滑块完全无效。直接用系统原生点。
+                native = BCILocationCenter(view, s, s.nativeCenter);
             }
             CGSize size = s.nativeBounds.size;
             if (active && size.width > 0 && size.height > 0) size = BCILocationSize(size);
@@ -2504,7 +2507,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.92 debug-border independent of geometry, adaptive Y relative; dylib loaded");
+    BCLog("hook build: 1.6.93 short-lived weather icon uses raw native point (Y slider fix); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
