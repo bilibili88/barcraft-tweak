@@ -462,6 +462,7 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic,copy) NSString *customImageCacheKey;
 @property(nonatomic,copy) NSString *customIconName;
 @property(nonatomic) CGFloat customIconSize;
+@property(nonatomic,copy) NSString *lastDiag;
 @end
 @implementation BCIndicatorState
 @end
@@ -562,6 +563,20 @@ static void BCIApply(UIView *view) {
         if (hide && !s.hiddenByUs) { s.nativeHidden = view.hidden; s.hiddenByUs = YES; }
         if (hide) view.hidden = YES;
         else if (s.hiddenByUs) { s.hiddenByUs = NO; view.hidden = s.nativeHidden; }
+        // hook44 排查：时间左右漂移来自系统前置 item 插入/移除；定位图标看不到时
+        // 需要它的最终 center/bounds/hidden/image 证据。仅在变化时写日志，避免刷屏。
+        if (s.location) {
+            UIImageView *iv = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
+            NSString *diag = [NSString stringWithFormat:@"final center=%@ bounds=%@ hidden=%d image=%@",
+                NSStringFromCGPoint(view.center), NSStringFromCGRect(view.bounds),
+                view.hidden, iv.image ? NSStringFromCGSize(iv.image.size) : @"nil"];
+            if (![s.lastDiag isEqualToString:diag]) {
+                s.lastDiag = diag;
+                BCLog([[NSString stringWithFormat:@"location icon apply: %@ %@ custom=%d show=%d adppos=%@ scale=%@",
+                    NSStringFromClass(view.class), diag, custom, show,
+                    BCString(@"indicatoradppos", @"-"), BCString(@"indicatorscale", @"-")] UTF8String]);
+            }
+        }
     } @finally { s.applying = NO; }
 }
 static void BCITag(id object, BOOL location) {
@@ -661,6 +676,10 @@ static void BCIRefresh(void) {
 %hook _UIStatusBarItem
 + (id)createItemForIdentifier:(id)identifier statusBar:(id)bar {
     id item = %orig;
+    NSString *name = NSStringFromClass([item class]);
+    // hook44：确认时间左右漂移是否伴随定位 item 反复创建/销毁。
+    if ([name isEqualToString:@"_UIStatusBarIndicatorLocationItem"] || [name containsString:@"QuietModeItem"])
+        BCLog([[NSString stringWithFormat:@"indicator item created: class=%@ id=%@", name, identifier ?: @"nil"] UTF8String]);
     BCIRegisterItem(item);
     return item;
 }
@@ -1671,7 +1690,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.72 location customtmindicator size/offset enabled; dylib loaded");
+    BCLog("hook build: 1.6.73 location item churn diagnostics; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
