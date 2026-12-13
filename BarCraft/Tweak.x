@@ -476,6 +476,7 @@ static id BCIGet(id obj, NSString *name) {
 static BCIndicatorState *BCIState(UIView *view) {
     return objc_getAssociatedObject(view, &BCIndicatorStateKey);
 }
+static void BCIUpdateDebugOverlay(UIView *view, BCIndicatorState *s);
 static void BCIApply(UIView *view) {
     BCIndicatorState *s = BCIState(view);
     if (!s || s.applying) return;
