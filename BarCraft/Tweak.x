@@ -723,6 +723,7 @@ static void BCIReconcilePins(void);
 static void BCIQueuePins(void);
 static BOOL BCILocationFeatureActive(void);
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s);
+static CGSize BCILocationScale(void);
 // System layout and preference changes share the same geometry functions.
 static void BCIApply(UIView *view) {
     BCIndicatorState *s = BCIState(view);
@@ -743,17 +744,13 @@ static void BCIApply(UIView *view) {
             BOOL adaptive = BCBool(@"timeAutoFit",NO);
             NSString *key = adaptive ? @"indicatoradppos" : @"indicatorpoint";
             CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,0}" : @"{70,20}"));
-            CGRect scale = CGRectFromString(BCString(@"indicatorscale",@"{{1,1},{50,0}}"));
             if (isfinite(point.x) && isfinite(point.y)) {
                 center.x = adaptive ? center.x + point.x : point.x;
                 center.y = adaptive ? center.y + point.y : point.y;
             }
-            CGFloat sx = scale.origin.x * scale.size.width / 100.0;
-            CGFloat sy = scale.origin.y * scale.size.width / 100.0;
-            if (isfinite(sx) && isfinite(sy) && sx > 0 && sy > 0) {
-                bounds.size.width *= sx;
-                bounds.size.height *= sy;
-            }
+            CGSize scale = BCILocationScale();
+            bounds.size.width *= scale.width;
+            bounds.size.height *= scale.height;
         } else if (!custom) {
             center.x += BCDouble(@"lcoffsetx",0);
             if (BCBool(@"enablelcoffsety",NO)) center.y = BCDouble(@"lcoffsety",0);
@@ -841,9 +838,17 @@ static void BCIRefresh(void) {
     BCIDebugPinTimerStart();
     BCIReconcilePins();
     for (UIView *view in BCIndicatorViews.allObjects) {
-        if (!BCIState(view).selected) BCIApply(view);
+        BCIndicatorState *state = BCIState(view);
+        if (!state.selected) BCIApply(view);
     }
-    if (leavingDebug) BCIRefreshLocationData();
+    // Apply the saved geometry after the pin is released, then ask the real
+    // item to sync visibility from current location data.
+    if (leavingDebug) {
+        for (UIView *view in BCIndicatorViews.allObjects) {
+            if (BCIState(view).location) BCIApply(view);
+        }
+        BCIRefreshLocationData();
+    }
 }
 static NSDictionary *BCILocationItem(void) {
     NSDictionary *config = [BCDefaults() dictionaryForKey:@"customtmindicator"];
@@ -918,6 +923,16 @@ static UIImage *BCILocationImage(BCIndicatorState *s, BOOL debugPin) {
 static BOOL BCILocationFeatureActive(void) {
     return BCBool(@"timeCustomStyle", YES) && BCBool(@"timeShowSystemIcons", NO);
 }
+static CGSize BCILocationScale(void) {
+    CGRect spec = CGRectFromString(BCString(@"indicatorscale", @"{{1,1},{50,0}}"));
+    CGFloat percent = spec.size.width, rx = spec.origin.x, ry = spec.origin.y;
+    if (!isfinite(percent) || !isfinite(rx) || !isfinite(ry) || percent <= 0 || rx <= 0 || ry <= 0)
+        return CGSizeMake(1, 1);
+    if (percent > 400) percent = 400;
+    if (rx > 4 || ry > 4) return CGSizeMake(1, 1);
+    // Preserve practical device limits while allowing non-square ratios.
+    return CGSizeMake(MIN(4, MAX(0.05, rx * percent / 100.0)), MIN(4, MAX(0.05, ry * percent / 100.0)));
+}
 static CGPoint BCILocationTarget(BCIndicatorState *s, CGPoint native) {
     BOOL adaptive = BCBool(@"timeAutoFit", NO);
     NSString *key = adaptive ? @"indicatoradppos" : @"indicatorpoint";
@@ -990,11 +1005,18 @@ static void BCIReleasePin(UIView *bar, BCLocationLayout *layout) {
         s.applying = YES;
         @try {
             [v removeFromSuperview];
-            if (parent && ([parent isDescendantOfView:bar] || (!parent.window && !BCOwningBar(parent))))
-                [parent insertSubview:v atIndex:MIN(s.originalIndex, parent.subviews.count)];
-            v.bounds = s.nativeBounds;
-            v.center = s.nativeCenter;
-            s.hasOutput = s.hasSize = s.hasBarOutput = NO;
+            if (parent && ([parent isDescendantOfView:bar] || (!parent.window && !BCOwningBar(parent)))) {
+                NSUInteger index = s.originalIndex == NSNotFound ? parent.subviews.count : MIN(s.originalIndex, parent.subviews.count);
+                [parent insertSubview:v atIndex:index];
+            }
+            // Keep the user's geometry when the feature remains enabled.
+            // Returning to system position here made the icon appear somewhere
+            // else as soon as location data arrived after debug was closed.
+            if (!BCILocationFeatureActive()) {
+                v.bounds = s.nativeBounds;
+                v.center = s.nativeCenter;
+                s.hasOutput = s.hasSize = s.hasBarOutput = NO;
+            }
         } @finally { s.applying = NO; }
     }
     s.borrowed = NO;
@@ -1062,9 +1084,11 @@ static void BCIReconcilePins(void) {
         BCIApply(best);
         BOOL borrow = !best.superview || (best.superview != bar && CGRectIsEmpty(BCVisibleRect(best)));
         if (borrow && (!best.window || BCOwningBar(best) == bar)) {
-            if (!s.borrowed || best.superview) {
+            // A nil original parent is valid: UIKit may keep the item's image
+            // view detached until its container becomes active again.
+            if (!s.borrowed) {
                 s.borrowedFrom = best.superview;
-                s.originalIndex = [best.superview.subviews indexOfObjectIdenticalTo:best];
+                s.originalIndex = best.superview ? [best.superview.subviews indexOfObjectIdenticalTo:best] : NSNotFound;
             }
             s.borrowed = YES;
             s.applying = YES;
@@ -1095,12 +1119,11 @@ static BOOL BCILocationIntercept(BCIndicatorState *s) {
 static CGSize BCILocationSize(CGSize native) {
     BOOL customSize = NO;
     CGFloat side = BCILocationSide(&customSize);
-    if (customSize && side > 0 && isfinite(side)) return CGSizeMake(side, side);
-    CGRect scale = CGRectFromString(BCString(@"indicatorscale", @"{{1,1},{50,0}}"));
-    CGFloat sx = scale.origin.x * scale.size.width / 100.0;
-    CGFloat sy = scale.origin.y * scale.size.width / 100.0;
-    if (isfinite(sx) && isfinite(sy) && sx > 0 && sy > 0)
-        return CGSizeMake(native.width * sx, native.height * sy);
+    CGSize scale = BCILocationScale();
+    if (customSize && side > 0 && isfinite(side))
+        return CGSizeMake(side * scale.width, side * scale.height);
+    if (native.width > 0 && native.height > 0)
+        return CGSizeMake(native.width * scale.width, native.height * scale.height);
     return native;
 }
 // UIKit may submit a pixel-rounded copy of our previous output in a later
@@ -1204,9 +1227,11 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         if (active) BCIRememberOutput(view, s, YES, YES);
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@",
+            CGSize spec = BCILocationScale();
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@",
                 view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
+                spec.width, spec.height,
                 image != nil, image != nil && image == s.customImageCache, debugPin, s.systemHidden, image != nil && image == s.debugSymbol,
                 BCOwningBar(view), s.borrowed, s.systemAlpha, NSStringFromCGRect(BCVisibleRect(view))];
             if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
@@ -1319,6 +1344,7 @@ static void BCILocationMoved(UIView *v) {
     BCIndicatorState *s = BCIState(self);
     if (!s || s.applying) { %orig(image); return; }
     // Remember nil as well: leaving debug must not revive a stale location image.
+    BOOL visibilityChanged = (image != nil) != (s.nativeImage != nil);
     s.nativeImage = image;
     if (image) s.lastSystemImage = image;
     if (BCILocationIntercept(s)) {
@@ -1331,6 +1357,19 @@ static void BCILocationMoved(UIView *v) {
     @try { %orig(image); } @finally { s.applying = NO; }
     BCILocationDebugBorder(self);
     BCIApply(self);
+    if (visibilityChanged && BCILocationFeatureActive() && !BCBool(@"bcIndicatorDebugBorder", NO)) {
+        UIView *bar = BCOwningBar(self);
+        if (bar && BCIState(self).ownerBar == bar) {
+            BCLocationLayout *layout = BCLayout(bar);
+            if (layout.pin != self) {
+                layout.standby = self;
+                layout.pin = self;
+                BCIState(self).selected = YES;
+                BCIApply(self);
+                BCLog([[NSString stringWithFormat:@"location pin: live reattach bar=%p view=%p image=%d",bar,self,image != nil] UTF8String]);
+            }
+        }
+    }
 }
 - (void)setTransform:(CGAffineTransform)transform {
     BCIndicatorState *s = BCIState(self);
@@ -2385,7 +2424,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.83 native param intercept + per-bar debug pin + time collision; dylib loaded");
+    BCLog("hook build: 1.6.84 native location geometry + scale ratio + persistent pin; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];

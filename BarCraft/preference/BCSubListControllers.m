@@ -36,7 +36,8 @@ BC_DEFINE_PANE(BCAppearanceListController,    @"Appearance",   @"深浅色独立
 
 // Original NiceBarX mvalueforkey:(TMIndicatorItems), 0x1ae48 onward:
 // location -> location.fill,location. Single-item size default14, range0..30;
-// iconoffsetx/iconoffsety range -50..50. Root value is {enable,items}.
+// iconoffsetx/iconoffsety range -400..600 horizontally and -100..100 vertically.
+// Root value is {enable,items}.
 static NSArray *BCIndicatorCandidates(void) {
     // This build exposes only the item whose original UIKit source and update path
     // are both identified and hooked. Do not list unsupported candidates as working.
@@ -84,7 +85,7 @@ static void BCIndicatorSave(NSDictionary *config) {
         cell.unitSuffix = @"pt";
         [cell applyTitle:(size ? @"图标大小" : (tag == 1 ? @"左右位移" : @"上下位移"))
             value:[(self.item[key] ?: (size ? @14 : @0)) doubleValue]
-            min:(size ? 0 : -50) max:(size ? 30 : 50) step:0.1
+            min:(size ? 0 : (tag == 1 ? -400 : -100)) max:(size ? 30 : (tag == 1 ? 600 : 100)) step:0.1
             leftSymbol:(size ? @"-" : (tag == 1 ? @"←" : @"↑"))
             rightSymbol:(size ? @"+" : (tag == 1 ? @"→" : @"↓"))
             target:self action:@selector(sliderChanged:) tag:tag];
