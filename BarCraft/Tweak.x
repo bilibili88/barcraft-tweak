@@ -928,10 +928,16 @@ static CGSize BCILocationScale(void) {
     CGFloat percent = spec.size.width, rx = spec.origin.x, ry = spec.origin.y;
     if (!isfinite(percent) || !isfinite(rx) || !isfinite(ry) || percent <= 0 || rx <= 0 || ry <= 0)
         return CGSizeMake(1, 1);
+    // Normalize by the smaller component: 20:20 is the same as 1:1, while
+    // 2:1 means twice as wide as it is tall. Rejecting rx/ry above 4 made a
+    // valid 20:20 input silently fall back to 1x and ignore the percent.
+    CGFloat base = MIN(rx, ry);
+    rx /= base;
+    ry /= base;
+    if (!isfinite(rx) || !isfinite(ry) || rx <= 0 || ry <= 0) return CGSizeMake(1, 1);
     if (percent > 400) percent = 400;
-    if (rx > 4 || ry > 4) return CGSizeMake(1, 1);
-    // Preserve practical device limits while allowing non-square ratios.
-    return CGSizeMake(MIN(4, MAX(0.05, rx * percent / 100.0)), MIN(4, MAX(0.05, ry * percent / 100.0)));
+    // Keep extreme inputs inside practical device bounds.
+    return CGSizeMake(MIN(8, MAX(0.05, rx * percent / 100.0)), MIN(8, MAX(0.05, ry * percent / 100.0)));
 }
 static CGPoint BCILocationTarget(BCIndicatorState *s, CGPoint native) {
     BOOL adaptive = BCBool(@"timeAutoFit", NO);
@@ -1025,7 +1031,8 @@ static void BCIReleasePin(UIView *bar, BCLocationLayout *layout) {
     BCLog([[NSString stringWithFormat:@"location pin: release bar=%p view=%p parent=%p hidden=%d alpha=%.2f",bar,v,v.superview,s.systemHidden,s.systemAlpha] UTF8String]);
 }
 static void BCIReconcilePins(void) {
-    BOOL debug = BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
+    BOOL active = BCILocationFeatureActive();
+    BOOL debug = active && BCBool(@"bcIndicatorDebugBorder", NO);
     NSArray *views = BCIndicatorViews.allObjects;
     for (UIView *bar in BCIndicatorBars.allObjects) {
         if (![bar isKindOfClass:UIView.class]) continue;
@@ -1033,9 +1040,12 @@ static void BCIReconcilePins(void) {
         UIView *best = nil;
         NSInteger score = 0;
         UIView *old = layout.pin;
-        if (!debug) {
+        if (!active) {
+            // Feature fully disabled: give the native view back to UIKit.
             layout.standby = nil;
             layout.missingReported = NO;
+            if (old) BCIReleasePin(bar, layout);
+            continue;
         } else {
             // A transition can temporarily hide the entire bar. Keep its own
             // view alive, without reviving the window or changing its hierarchy.
@@ -1080,7 +1090,9 @@ static void BCIReconcilePins(void) {
         BCIndicatorState *s = BCIState(best);
         s.ownerBar = bar;
         layout.pin = best;
-        s.selected = YES;
+        // Keep ownership while the feature is on even with the border closed;
+        // selected only controls the debug highlight and forced visibility.
+        s.selected = debug;
         BCIApply(best);
         BOOL borrow = !best.superview || (best.superview != bar && CGRectIsEmpty(BCVisibleRect(best)));
         if (borrow && (!best.window || BCOwningBar(best) == bar)) {
@@ -1357,17 +1369,45 @@ static void BCILocationMoved(UIView *v) {
     @try { %orig(image); } @finally { s.applying = NO; }
     BCILocationDebugBorder(self);
     BCIApply(self);
+    // After the debug border is closed the native view can be detached from
+    // the bar (hook54: release parent=0x0, systemAlpha=0.00). When real
+    // location data arrives the system may set the image on this detached view
+    // without ever routing it back through a visible container. Reattach it to
+    // its owning bar here, mark it visible and keep the user's geometry.
     if (visibilityChanged && BCILocationFeatureActive() && !BCBool(@"bcIndicatorDebugBorder", NO)) {
-        UIView *bar = BCOwningBar(self);
-        if (bar && BCIState(self).ownerBar == bar) {
-            BCLocationLayout *layout = BCLayout(bar);
-            if (layout.pin != self) {
-                layout.standby = self;
-                layout.pin = self;
-                BCIState(self).selected = YES;
-                BCIApply(self);
-                BCLog([[NSString stringWithFormat:@"location pin: live reattach bar=%p view=%p image=%d",bar,self,image != nil] UTF8String]);
+        UIView *view = (UIView *)self;
+        UIView *bar = s.ownerBar ?: BCOwningBar(view);
+        BCLocationLayout *layout = bar ? BCLayout(bar) : nil;
+        BOOL realImage = image != nil && image != s.debugSymbol;
+        if (bar && realImage) {
+            s.ownerBar = bar;
+            layout.standby = view;
+            layout.pin = view;
+            // selected only drives the debug highlight; keep it off so no red
+            // border returns after the editor is closed.
+            s.selected = NO;
+            s.systemHidden = NO;
+            s.systemAlpha = 1;
+            if (!view.superview || view.superview != bar) {
+                s.applying = YES;
+                @try { [bar addSubview:view]; } @finally { s.applying = NO; }
             }
+            s.applying = YES;
+            @try {
+                view.hidden = NO;
+                view.alpha = 1;
+                view.transform = s.nativeTransform;
+            } @finally { s.applying = NO; }
+            BCIApply(view);
+            BCLog([[NSString stringWithFormat:@"location pin: live reattach bar=%p view=%p image=%d parent=%p",bar,view,image != nil,view.superview] UTF8String]);
+        } else if (bar && image == nil && layout.pin == view) {
+            // Real location ended: follow the system and hide again.
+            s.applying = YES;
+            @try {
+                view.hidden = YES;
+                view.alpha = 0;
+            } @finally { s.applying = NO; }
+            BCLog([[NSString stringWithFormat:@"location pin: live detach bar=%p view=%p",bar,view] UTF8String]);
         }
     }
 }
@@ -2424,7 +2464,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.84 native location geometry + scale ratio + persistent pin; dylib loaded");
+    BCLog("hook build: 1.6.85 native location geometry + normalized ratio + live pin; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
