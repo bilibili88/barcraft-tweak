@@ -503,6 +503,8 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic) BOOL hasOutput;
 @property(nonatomic) BOOL hasSize;
 @property(nonatomic,copy) NSString *lastDiag;
+@property(nonatomic) CGPoint nativeAnchor;
+@property(nonatomic) BOOL hasNativeAnchor;
 @end
 @implementation BCIndicatorState
 @end
@@ -1156,6 +1158,19 @@ static CGPoint BCINativePoint(UIView *v, BCIndicatorState *s, CGPoint point) {
         point.x = BCIInput(point.x, out.x, native.x, epsilon);
         point.y = BCIInput(point.y, out.y, native.y, epsilon);
     }
+    // hook55: closing the debug border moves the native item back to a
+    // reusable-pool start (native x≈8). Horizontal auto-fit adds the user's
+    // offset to that native point, so the icon jumped from the battery area
+    // (x≈333) to the screen middle (x≈255). Anchor the last plausible native
+    // location and ignore large leftward jumps to the pool.
+    if (BCBool(@"timeAutoFit", NO) && isfinite(point.x) && isfinite(point.y)) {
+        if (s.hasNativeAnchor && point.x < s.nativeAnchor.x - 30) {
+            point = s.nativeAnchor;
+        } else if (point.x > 30) {
+            s.nativeAnchor = point;
+            s.hasNativeAnchor = YES;
+        }
+    }
     return point;
 }
 static CGSize BCINativeSize(UIView *v, BCIndicatorState *s, CGSize size) {
@@ -1240,10 +1255,10 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
             CGSize spec = BCILocationScale();
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@",
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@",
                 view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
-                spec.width, spec.height,
+                spec.width, spec.height, s.nativeAnchor.x, s.nativeAnchor.y, s.hasNativeAnchor,
                 image != nil, image != nil && image == s.customImageCache, debugPin, s.systemHidden, image != nil && image == s.debugSymbol,
                 BCOwningBar(view), s.borrowed, s.systemAlpha, NSStringFromCGRect(BCVisibleRect(view))];
             if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
@@ -2464,7 +2479,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.85 native location geometry + normalized ratio + live pin; dylib loaded");
+    BCLog("hook build: 1.6.86 native location geometry + anchored offset + live pin; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
