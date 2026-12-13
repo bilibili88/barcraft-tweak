@@ -82,6 +82,30 @@ static NSString *BCString(NSString *key, NSString *def) {
     return def;
 }
 
+// v1.6.94 位置锁定：调试边框标定的绝对 bar 坐标。滑块只作为标定输入，
+// 一旦标定，平时真图标直接用这个点，不再跟随每帧漂移/被污染的 native。
+static NSString * const BCLockedPointKey = @"indicatorLockedPoint";
+static NSString * const BCLockedEnabledKey = @"indicatorLockEnabled";
+static CGPoint BCLockedPoint(BOOL *valid) {
+    CGPoint p = CGPointFromString(BCString(BCLockedPointKey, @""));
+    BOOL ok = BCBool(BCLockedEnabledKey, NO) && isfinite(p.x) && isfinite(p.y) &&
+              !(fabs(p.x) < 0.01 && fabs(p.y) < 0.01);
+    if (valid) *valid = ok;
+    return ok ? p : CGPointZero;
+}
+static void BCSaveLockedPoint(CGPoint p) {
+    if (!isfinite(p.x) || !isfinite(p.y)) return;
+    static CGPoint last = {NAN, NAN};
+    // 滑块高频事件里做节流，坐标几乎不变时不落盘，避免 synchronize 抖动。
+    if (isfinite(last.x) && fabs(last.x - p.x) < 0.4 && fabs(last.y - p.y) < 0.4) return;
+    last = p;
+    @synchronized (BCDefaults()) {
+        [BCDefaults() setObject:NSStringFromCGPoint(p) forKey:BCLockedPointKey];
+        [BCDefaults() setBool:YES forKey:BCLockedEnabledKey];
+        [BCDefaults() synchronize];
+    }
+}
+
 static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
     if (hex.length == 0 || [hex characterAtIndex:0] != '#') return fallback;
     NSString *s = [hex substringFromIndex:1];
@@ -998,7 +1022,11 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
     UIView *parent = view.superview;
     if (!parent || !view.window) return native;
     UIView *bar = BCOwningBar(view);
-    if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds))) return native;
+    // v1.6.94: 已有标定锁定点时, 即使短命天气图标这一帧 bounds 为空也要照常定位,
+    // 不能因为 guard 直接返回漂移的原生坐标。
+    BOOL validLock = NO;
+    CGPoint lockedPoint = BCLockedPoint(&validLock);
+    if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds) && !validLock)) return native;
     CGPoint base = [parent convertPoint:native toView:bar];
     // v1.6.90: 锚点缓存只看几何有效性, 不看显隐/图片。系统在隐藏阶段给出的
     // 原生坐标同样有效, 缓存下来定位激活时才有正确基准。
@@ -1011,7 +1039,23 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
             base = s.nativeAnchor;
         }
     }
-    CGPoint target = [parent convertPoint:BCILocationTarget(s, base) fromView:bar];
+    CGPoint barTarget = BCILocationTarget(s, base);  // bar 坐标, native + 滑块偏移
+
+    // v1.6.94 位置锁定：调试边框开着、view 被选中时, 用户正用红框标定位置。
+    // 把红框此刻的 bar 坐标固化下来 —— 这就是"边框调好的位置"。
+    BOOL calibrating = s.selected && BCBool(@"bcIndicatorDebugBorder", NO) && BCILocationFeatureActive();
+    if (calibrating) {
+        // 用户会把图标放到状态栏下方(y 常 >bar 高度), 不能用 bar.bounds 严格包含;
+        // 只挡离屏污染值(如 hook65 出现过的 native.x=561)和 NaN。
+        BOOL sensible = isfinite(barTarget.x) && isfinite(barTarget.y) &&
+                        barTarget.x > -20 && barTarget.x < 550 &&
+                        barTarget.y > -20 && barTarget.y < 250;
+        if (sensible) BCSaveLockedPoint(barTarget);
+    } else if (!s.selected && validLock && BCILocationFeatureActive()) {
+        // 平时真图标出现时直接用标定坐标, 不再跟随每帧漂移/被污染的 native。
+        barTarget = lockedPoint;
+    }
+    CGPoint target = [parent convertPoint:barTarget fromView:bar];
     return isfinite(target.x) && isfinite(target.y) ? target : native;
 }
 static CGFloat BCILocationSide(BOOL *customSize) {
@@ -2507,7 +2551,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.93 short-lived weather icon uses raw native point (Y slider fix); dylib loaded");
+    BCLog("hook build: 1.6.94 calibrated border position locked, icon aligns to lock (debug show / system hide); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
