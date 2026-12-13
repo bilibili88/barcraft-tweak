@@ -478,6 +478,7 @@ static BCIndicatorState *BCIState(UIView *view) {
     return objc_getAssociatedObject(view, &BCIndicatorStateKey);
 }
 static void BCIUpdateDebugOverlay(UIView *view, BCIndicatorState *s);
+static void BCIUpdatePinTimer(void);
 static void BCIApply(UIView *view) {
     BCIndicatorState *s = BCIState(view);
     if (!s || s.applying) return;
@@ -606,6 +607,7 @@ static void BCIApply(UIView *view) {
                     BCString(@"indicatoradppos", @"-"), BCString(@"indicatorscale", @"-")] UTF8String]);
             }
             BCIUpdateDebugOverlay(view, s);
+            BCIUpdatePinTimer();
         }
     } @finally { s.applying = NO; }
 }
@@ -647,21 +649,30 @@ static void BCIRegisterBar(id bar) {
 static void BCIRefresh(void) {
     for (UIView *view in BCIndicatorViews.allObjects) BCIApply(view);
 }
-// hook46/49：用户把图标滑出状态栏后就找不到了。调试边框画在图标所在 window 的
-// 置顶红框里，即使图标被顶出状态栏、被桌面内容盖住，红框也会标出它的真实位置；
-// 开关关闭时移除。按用户要求只显示边框，不显示坐标数字。
-static UIView *BCIDebugBox = nil;
+// hook50：存在多个定位 image view 实例（主屏状态栏 + App 内状态栏），单一红框
+// 只会跟随最后刷新的一个，造成"框没框住图标"的错觉。改为每个实例一个红框，
+// 只为可见 window（跳过复用池等隐藏窗口）绘制；调试开关关闭时全部移除。
+static NSMapTable *BCIDebugBoxes = nil;
+static NSTimer *BCIDebugPinTimer = nil;
 static void BCIUpdateDebugOverlay(UIView *view, BCIndicatorState *s) {
-    if (!BCBool(@"bcIndicatorDebugBorder", NO) || !view.window) {
-        if (BCIDebugBox.superview) [BCIDebugBox removeFromSuperview];
+    BOOL debugPin = BCBool(@"bcIndicatorDebugBorder", NO);
+    if (!BCIDebugBoxes)
+        BCIDebugBoxes = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory
+                                             valueOptions:NSPointerFunctionsStrongMemory];
+    if (!debugPin || !view.window || view.window.hidden) {
+        if (!debugPin) [BCIDebugBoxes removeAllObjects];
+        else [BCIDebugBoxes removeObjectForKey:view];
+        if (view.window) [view.window bringSubviewToFront:view];
         return;
     }
-    if (!BCIDebugBox) {
-        BCIDebugBox = [UIView new];
-        BCIDebugBox.userInteractionEnabled = NO;
-        BCIDebugBox.backgroundColor = [UIColor colorWithRed:1.0 green:0.1 blue:0.1 alpha:0.20];
-        BCIDebugBox.layer.borderWidth = 1.5;
-        BCIDebugBox.layer.borderColor = [UIColor colorWithRed:1.0 green:0.1 blue:0.1 alpha:1.0].CGColor;
+    UIView *box = [BCIDebugBoxes objectForKey:view];
+    if (!box) {
+        box = [UIView new];
+        box.userInteractionEnabled = NO;
+        box.backgroundColor = [UIColor colorWithRed:1.0 green:0.1 blue:0.1 alpha:0.20];
+        box.layer.borderWidth = 1.5;
+        box.layer.borderColor = [UIColor colorWithRed:1.0 green:0.1 blue:0.1 alpha:1.0].CGColor;
+        [BCIDebugBoxes setObject:box forKey:view];
     }
     CGRect frame = [view.superview convertRect:view.bounds toView:view.window];
     if (CGRectIsNull(frame) || CGRectIsEmpty(frame)) return;
@@ -673,12 +684,25 @@ static void BCIUpdateDebugOverlay(UIView *view, BCIndicatorState *s) {
         frame.origin.y -= (12.0 - CGRectGetHeight(frame)) / 2.0;
         frame.size.height = 12.0;
     }
-    BCIDebugBox.frame = frame;
-    if (BCIDebugBox.superview != view.window) {
-        [BCIDebugBox removeFromSuperview];
-        [view.window addSubview:BCIDebugBox];
+    box.frame = frame;
+    if (box.superview != view.window) {
+        [box removeFromSuperview];
+        [view.window addSubview:box];
     }
-    [view.window bringSubviewToFront:BCIDebugBox];
+    [view.window bringSubviewToFront:box];
+}
+// hook50：退出天气后系统再次隐藏 item 容器，而钉住逻辑只在视图回调时执行，
+// 因此图标跟着消失。调试开关打开期间每 0.5s 重跑一次钉住，保证持续可见。
+static void BCIUpdatePinTimer(void) {
+    BOOL debugPin = BCBool(@"bcIndicatorDebugBorder", NO);
+    if (debugPin && !BCIDebugPinTimer) {
+        BCIDebugPinTimer = [NSTimer timerWithTimeInterval:0.5 repeats:YES
+            block:^(__unused NSTimer *timer) { BCIRefresh(); }];
+        [[NSRunLoop mainRunLoop] addTimer:BCIDebugPinTimer forMode:NSRunLoopCommonModes];
+    } else if (!debugPin && BCIDebugPinTimer) {
+        [BCIDebugPinTimer invalidate];
+        BCIDebugPinTimer = nil;
+    }
 }
 %hook _UIStatusBarImageView
 - (void)setFrame:(CGRect)frame {
@@ -1758,7 +1782,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.77 debug pin full ancestor chain; dylib loaded");
+    BCLog("hook build: 1.6.78 debug pin timer and per-instance borders; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
