@@ -792,16 +792,71 @@ static void BCIApply(UIView *view) {
                 s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
             }
             s.adjusted = active;
+            // v1.7.1: 功能关闭时把搬进 bar 的视图还回系统原位(restore)。
+            if (!active && s.borrowed && view.superview == BCOwningBar(view)) {
+                UIView *ownerBar = BCOwningBar(view);
+                s.applying = YES;
+                @try {
+                    if (s.borrowedFrom) {
+                        NSUInteger idx = s.originalIndex;
+                        if (idx == NSNotFound || idx > s.borrowedFrom.subviews.count) idx = s.borrowedFrom.subviews.count;
+                        [s.borrowedFrom insertSubview:view atIndex:idx];
+                    } else {
+                        [view removeFromSuperview];
+                    }
+                    view.bounds = s.nativeBounds;
+                    view.center = s.nativeCenter;
+                } @finally { s.applying = NO; }
+                s.borrowed = NO;
+                s.borrowedFrom = nil;
+                s.hasOutput = s.hasSize = s.hasBarOutput = NO;
+                BCIApply(view);
+                return;
+            }
+            // v1.7.1: 天气阶段实证(hook71): 叶子 hidden=0 alpha=1 center/size 全对
+            // 但整棵子树不渲染 —— 祖先容器隐藏/裁剪, 叶子诊断覆盖不到。调试 pin
+            // 把视图搬进 bar 后立即显示(screenshot 09:21:22), 非调试时若有效可见区
+            // 为空(BCVisibleRect 会因任意祖先 hidden/alpha≤0.01 返回 CGRectNull),
+            // 采用同一搬运策略。
+            UIView *ownerBar = BCOwningBar(view);
+            if (active && ownerBar && view.superview != ownerBar && CGRectIsNull(BCVisibleRect(view))) {
+                if (!s.borrowed) {
+                    s.borrowedFrom = view.superview;
+                    s.originalIndex = view.superview ? [view.superview.subviews indexOfObjectIdenticalTo:view] : NSNotFound;
+                }
+                s.borrowed = YES;
+                s.applying = YES;
+                @try { [ownerBar addSubview:view]; } @finally { s.applying = NO; }
+                BCLog([[NSString stringWithFormat:@"location adopt: view=%p role=%@ from=%p -> bar=%p window=%p",
+                    view, s.locationRole ?: @"?", s.borrowedFrom, ownerBar, ownerBar.window] UTF8String]);
+                BCIApply(view);
+                return;
+            }
+            s.adjusted = active;
             // 常驻诊断: 记录系统是否真的把原生定位视图设为可见, 用于确认
             // "天气app里该显示却没显示" 到底是系统行为还是接管残留。
             if (active && view.window && !view.window.hidden && BCOwningBar(view)) {
                 UIImageView *diagIV = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
-                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f window=%d build=1.7.0",
+                // v1.7.1: 祖先可见性 —— 叶子全对但子树不渲染时的决定性字段。
+                NSString *ancIssue = @"none";
+                CGRect vr = BCVisibleRect(view);
+                if (CGRectIsNull(vr)) {
+                    for (UIView *p = view.superview; p; p = p.superview) {
+                        if (p.hidden || p.alpha <= 0.01 || p.layer.opacity <= 0.01) {
+                            ancIssue = [NSString stringWithFormat:@"%@ hidden=%d alpha=%.2f", p.class, p.hidden, p.alpha];
+                            break;
+                        }
+                    }
+                    if ([ancIssue isEqualToString:@"none"]) ancIssue = @"nullRect";
+                } else {
+                    ancIssue = NSStringFromCGRect(vr);
+                }
+                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f anc=%@ window=%d build=1.7.1",
                     view, s.locationRole ?: @"?",
                     NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
                     NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
                     NSStringFromCGSize(view.bounds.size), diagIV.image != nil, diagIV.tintColor,
-                    s.systemHidden, s.systemAlpha, view.hidden, view.alpha, view.window != nil];
+                    s.systemHidden, s.systemAlpha, view.hidden, view.alpha, ancIssue, view.window != nil];
                 if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
             }
             return;
@@ -1420,7 +1475,7 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
             CGSize spec = BCILocationScale();
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.0",
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.1",
                 view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
                 spec.width, spec.height, s.nativeAnchor.x, s.nativeAnchor.y, s.hasNativeAnchor,
@@ -2633,7 +2688,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.0 bar-width X clamp + prefs dialogs port (X=-200 no longer flung offscreen; original alert+respring prompts); dylib loaded");
+    BCLog("hook build: 1.7.1 non-debug adopt (invisible-subtree views moved into owning bar like debug pin; ancestor issue in redirect diag); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
