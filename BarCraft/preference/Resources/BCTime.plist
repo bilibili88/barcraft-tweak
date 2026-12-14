@@ -394,24 +394,6 @@
 			<string>设置模块的位置/宽度/高度/字体等信息</string>
 		</dict>
 		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>aperturebugfix</string>
-			<key>label</key>
-			<string>灵动岛Bug修复</string>
-			<key>sub</key>
-			<string>灵动岛设备上修正系统图标与时间布局冲突</string>
-		</dict>
-		<dict>
 			<key>bcReferenceTimeSlider</key>
 			<true/>
 			<key>bcStyle</key>
@@ -769,34 +751,6 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timefontstyle</string>
-			<key>label</key>
-			<string>字体显示样式</string>
-			<key>titles</key>
-			<array>
-				<string>系统默认</string>
-				<string>等宽字体</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-			</array>
-		</dict>
-		<dict>
-			<key>bcPushesMultiValuePage</key>
-			<true/>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
 			<string>lunarcdtype</string>
 			<key>label</key>
 			<string>农历显示类型</string>
@@ -813,6 +767,34 @@
 				<integer>1</integer>
 				<integer>2</integer>
 				<integer>3</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>timefontstyle</string>
+			<key>label</key>
+			<string>字体显示样式</string>
+			<key>titles</key>
+			<array>
+				<string>系统默认</string>
+				<string>等宽字体</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
 			</array>
 		</dict>
 		<dict>
@@ -1260,24 +1242,6 @@
 			<string>设置模块的位置/宽度/高度/字体等信息</string>
 		</dict>
 		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>aperturebugfix</string>
-			<key>label</key>
-			<string>灵动岛Bug修复</string>
-			<key>sub</key>
-			<string>灵动岛设备上修正系统图标与时间布局冲突</string>
-		</dict>
-		<dict>
 			<key>bcReferenceTimeSlider</key>
 			<true/>
 			<key>bcStyle</key>
@@ -1635,34 +1599,6 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timefontstyle</string>
-			<key>label</key>
-			<string>字体显示样式</string>
-			<key>titles</key>
-			<array>
-				<string>系统默认</string>
-				<string>等宽字体</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-			</array>
-		</dict>
-		<dict>
-			<key>bcPushesMultiValuePage</key>
-			<true/>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
 			<string>lunarcdtype</string>
 			<key>label</key>
 			<string>农历显示类型</string>
@@ -1679,6 +1615,34 @@
 				<integer>1</integer>
 				<integer>2</integer>
 				<integer>3</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>timefontstyle</string>
+			<key>label</key>
+			<string>字体显示样式</string>
+			<key>titles</key>
+			<array>
+				<string>系统默认</string>
+				<string>等宽字体</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
 			</array>
 		</dict>
 		<dict>

@@ -413,7 +413,7 @@ static NSAttributedString *BCTimeText(UIColor *color) {
 static void BCTimeLogEffectiveSettings(void) {
     NSMutableDictionary *settings=[NSMutableDictionary dictionary];
     for (NSString *key in @[@"Time_Enable",@"Time_frashsec",@"Time_showlocked",@"Time_showwactivity",
-        @"minotaurpointon",@"adaptiveX",@"Time_showlcicon",@"customactivityps",@"aperturebugfix",
+        @"minotaurpointon",@"adaptiveX",@"Time_showlcicon",@"customactivityps",
         @"minotaurpoint",@"indicatorpoint",@"indicatoradppos",@"indicatorscale",
         @"tm_activity_point",@"tm_activity_size",@"timeframe",@"timefontstyle",@"timelinespace",
         @"timeAlignment",@"timecode",@"lunarcdtype",@"timelocaleon",@"timelocaletext",
@@ -641,7 +641,8 @@ static void BCTimeApply(UILabel *label) {
     BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing) return;
     if (!BCTimeIsStyled(label)) { BCTimeRestore(label); return; }
-    if (!label.superview || !label.window) return;
+    // 原包 0x1BE70 在 updatedDisplayItemsWithData: 里直接 setFrame/setBounds/setCenter，
+    // 与窗口挂载状态解耦：label 在复用池/隐藏窗口里也写入几何，挂回后即为正确位置。
     BCTimeApplyGeometry(label,state.center);
     NSAttributedString *styled=BCTimeText(state.color ?: label.textColor);
     state.writing++;
@@ -867,7 +868,19 @@ static CGPoint BCStatusBarTouchBegin;
 %hook _UIStatusBarTimeItem
 - (id)shortTimeView { id view=%orig; BCTimeBind(view,1); return view; }
 - (id)pillTimeView { id view=%orig; BCTimeBind(view,2); return view; }
-- (id)updatedDisplayItemsWithData:(id)data { id result=%orig; [[BCTimeManager shared] scheduleRefresh]; return result; }
+- (id)updatedDisplayItemsWithData:(id)data {
+    id result=%orig;
+    // 原包 0x1BE70 在本方法内同步应用时间几何（模拟证据：custom=1 setFrame；
+    // adaptive=1 setBounds+setCenter）。异步调度赶不上系统同帧布局，导致
+    // label 在分钟重建/场景切换时被复用池或隐藏窗口吞掉：这里同步补一次。
+    for (UILabel *label in BCTimeLabels.allObjects) {
+        BCTimeNativeState *state=BCTimeState(label);
+        if (state.role==1) BCTimeApply(label);
+        else if (state.role==2 && BCBool(@"Time_Enable",YES) && BCBool(@"Time_showwactivity",NO)) BCTimeApply(label);
+    }
+    [[BCTimeManager shared] scheduleRefresh];
+    return result;
+}
 %end
 %hook _UIStatusBarStringView
 - (void)setText:(NSString *)text {

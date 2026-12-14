@@ -327,14 +327,15 @@
 #pragma mark - 布局
 
 + (CGFloat)heightForSubtitle:(NSString *)subtitle width:(CGFloat)width hasIcon:(BOOL)hasIcon {
-    if (!subtitle.length) return 46.0;
+    if (!subtitle.length) return 40.0;
     CGFloat left = BCCardSideMargin + BCCardInnerPadding;
     if (hasIcon) left += BCCardIconSize + BCCardIconTextGap;
     CGFloat available = MAX(40.0, width - BCCardSideMargin - BCCardRightPadding - left);
     CGRect measured = [subtitle boundingRectWithSize:CGSizeMake(available, CGFLOAT_MAX)
         options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
         attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:12.0]} context:nil];
-    return MAX(58.0, 46.0 + ceil(measured.size.height) + 10.0);
+    // 原包版式：说明文字紧贴标题，仅留 2pt 行距。
+    return MAX(44.0, 32.0 + ceil(measured.size.height) + 8.0);
 }
 
 // Reference time switches: title then subtitle directly beneath it. Keep the
@@ -486,11 +487,12 @@
         self.subtitleLabel.frame = CGRectZero;
     } else {
         // 说明文字允许按实际内容换行；行高由 heightForSubtitle: 与此处同一字体测量。
-        CGFloat subtitleTop = 46.0;
+        // 原包版式：解释词紧贴标题，不再留大空档。
+        CGFloat subtitleTop = 32.0;
         CGFloat subtitleHeight = MAX(17.0, height - subtitleTop - 7.0);
-        self.titleLabel.frame = CGRectMake(textLeft, 0.0, textWidth, 30.0);
+        self.titleLabel.frame = CGRectMake(textLeft, 0.0, textWidth, 28.0);
         CGFloat subtitleWidth = MAX(textWidth, CGRectGetMaxX(cardFrame) - BCCardRightPadding - textLeft);
-        self.subtitleLabel.frame = CGRectMake(textLeft, subtitleTop - 2.0, subtitleWidth, subtitleHeight);
+        self.subtitleLabel.frame = CGRectMake(textLeft, subtitleTop - 1.0, subtitleWidth, subtitleHeight);
     }
 
     // 分隔线使用统一的卡片内边距，确保首组多值行与开关行端点一致，
