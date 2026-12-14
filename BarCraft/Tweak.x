@@ -743,6 +743,7 @@ static void BCIReconcilePins(void);
 static void BCIQueuePins(void);
 static BOOL BCILocationFeatureActive(void);
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s);
+static BOOL BCILocationViewVisible(UIView *view);
 static CGSize BCILocationScale(void);
 // System layout and preference changes share the same geometry functions.
 static CGSize BCILocationSize(CGSize native);
@@ -964,20 +965,18 @@ static CGSize BCILocationScale(void) {
 static CGPoint BCILocationTarget(BCIndicatorState *s, CGPoint native) {
     BOOL adaptive = BCBool(@"timeAutoFit", NO);
     NSString *key = adaptive ? @"indicatoradppos" : @"indicatorpoint";
-    // v1.6.91 原包默认值: indicatoradppos={0,20}(自适应), indicatorpoint={70,20}(绝对)。
+    // Treat the plist point as a delta from its documented neutral value.
+    // Applying an absolute bar point to a parent-space UIView.center moved the
+    // live glyph to y=1.2 and clipped it; neutral values must preserve UIKit's
+    // native center across transformed status-bar/window coordinate spaces.
     CGPoint point = CGPointFromString(BCString(key, adaptive ? @"{0,20}" : @"{70,20}"));
     CGPoint target = native;
     if (adaptive) {
-        // v1.6.96 原包公式 1:1: center = (system.x + adppos.x, adppos.y)。
-        // 自适应模式 x 在系统原生 x 上叠加偏移, y 是绝对 bar 坐标 —— 原版
-        // Y=154.2 能正常显示正是因为 y 不叠加原生位置。v1.6.92 把两轴都改成
-        // 相对是我们自己改的, 用户实测与原版行为不符, 现按原包公式还原。
         if (isfinite(point.x)) target.x += point.x;
-        if (isfinite(point.y)) target.y = point.y;
+        if (isfinite(point.y)) target.y += point.y - 20.0;
     } else {
-        // 原包语义：indicatorpoint 绝对状态栏坐标 {70,20}
-        if (isfinite(point.x)) target.x = point.x;
-        if (isfinite(point.y)) target.y = point.y;
+        if (isfinite(point.x)) target.x += point.x - 70.0;
+        if (isfinite(point.y)) target.y += point.y - 20.0;
     }
     NSDictionary *item = BCILocationItem();
     if ([item[@"iconoffsetx"] respondsToSelector:@selector(doubleValue)]) target.x += [item[@"iconoffsetx"] doubleValue];
@@ -1201,8 +1200,8 @@ static void BCIQueuePins(void) {
     });
 }
 // 判定本视图是否走"参数拦截"路径：定位箭头 + 功能开启 + 非我们自己的回调。
-static BOOL BCILocationIntercept(BCIndicatorState *s) {
-    return s && s.location && !s.applying && BCILocationFeatureActive();
+static BOOL BCILocationIntercept(UIView *view, BCIndicatorState *s) {
+    return s && s.location && !s.applying && BCILocationFeatureActive() && BCILocationViewVisible(view);
 }
 // 目标尺寸：编辑器单项 customsize/iconsize 优先，否则 indicatorscale 百分比缩放。
 static CGSize BCILocationSize(CGSize native) {
@@ -1222,7 +1221,7 @@ static CGFloat BCIInput(CGFloat proposed, CGFloat output, CGFloat native, CGFloa
     return fabs(proposed - output) <= epsilon ? native : proposed;
 }
 static CGPoint BCINativePoint(UIView *v, BCIndicatorState *s, CGPoint point) {
-    if (!BCILocationIntercept(s) || !s.hasOutput) return point;
+    if (!BCILocationIntercept(v, s) || !s.hasOutput) return point;
     // v1.6.95: 动画回馈窗。hook66 实锤: 我们写入 target=native+offset 后, 系统动画/
     // 布局会回吐一串插值 setCenter, 旧 epsilon(0.17pt) 挡不住, 被当成新 native 后
     // 再加 offset 写入, 正反馈把 native 从 86 一路放大到 357/149/-365/532,
@@ -1247,7 +1246,7 @@ static CGPoint BCINativePoint(UIView *v, BCIndicatorState *s, CGPoint point) {
     return point;
 }
 static CGSize BCINativeSize(UIView *v, BCIndicatorState *s, CGSize size) {
-    if (!BCILocationIntercept(s) || !s.hasSize) return size;
+    if (!BCILocationIntercept(v, s) || !s.hasSize) return size;
     CGFloat epsilon = 0.51 / MAX(1, v.window.screen.scale);
     size.width = BCIInput(size.width, s.lastSize.width, s.nativeBounds.size.width, epsilon);
     size.height = BCIInput(size.height, s.lastSize.height, s.nativeBounds.size.height, epsilon);
@@ -1298,10 +1297,22 @@ static CGPoint BCILocationBase(UIView *v, BCIndicatorState *s, BOOL pin, CGSize 
 }
 // A settings change may arrive without any UIKit layout callback. Always derive
 // from the last system input, never the transformed view's current size/center.
+static BOOL BCILocationViewVisible(UIView *view) {
+    if (!view || !view.window || view.window.hidden || view.window.alpha <= 0.01) return NO;
+    for (UIView *p = view; p; p = p.superview) {
+        if (p.hidden || p.alpha <= 0.01 || p.layer.opacity <= 0.01) return NO;
+        NSString *name = NSStringFromClass(p.class);
+        if ([name containsString:@"ReusePool"] || [name containsString:@"SnapshotItem"]) return NO;
+    }
+    return YES;
+}
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     BOOL active = BCILocationFeatureActive();
     BOOL restoring = s.geometryActive || s.adjusted || s.hasBorder;
     if (!active && !restoring) return;
+    // Reuse-pool and transition views are not the on-screen status bar. Leave
+    // those instances completely to UIKit; only calibrate the visible native view.
+    if (active && !BCILocationViewVisible(view)) return;
     // UIKit owns image, tint, visibility, transform and hierarchy. Debug is
     // only a border on this same view, never a synthetic or borrowed icon.
     BCILocationDebugBorder(view);
@@ -1337,7 +1348,7 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
                 break;
             }
         }
-        NSString *diag = [NSString stringWithFormat:@"location native: view=%p role=%@ native=%@ nativeSize=%@ center=%@ size=%@ scale=%.3f,%.3f image=%d hidden=%d alpha=%.2f border=%d visible=%@ blocker=%@ build=1.7.5",
+        NSString *diag = [NSString stringWithFormat:@"location native: view=%p role=%@ native=%@ nativeSize=%@ center=%@ size=%@ scale=%.3f,%.3f image=%d hidden=%d alpha=%.2f border=%d visible=%@ blocker=%@ build=1.7.6",
             view, s.locationRole ?: @"?", NSStringFromCGPoint(s.nativeCenter), NSStringFromCGSize(s.nativeBounds.size),
             NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
             NSStringFromCGSize(view.bounds.size), spec.width, spec.height, iv.image != nil,
@@ -1377,7 +1388,7 @@ static void BCILocationMoved(UIView *v) {
     CGPoint nativeMid = BCINativePoint(v, s, CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame)));
     s.nativeCenter = nativeMid;
     s.nativeBounds = (CGRect){CGPointZero, BCINativeSize(v, s, frame.size)};
-    if (!BCILocationIntercept(s)) {
+    if (!BCILocationIntercept(v, s)) {
         s.applying = YES;
         @try { %orig(frame); } @finally { s.applying = NO; }
         BCIApply(self);
@@ -1410,7 +1421,7 @@ static void BCILocationMoved(UIView *v) {
     UIView *v = (UIView *)self;
     if (s.borrowed && s.selected && v.superview == s.ownerBar) { BCIApply(v); return; }
     s.nativeCenter = BCINativePoint(v, s, center);
-    if (!BCILocationIntercept(s)) {
+    if (!BCILocationIntercept(v, s)) {
         s.applying = YES;
         @try { %orig(center); } @finally { s.applying = NO; }
         BCIApply(self);
@@ -1434,7 +1445,7 @@ static void BCILocationMoved(UIView *v) {
     if (s.borrowed && s.selected && v.superview == s.ownerBar) { BCIApply(v); return; }
     bounds.size = BCINativeSize(v, s, bounds.size);
     s.nativeBounds = bounds;
-    if (!BCILocationIntercept(s)) {
+    if (!BCILocationIntercept(v, s)) {
         s.applying = YES;
         @try { %orig(bounds); } @finally { s.applying = NO; }
         BCIApply(self);
@@ -2538,7 +2549,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.5 unified native geometry refresh; UIKit owns image/visibility; location sliders independent of icon toggle; dylib loaded");
+    BCLog("hook build: 1.7.6 parent-space delta geometry; skip hidden/reuse-pool views; native location icon preserved; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
