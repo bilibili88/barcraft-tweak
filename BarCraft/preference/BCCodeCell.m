@@ -98,9 +98,24 @@
     for (UIView *v in _buttonArea.subviews) [v removeFromSuperview];
 
     NSMutableArray *buttons = [NSMutableArray array];
+    // 原包模板：每个工具按钮带 SF Symbol 图标（图4 证据）。
+    NSDictionary *iconNames = @{@"命令及属性":@"chevron.left.forwardslash.chevron.right",
+                                @"常用颜色":@"paintpalette",
+                                @"填充颜色":@"paintbrush",
+                                @"视频教程":@"play.square",
+                                @"通用图标":@"photo.on.rectangle"};
     for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        [b setTitle:titles[i] forState:UIControlStateNormal];
+        NSString *title = titles[i];
+        if (@available(iOS 13.0, *)) {
+            UIImage *icon = [UIImage systemImageNamed:iconNames[title] ?: @"wrench"];
+            if (icon) {
+                [b setImage:[icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
+                    forState:UIControlStateNormal];
+                b.imageEdgeInsets = UIEdgeInsetsMake(0, -5, 0, 5);
+            }
+        }
+        [b setTitle:title forState:UIControlStateNormal];
         [b setTitleColor:[UIColor labelColor] forState:UIControlStateNormal];
         b.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
         b.backgroundColor = [self bc_buttonColor];
