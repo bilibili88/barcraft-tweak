@@ -343,7 +343,7 @@ static NSAttributedString *BCTimeText(UIColor *color) {
             NSMutableArray *glyphs=[NSMutableArray array];
             [text enumerateSubstringsInRange:NSMakeRange(0,text.length)
                 options:NSStringEnumerationByComposedCharacterSequences
-                usingBlock:^(NSString *sub,NSStringRange sr,NSStringRange er,BOOL *stop){ [glyphs addObject:sub?:@""]; }];
+                usingBlock:^(NSString *sub,NSRange sr,NSRange er,BOOL *stop){ [glyphs addObject:sub?:@""]; }];
             text=[glyphs componentsJoinedByString:@"\n"];
         }
         NSMutableDictionary *attributes=[@{NSFontAttributeName:BCTimeFont(module)} mutableCopy];
