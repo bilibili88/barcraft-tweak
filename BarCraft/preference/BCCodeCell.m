@@ -107,12 +107,17 @@
     for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
         NSString *title = titles[i];
+        // 原包模板（图2）：白色 12pt 小图标在文字左侧，不撑大按钮。
         if (@available(iOS 13.0, *)) {
-            UIImage *icon = [UIImage systemImageNamed:iconNames[title] ?: @"wrench"];
+            UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration
+                configurationWithPointSize:12.0 weight:UIImageSymbolWeightMedium];
+            UIImage *icon = [UIImage systemImageNamed:iconNames[title] ?: @"wrench"
+                                     withConfiguration:config];
             if (icon) {
+                b.tintColor = UIColor.whiteColor;
                 [b setImage:[icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
                     forState:UIControlStateNormal];
-                b.imageEdgeInsets = UIEdgeInsetsMake(0, -5, 0, 5);
+                b.imageEdgeInsets = UIEdgeInsetsMake(0, -3, 0, 3);
             }
         }
         [b setTitle:title forState:UIControlStateNormal];

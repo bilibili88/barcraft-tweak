@@ -68,13 +68,16 @@ static void BCPostPrefsChanged(void) {
 }
 - (UIButton *)button:(NSString *)title action:(SEL)action icon:(NSString *)iconName {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    // 原包模板按钮：SF Symbol 图标在文字左侧（图3 证据：复制/粘贴/保存/使用）。
+    // 原包模板按钮（图2/图3）：白色小号 SF Symbol 图标在文字左侧。
     if (@available(iOS 13.0, *)) {
-        UIImage *icon = [UIImage systemImageNamed:iconName];
+        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration
+            configurationWithPointSize:13.0 weight:UIImageSymbolWeightMedium];
+        UIImage *icon = [UIImage systemImageNamed:iconName withConfiguration:config];
         if (icon) {
+            button.tintColor = UIColor.whiteColor;
             [button setImage:[icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
                     forState:UIControlStateNormal];
-            button.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
+            button.imageEdgeInsets = UIEdgeInsetsMake(0, -3, 0, 3);
         }
     }
     [button setTitle:title forState:UIControlStateNormal];
@@ -1914,14 +1917,12 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     }
 
     if ([row.key isEqualToString:@"tm_mode_mclolor"]) {
-        // 原版样式：当前值 + 橙色圆角「常用」小标签（图4 证据）。
-        UIView *box = [[UIView alloc] init];
+        // 原版样式（图4）：当前值 + 橙色描边「常用」小标签，右缘对齐不溢出。
         UILabel *value = [[UILabel alloc] init];
         value.text = [self stringForRow:row];
         value.font = [UIFont systemFontOfSize:15];
         value.textColor = [UIColor secondaryLabelColor];
         value.textAlignment = NSTextAlignmentRight;
-        [value sizeToFit];
         UILabel *badge = [[UILabel alloc] init];
         badge.text = @"常用";
         badge.font = [UIFont systemFontOfSize:11];
@@ -1931,21 +1932,26 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         badge.layer.borderWidth = 1.0;
         badge.layer.borderColor = badge.textColor.CGColor;
         badge.clipsToBounds = YES;
-        [badge sizeToFit];
-        CGRect bf = CGRectInset(CGRectMake(0, 0, badge.frame.size.width + 12.0, 18.0), 0, 0);
-        badge.frame = bf;
-        CGFloat gap = 6.0, total = value.frame.size.width + gap + bf.size.width;
-        value.frame = CGRectMake(0, (24.0 - value.frame.size.height) / 2.0, value.frame.size.width, value.frame.size.height);
-        badge.frame = CGRectMake(value.frame.size.width + gap, (24.0 - bf.size.height) / 2.0, bf.size.width, bf.size.height);
-        box.frame = CGRectMake(0, 0, total, 24.0);
-        [box addSubview:value]; [box addSubview:badge];
-        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(commonColorTapped:)];
+        badge.translatesAutoresizingMaskIntoConstraints = NO;
+        [badge.widthAnchor constraintGreaterThanOrEqualToConstant:38.0].active = YES;
+        [badge.heightAnchor constraintEqualToConstant:18.0].active = YES;
+        UIStackView *box = [[UIStackView alloc] initWithArrangedSubviews:@[value, badge]];
+        box.axis = UILayoutConstraintAxisHorizontal;
+        box.spacing = 6.0;
+        box.alignment = UIStackViewAlignmentCenter;
+        [badge.widthAnchor constraintEqualToConstant:40.0].active = YES;
         UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
-        button.frame = CGRectMake(0, 0, total, 24.0);
         button.tag = [self tagForIndexPath:indexPath];
         [button addTarget:self action:@selector(commonColorTapped:) forControlEvents:UIControlEventTouchUpInside];
+        box.translatesAutoresizingMaskIntoConstraints = NO;
         box.userInteractionEnabled = NO;
         [button addSubview:box];
+        [NSLayoutConstraint activateConstraints:@[
+            [box.leadingAnchor constraintEqualToAnchor:button.leadingAnchor],
+            [box.trailingAnchor constraintEqualToAnchor:button.trailingAnchor],
+            [box.topAnchor constraintEqualToAnchor:button.topAnchor],
+            [box.bottomAnchor constraintEqualToAnchor:button.bottomAnchor],
+        ]];
         return button;
     }
     if ([cellName isEqualToString:@"PSEditTextCell"]) {

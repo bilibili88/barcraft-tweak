@@ -883,8 +883,7 @@ static CGPoint BCStatusBarTouchBegin;
                 @try { label.hidden=NO; } @finally { state.writing--; }
             }
             BCTimeApply(label);
-        }
-        else if (state.role==2 && enable && BCBool(@"Time_showwactivity",NO)) BCTimeApply(label);
+        }        else if (state.role==2 && enable && BCBool(@"Time_showwactivity",NO)) BCTimeApply(label);
     }
     [[BCTimeManager shared] scheduleRefresh];
     return result;
@@ -944,6 +943,17 @@ static CGPoint BCStatusBarTouchBegin;
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !isfinite(center.x) || !isfinite(center.y)) { %orig; return; }
     state.center=center;
+    %orig;
+}
+- (void)setHidden:(BOOL)hidden {
+    UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
+    // 原包 0x1c188 语义：自定义时间开启时时间视图常驻。hook84 证据：系统在分钟
+    // 更新后约十几秒重新调 setHidden:YES，label 一直 hidden 到下个分钟更新。
+    // styled 时拒绝隐藏；关闭自定义时间（未 styled）放行系统行为。
+    if (state && !state.writing && hidden && BCTimeIsStyled(label)) {
+        BCLogOnce(@"hook7.hidden.blocked", @"hook7: system setHidden:YES on styled time view blocked (0x1c188 semantics)");
+        return;
+    }
     %orig;
 }
 - (void)drawTextInRect:(CGRect)rect {
