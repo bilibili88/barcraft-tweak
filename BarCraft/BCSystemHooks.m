@@ -279,43 +279,40 @@ static void *BCSPostPresentable(id self, SEL _cmd, id specification, id options,
 
 #pragma mark - 安装
 
-static BOOL gInstalled = NO;
-
 static void BCSInstallSystemHooks(void) {
-    if (gInstalled) return;
-    gInstalled = YES;
-
-    // 1. 禁用负一屏
+    // SpringBoard 有些私有类会晚于 tweak constructor 注册。每个 hook 只在成功后
+    // 记录原 IMP；延迟重试时跳过已安装项，避免把替换函数再次当成原函数造成递归。
     Class icon = NSClassFromString(@"SBIconController");
-    gOrigAllowsHomeScreenOverlay = BCSHook(icon, @"allowsHomeScreenOverlay",
-                                          (IMP)BCSAllowsHomeScreenOverlay);
     Class policy = NSClassFromString(@"SBMainDisplayPolicyAggregator");
-    gOrigAllowsCapabilityTodayView =
-        BCSHook(policy, @"_allowsCapabilityTodayViewWithExplanation:",
-                (IMP)BCSAllowsCapabilityTodayView);
-    gOrigAllowsCapabilityLockScreenTodayView =
-        BCSHook(policy, @"_allowsCapabilityLockScreenTodayViewWithExplanation:",
-                (IMP)BCSAllowsCapabilityLockScreenTodayView);
-
-    // 2. 禁用资源库
-    gOrigIsAppLibrarySupported = BCSHook(icon, @"isAppLibrarySupported",
-                                         (IMP)BCSIsAppLibrarySupported);
     Class library = NSClassFromString(@"SBHLibraryOverscrollViewController");
-    gOrigLibraryOverscrollInit = BCSHook(library, @"init", (IMP)BCSLibraryOverscrollInit);
-
-    // 3. 屏蔽粘贴提示
     Class alerts = NSClassFromString(@"SBAlertItemsController");
-    gOrigActivateAlertItem = BCSHook(alerts, @"activateAlertItem:", (IMP)BCSActivateAlertItem);
     Class banner = NSClassFromString(@"BNBannerSourceListener");
-    gOrigPostPresentable = BCSHook(banner, @"__postPresentableWithSpecification:options:userInfo:reply:",
-                                   (IMP)BCSPostPresentable);
 
-    BCSLog("system hooks installed: icon=%d policy=%d library=%d alerts=%d banner=%d "
-           "overlayHook=%d capabilityHook=%d lockCapabilityHook=%d initHook=%d pasteHook=%d",
+    if (!gOrigAllowsHomeScreenOverlay)
+        gOrigAllowsHomeScreenOverlay = BCSHook(icon, @"allowsHomeScreenOverlay",
+                                               (IMP)BCSAllowsHomeScreenOverlay);
+    if (!gOrigAllowsCapabilityTodayView)
+        gOrigAllowsCapabilityTodayView = BCSHook(policy, @"_allowsCapabilityTodayViewWithExplanation:",
+                                                 (IMP)BCSAllowsCapabilityTodayView);
+    if (!gOrigAllowsCapabilityLockScreenTodayView)
+        gOrigAllowsCapabilityLockScreenTodayView = BCSHook(policy, @"_allowsCapabilityLockScreenTodayViewWithExplanation:",
+                                                           (IMP)BCSAllowsCapabilityLockScreenTodayView);
+    if (!gOrigIsAppLibrarySupported)
+        gOrigIsAppLibrarySupported = BCSHook(icon, @"isAppLibrarySupported", (IMP)BCSIsAppLibrarySupported);
+    if (!gOrigLibraryOverscrollInit)
+        gOrigLibraryOverscrollInit = BCSHook(library, @"init", (IMP)BCSLibraryOverscrollInit);
+    if (!gOrigActivateAlertItem)
+        gOrigActivateAlertItem = BCSHook(alerts, @"activateAlertItem:", (IMP)BCSActivateAlertItem);
+    if (!gOrigPostPresentable)
+        gOrigPostPresentable = BCSHook(banner, @"__postPresentableWithSpecification:options:userInfo:reply:",
+                                       (IMP)BCSPostPresentable);
+
+    BCSLog("system hooks retry/install: icon=%d policy=%d library=%d alerts=%d banner=%d "
+           "overlayHook=%d capabilityHook=%d lockCapabilityHook=%d librarySupportedHook=%d initHook=%d pasteHook=%d bannerHook=%d",
            icon != Nil, policy != Nil, library != Nil, alerts != Nil, banner != Nil,
            gOrigAllowsHomeScreenOverlay != NULL, gOrigAllowsCapabilityTodayView != NULL,
-           gOrigAllowsCapabilityLockScreenTodayView != NULL,
-           gOrigLibraryOverscrollInit != NULL, gOrigActivateAlertItem != NULL);
+           gOrigAllowsCapabilityLockScreenTodayView != NULL, gOrigIsAppLibrarySupported != NULL,
+           gOrigLibraryOverscrollInit != NULL, gOrigActivateAlertItem != NULL, gOrigPostPresentable != NULL);
 }
 
 __attribute__((constructor))

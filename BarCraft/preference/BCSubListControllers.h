@@ -50,6 +50,3 @@
 @interface BCAppearanceListController : BCBaseListController
 @end
 
-/// 原包 customtmindicator 字典型图标列表入口。
-@interface BCIndicatorListController : UITableViewController
-@end

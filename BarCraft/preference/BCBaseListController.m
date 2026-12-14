@@ -1428,18 +1428,6 @@ static void BCPostPrefsChanged(void) {
 
 - (id)storedValueForRow:(BCPaneRow *)row {
     if (row.key.length == 0) return row.defaultValue;
-    NSString *composite = row.extras[@"bcCompositeKey"];
-    if (composite.length) {
-        NSString *raw = [[self defaultsForRow:row] stringForKey:composite] ?: row.extras[@"bcCompositeDefault"];
-        NSString *component = row.extras[@"bcComponent"];
-        if ([component isEqual:@"ratio"]) {
-            CGRect r = CGRectFromString(raw);
-            return [NSString stringWithFormat:@"%g:%g",r.origin.x,r.origin.y];
-        }
-        if ([component isEqual:@"scale"]) return @(CGRectFromString(raw).size.width);
-        CGPoint p = CGPointFromString(raw);
-        return [component isEqual:@"x"] ? @(p.x) : @(p.y);
-    }
     id value = [[self defaultsForRow:row] objectForKey:row.key];
     return value ?: row.defaultValue;
 }
@@ -1462,15 +1450,6 @@ static void BCPostPrefsChanged(void) {
 }
 
 - (NSString *)titleForRow:(BCPaneRow *)row {
-    if ([row.key isEqual:@"customtmindicator"]) {
-        NSDictionary *config = [self storedValueForRow:row];
-        NSArray *items = [config isKindOfClass:NSDictionary.class] && [config[@"items"] isKindOfClass:NSArray.class] ? config[@"items"] : @[];
-        BOOL enabled = [config isKindOfClass:NSDictionary.class] && [config[@"enable"] boolValue];
-        if (!enabled || items.count == 0) return @"不使用";
-        NSMutableArray *names = [NSMutableArray array];
-        for (NSDictionary *item in items) if ([item[@"display"] isKindOfClass:NSString.class]) [names addObject:item[@"display"]];
-        return names.count ? [names componentsJoinedByString:@", "] : [NSString stringWithFormat:@"%lu项", (unsigned long)items.count];
-    }
     id stored = [self storedValueForRow:row];
     if (row.multiSelect && [stored isKindOfClass:[NSDictionary class]]) {
         NSMutableArray<NSString *> *selectedTitles = [NSMutableArray array];
@@ -2017,17 +1996,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
     NSUserDefaults *d = [self defaultsForRow:row];
-    if ([row.extras[@"bcComponent"] isEqual:@"ratio"]) {
-        NSArray *parts = [sender.text componentsSeparatedByString:@":"];
-        if (parts.count != 2) return;
-        double x = [parts[0] doubleValue], y = [parts[1] doubleValue];
-        if (!isfinite(x) || !isfinite(y) || x <= 0 || y <= 0) return;
-        NSString *key = row.extras[@"bcCompositeKey"];
-        CGRect r = CGRectFromString([d stringForKey:key] ?: row.extras[@"bcCompositeDefault"]);
-        r.origin = CGPointMake(x,y);
-        [d setObject:NSStringFromCGRect(r) forKey:key];
-    } else [d setObject:(sender.text ?: @"") forKey:row.key];
-    [d synchronize]; BCPostPrefsChanged();
+    [d setObject:(sender.text ?: @"") forKey:row.key];
+    [d synchronize];
+    BCPostPrefsChanged();
 }
 
 - (void)segmentChanged:(UISegmentedControl *)sender {
@@ -2135,22 +2106,10 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
     NSUserDefaults *d = [self defaultsForRow:row];
-    NSString *composite = row.extras[@"bcCompositeKey"];
-    if (composite.length) {
-        NSString *raw = [d stringForKey:composite] ?: row.extras[@"bcCompositeDefault"];
-        NSString *component = row.extras[@"bcComponent"];
-        if ([component isEqual:@"scale"]) {
-            CGRect r = CGRectFromString(raw); r.size.width = sender.currentValue;
-            [d setObject:NSStringFromCGRect(r) forKey:composite];
-        } else {
-            CGPoint p = CGPointFromString(raw);
-            if ([component isEqual:@"x"]) p.x = sender.currentValue; else p.y = sender.currentValue;
-            [d setObject:NSStringFromCGPoint(p) forKey:composite];
-        }
-    } else [d setObject:@(sender.currentValue) forKey:row.key];
+    [d setObject:@(sender.currentValue) forKey:row.key];
     NSLog(@"BarCraft slider write: key=%@ value=%.1f suite=%@", row.key, sender.currentValue, row.suite);
     [d synchronize];
-    // 原包 formBlock -> changemoudle；本项目使用同 suite + Darwin 通知传递实时值。
+    // 本项目使用同 suite + Darwin 通知传递实时值。
     BCPostPrefsChanged();
 }
 
@@ -2236,11 +2195,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)pushChildControllerNamed:(NSString *)name {
     Class childClass = NSClassFromString(name);
     if (childClass == Nil) return;
-    if (![childClass isSubclassOfClass:[BCBaseListController class]] &&
-        ![name isEqualToString:@"BCIndicatorListController"]) return;
+    if (![childClass isSubclassOfClass:[BCBaseListController class]]) return;
 
-    UIViewController *next = [name isEqualToString:@"BCIndicatorListController"]
-        ? [[childClass alloc] initWithStyle:UITableViewStyleInsetGrouped] : [[childClass alloc] init];
+    UIViewController *next = [[childClass alloc] init];
     if (next == nil) return;
 
     UINavigationController *host = [self navigationHost];
@@ -2324,9 +2281,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     for (BCPaneSection *section in self.allPaneSections) {
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
-            NSString *composite = row.extras[@"bcCompositeKey"];
-            id value = composite.length ? ([[self defaultsForRow:row] objectForKey:composite] ?: row.extras[@"bcCompositeDefault"]) : [self storedValueForRow:row];
-            if (value != nil && value != [NSNull null]) snapshot[composite ?: row.key] = value;
+            id value = [self storedValueForRow:row];
+            if (value != nil && value != [NSNull null]) snapshot[row.key] = value;
         }
     }
     return snapshot;
@@ -2355,8 +2311,6 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     for (BCPaneSection *section in self.allPaneSections) {
         for (BCPaneRow *row in section.rows) {
             if (row.key.length > 0) [allowedKeys addObject:row.key];
-            NSString *composite = row.extras[@"bcCompositeKey"];
-            if (composite.length) [allowedKeys addObject:composite];
         }
     }
     NSUInteger restored = 0;
@@ -2524,10 +2478,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             NSUserDefaults *d = [self defaultsForRow:row];
-            NSString *composite = row.extras[@"bcCompositeKey"];
-            if (composite.length) {
-                [d removeObjectForKey:composite];
-            } else if (row.defaultValue != nil) {
+            if (row.defaultValue != nil) {
                 [d setObject:row.defaultValue forKey:row.key];
             } else {
                 [d removeObjectForKey:row.key];
@@ -2546,16 +2497,6 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)resetEscape         { [self resetPage]; }
 - (void)resetFloating       { [self resetPage]; }
 - (void)resetTime           { [self resetPage]; }
-- (void)resetLocation {
-    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
-    [defaults setObject:@"{70,20}" forKey:@"indicatorpoint"];
-    [defaults setObject:@"{0,20}" forKey:@"indicatoradppos"];
-    [defaults setObject:@"{{1,1},{50,0}}" forKey:@"indicatorscale"];
-    [defaults setBool:NO forKey:@"bcIndicatorDebugBorder"];
-    [defaults synchronize];
-    BCPostPrefsChanged();
-    [self showMessageWithTitle:@"定位图标" message:@"位置和比例已恢复默认值。"]; 
-}
 - (void)resetBattery        { [self resetPage]; }
 - (void)resetExtras         { [self resetPage]; }
 - (void)resetSpeed          { [self resetPage]; }

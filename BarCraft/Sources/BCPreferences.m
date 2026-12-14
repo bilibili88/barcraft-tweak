@@ -88,7 +88,6 @@ static NSString * const kBCDomain = @"com.research.barcraft.prefs";
         BC_REG_OBJ(chargingText, @"");
 
         // ---------- 独立图标 ----------
-        BC_REG_BOOL(hideLocation, NO);
         BC_REG_BOOL(hideAlarm, NO);
         BC_REG_BOOL(hideBluetooth, NO);
         BC_REG_BOOL(hideVPN, NO);
@@ -230,7 +229,6 @@ static NSString * const kBCDomain = @"com.research.barcraft.prefs";
         BC_REG_INT(timeLunarType, 0);
         BC_REG_OBJ(timeModuleBGColor, @"");
         BC_REG_BOOL(timeRefreshEverySecond, NO);
-        BC_REG_BOOL(timeShowSystemIcons, NO);
         BC_REG_INT(timeTextAlignment, 0);
         BC_REG_FLOAT(timeWidth, 0.0);
         BC_REG_BOOL(utilityCallRecordNotice, NO);

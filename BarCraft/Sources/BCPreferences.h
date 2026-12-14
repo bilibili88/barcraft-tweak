@@ -67,7 +67,6 @@
 @property (nonatomic, copy)   NSString *chargingText;
 
 // ---------- 独立图标开关 ----------
-@property (nonatomic, assign) BOOL hideLocation;
 @property (nonatomic, assign) BOOL hideAlarm;
 @property (nonatomic, assign) BOOL hideBluetooth;
 @property (nonatomic, assign) BOOL hideVPN;
@@ -210,7 +209,6 @@
 @property (nonatomic, assign) NSInteger timeLunarType;
 @property (nonatomic, copy) NSString *timeModuleBGColor;
 @property (nonatomic, assign) BOOL timeRefreshEverySecond;
-@property (nonatomic, assign) BOOL timeShowSystemIcons;
 @property (nonatomic, assign) NSInteger timeTextAlignment;
 @property (nonatomic, assign) CGFloat timeWidth;
 @property (nonatomic, assign) BOOL utilityCallRecordNotice;
