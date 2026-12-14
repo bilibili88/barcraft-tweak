@@ -366,7 +366,7 @@
 			<key>default</key>
 			<false/>
 			<key>detail</key>
-			<string>只在系统原生图标本体上显示红框，不强制显示定位图标；系统隐藏时仍可保存位置和比例，恢复定位后应用</string>
+			<string>开启后显示同一个系统定位图标本体并加红框，用于调节位置和比例；关闭后恢复系统自身显隐，不创建图标副本</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
 			</dict>
@@ -1146,7 +1146,7 @@
 			<key>default</key>
 			<false/>
 			<key>detail</key>
-			<string>只在系统原生图标本体上显示红框，不强制显示定位图标；系统隐藏时仍可保存位置和比例，恢复定位后应用</string>
+			<string>开启后显示同一个系统定位图标本体并加红框，用于调节位置和比例；关闭后恢复系统自身显隐，不创建图标副本</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
 			</dict>

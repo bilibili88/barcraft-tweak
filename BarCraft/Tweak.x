@@ -744,6 +744,7 @@ static void BCIQueuePins(void);
 static BOOL BCILocationFeatureActive(void);
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s);
 static BOOL BCILocationViewVisible(UIView *view);
+static BOOL BCILocationPreview(UIView *view);
 static CGSize BCILocationScale(void);
 // System layout and preference changes share the same geometry functions.
 static CGSize BCILocationSize(CGSize native);
@@ -862,7 +863,8 @@ static void BCIRefresh(void) {
     BCIReconcilePins();
     for (UIView *view in BCIndicatorViews.allObjects) {
         BCIndicatorState *state = BCIState(view);
-        if (!state.selected) BCIApply(view);
+        // No pin/reparent selection may suppress a preference-driven update.
+        if (state.location || !state.selected) BCIApply(view);
     }
     if (leavingDebug) BCIRefreshLocationData();
 }
@@ -941,10 +943,12 @@ static UIImage *BCILocationImage(BCIndicatorState *s, BOOL debugPin) {
 }
 static BOOL BCILocationFeatureActive(void) {
     if (BCLocationRecoveryDisabled) return NO;
-    // v1.6.96 原包 1:1: 「显示系统图标」(原版 SHOW_NAV_ICON) 是定位等原生图标的
-    // 显隐总开关 —— 打开才显示和搬移, 关闭就交还系统。用户实测原版打开
-    // 「水平自适应」+「显示系统图标」两个开关即正常显示定位图标。
-    return BCBool(@"timeCustomStyle", YES) && BCBool(@"timeShowSystemIcons", NO);
+    // 定位 view 的几何调节独立于“显示系统图标”。UIKit 仍然决定普通状态下
+    // 是否显示；调试边框只是临时预览同一个原生 view，不创建图标副本。
+    return BCBool(@"timeCustomStyle", YES);
+}
+static BOOL BCILocationDebugVisible(BCIndicatorState *s) {
+    return s && s.location && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
 }
 static CGSize BCILocationScale(void) {
     CGRect spec = CGRectFromString(BCString(@"indicatorscale", @"{{1,1},{50,0}}"));
@@ -985,36 +989,20 @@ static CGPoint BCILocationTarget(BCIndicatorState *s, CGPoint native) {
 }
 static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint native) {
     UIView *parent = view.superview;
-    if (!parent || !view.window) return native;
     UIView *bar = BCOwningBar(view);
-    if (!bar || CGRectIsEmpty(s.nativeBounds)) return native;
+    if (!parent || !view.window || !bar || CGRectIsEmpty(s.nativeBounds)) return native;
+    // Sliders and adaptive offsets are expressed in the owning bar's points.
+    // Convert the displacement as a vector; converting an absolute target and
+    // assigning it to UIView.center double-applies the parent's origin/scale.
     CGPoint base = [parent convertPoint:native toView:bar];
     if (!isfinite(base.x) || !isfinite(base.y)) return native;
-    // Recover only this view's anchor in this bar. Do not turn a dormant
-    // zero-size view into a visible icon using another window's geometry.
-    if (!CGRectContainsPoint(CGRectInset(bar.bounds, -4, -4), base)) {
-        if (s.hasNativeAnchor && CGRectContainsPoint(bar.bounds, s.nativeAnchor)) base = s.nativeAnchor;
-        else return native;
-    }
-    // v1.6.90: 锚点缓存只看几何有效性, 不看显隐/图片。系统在隐藏阶段给出的
-    // 原生坐标同样有效, 缓存下来定位激活时才有正确基准。
-    if (BCBool(@"timeAutoFit", NO) && !s.selected) {
-        // Cache only a native point in bar space, never window animation coordinates.
-        if (base.x > 30 && CGRectContainsPoint(bar.bounds, base)) {
-            s.nativeAnchor = base;
-            s.hasNativeAnchor = YES;
-        } else if (s.hasNativeAnchor && base.x < s.nativeAnchor.x - 30 && CGRectContainsPoint(bar.bounds, s.nativeAnchor)) {
-            base = s.nativeAnchor;
-        }
-    }
-    // v1.6.96: 纯原版几何 —— BCILocationTarget 按原包公式出 bar 坐标。
-    // 移除 v1.6.94 自创的锁定应用/捕获, 用户要求与原版行为完全一致。
     CGPoint target = BCILocationTarget(s, base);
-    // Convert only the intended displacement between coordinate spaces.
-    // UIView.center is parent-space; writing a converted bar-space point directly
-    // added the parent's transform/origin twice (hook76 center drifted 84->332).
-    CGPoint output = CGPointMake(native.x + (target.x - base.x),
-                                 native.y + (target.y - base.y));
+    CGPoint parentBase = [parent convertPoint:base fromView:bar];
+    CGPoint parentTarget = [parent convertPoint:target fromView:bar];
+    if (!isfinite(parentBase.x) || !isfinite(parentBase.y) ||
+        !isfinite(parentTarget.x) || !isfinite(parentTarget.y)) return native;
+    CGPoint output = CGPointMake(native.x + parentTarget.x - parentBase.x,
+                                 native.y + parentTarget.y - parentBase.y);
     // Keep the runaway guard in the exact same parent-space coordinates as
     // s.lastOutput; legitimate slider moves are exempt during the prefs window.
     if (!s.selected && s.hasOutput) {
@@ -1033,7 +1021,7 @@ static CGFloat BCILocationSide(BOOL *customSize) {
 static void BCILocationDebugBorder(UIView *view) {
     BCIndicatorState *s = BCIState(view);
     if (!s || !s.location) return;
-    BOOL on = BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
+    BOOL on = BCILocationPreview(view);
     if (on == s.hasBorder) return;
     if (on) {
         s.savedBorderWidth = view.layer.borderWidth;
@@ -1292,23 +1280,63 @@ static CGPoint BCILocationBase(UIView *v, BCIndicatorState *s, BOOL pin, CGSize 
 // from the last system input, never the transformed view's current size/center.
 static BOOL BCILocationViewVisible(UIView *view) {
     if (!view || !view.window || view.window.hidden || view.window.alpha <= 0.01) return NO;
+    BCIndicatorState *state = BCIState(view);
+    BOOL debug = BCILocationDebugVisible(state);
+    // Debug may temporarily reveal only the native indicator itself. A hidden
+    // ancestor/window remains authoritative and is never made visible by us.
     for (UIView *p = view; p; p = p.superview) {
-        if (p.hidden || p.alpha <= 0.01 || p.layer.opacity <= 0.01) return NO;
+        BOOL nativeView = (p == view);
+        if ((!debug || !nativeView) && (p.hidden || p.alpha <= 0.01 || p.layer.opacity <= 0.01)) return NO;
         NSString *name = NSStringFromClass(p.class);
         if ([name containsString:@"ReusePool"] || [name containsString:@"SnapshotItem"]) return NO;
     }
     return YES;
 }
+static BOOL BCILocationPreview(UIView *view) {
+    BCIndicatorState *s = BCIState(view);
+    if (!BCILocationDebugVisible(s) || !BCILocationViewVisible(view)) return NO;
+    UIView *bar = BCOwningBar(view);
+    if (!bar || !s.nativeImage || CGRectIsEmpty(s.nativeBounds)) return NO;
+    // A location item can own imageView + prominentImageView simultaneously.
+    // Reveal at most one existing view per bar, preferring UIKit's active glyph.
+    UIView *best = nil;
+    NSInteger bestRank = -1;
+    for (UIView *candidate in BCIndicatorViews.allObjects) {
+        BCIndicatorState *cs = BCIState(candidate);
+        if (!cs.location || !cs.nativeImage || CGRectIsEmpty(cs.nativeBounds) ||
+            BCOwningBar(candidate) != bar || !BCILocationViewVisible(candidate)) continue;
+        NSInteger rank = ((!cs.systemHidden && cs.systemAlpha > 0.01) ? 100 : 0) +
+            ([cs.locationRole isEqualToString:@"prominentImageView"] ? 3 :
+             [cs.locationRole isEqualToString:@"imageView"] ? 2 : 1);
+        if (rank > bestRank || (rank == bestRank && (uintptr_t)candidate < (uintptr_t)best)) {
+            best = candidate;
+            bestRank = rank;
+        }
+    }
+    return best == view;
+}
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     BOOL active = BCILocationFeatureActive();
     BOOL restoring = s.geometryActive || s.adjusted || s.hasBorder;
     if (!active && !restoring) return;
-    // Reuse-pool and transition views are not the on-screen status bar. Leave
-    // those instances completely to UIKit; only calibrate the visible native view.
-    if (active && !BCILocationViewVisible(view)) return;
-    // UIKit owns image, tint, visibility, transform and hierarchy. Debug is
-    // only a border on this same view, never a synthetic or borrowed icon.
+    // Keep image, tint, transform and hierarchy entirely UIKit-owned. In debug
+    // mode temporarily reveal this native view; restore UIKit's latest hidden/
+    // alpha values as soon as debug mode is closed.
     BCILocationDebugBorder(view);
+    BOOL debugVisible = BCILocationPreview(view);
+    BOOL desiredHidden = debugVisible ? NO : s.systemHidden;
+    CGFloat desiredAlpha = debugVisible ? 1.0 : s.systemAlpha;
+    if (view.hidden != desiredHidden || fabs(view.alpha - desiredAlpha) > 0.001) {
+        BOOL wasApplying = s.applying;
+        s.applying = YES;
+        @try {
+            if (view.hidden != desiredHidden) view.hidden = desiredHidden;
+            if (fabs(view.alpha - desiredAlpha) > 0.001) view.alpha = desiredAlpha;
+        } @finally { s.applying = wasApplying; }
+    }
+    // Restore debug visibility before filtering inactive/reused views. Geometry
+    // of snapshots and hidden hosts must never be used as the current anchor.
+    if (active && !BCILocationViewVisible(view)) return;
     UIView *bar = BCOwningBar(view);
     BOOL attached = view.window && view.superview && bar;
     if (!attached && active) return;
@@ -1341,10 +1369,13 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
                 break;
             }
         }
-        NSString *diag = [NSString stringWithFormat:@"location native: view=%p role=%@ native=%@ nativeSize=%@ center=%@ size=%@ scale=%.3f,%.3f image=%d hidden=%d alpha=%.2f border=%d visible=%@ blocker=%@ build=1.7.7",
+        BOOL adaptive = BCBool(@"timeAutoFit", NO);
+        NSString *pointKey = adaptive ? @"indicatoradppos" : @"indicatorpoint";
+        NSString *diag = [NSString stringWithFormat:@"location native: view=%p role=%@ native=%@ nativeSize=%@ center=%@ size=%@ point[%@]=%@ active=%d debug=%d systemHidden=%d systemAlpha=%.2f scale=%.3f,%.3f image=%d hidden=%d alpha=%.2f border=%d visible=%@ blocker=%@ build=1.7.8",
             view, s.locationRole ?: @"?", NSStringFromCGPoint(s.nativeCenter), NSStringFromCGSize(s.nativeBounds.size),
             NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
-            NSStringFromCGSize(view.bounds.size), spec.width, spec.height, iv.image != nil,
+            NSStringFromCGSize(view.bounds.size), pointKey, BCString(pointKey, @"(missing)"), active, debugVisible,
+            s.systemHidden, s.systemAlpha, spec.width, spec.height, iv.image != nil,
             view.hidden, view.alpha, s.hasBorder, NSStringFromCGRect(visible), blocker];
         if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
     } else s.lastDiag = nil;
@@ -1496,10 +1527,13 @@ static void BCILocationMoved(UIView *v) {
         BOOL after = !hidden && s.systemAlpha > 0.01;
         if (before != after)
             BCLog([[NSString stringWithFormat:@"location system visibility: view=%p visible=%d hidden=%d alpha=%.2f",self,after,hidden,s.systemAlpha] UTF8String]);
-        // Leave the system's visibility decision untouched.
+        // Preserve the system's latest decision for restoration after debug;
+        // while previewing, only this native location view stays unhidden.
         if (BCIDebugPinTimer) BCIQueuePins();
+        if (BCILocationPreview((UIView *)self)) hidden = NO;
     }
     %orig(hidden);
+    if (s.location && !s.applying) BCIApply((UIView *)self);
 }
 - (void)setAlpha:(CGFloat)alpha {
     BCIndicatorState *s = BCIState(self);
@@ -1509,10 +1543,13 @@ static void BCILocationMoved(UIView *v) {
         BOOL after = !s.systemHidden && alpha > 0.01;
         if (before != after)
             BCLog([[NSString stringWithFormat:@"location system visibility: view=%p visible=%d hidden=%d alpha=%.2f",self,after,s.systemHidden,alpha] UTF8String]);
-        // Preserve the exact system alpha; the tweak only controls geometry.
+        // Store UIKit alpha even during preview; closing debug restores this
+        // latest value rather than the value captured when the tweak started.
         if (BCIDebugPinTimer) BCIQueuePins();
+        if (BCILocationPreview((UIView *)self)) alpha = 1.0;
     }
     %orig(alpha);
+    if (s.location && !s.applying) BCIApply((UIView *)self);
 }
 - (void)didMoveToSuperview {
     %orig;
@@ -2526,6 +2563,11 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
         [BCDefaults() synchronize];
         // v1.6.96: 记录滑块/开关写入时刻, 跑飞钳制在该窗口内豁免。
         BCLastPrefsChangeAt = [NSDate date].timeIntervalSince1970;
+        BCLog([[NSString stringWithFormat:@"live location prefs: active=%d showSystem=%d debug=%d adaptive=%d point=%@ adppos=%@ scale=%@ views=%lu build=1.7.8",
+            BCILocationFeatureActive(), BCBool(@"timeShowSystemIcons", NO), BCBool(@"bcIndicatorDebugBorder", NO),
+            BCBool(@"timeAutoFit", NO), BCString(@"indicatorpoint", @"{70,20}"),
+            BCString(@"indicatoradppos", @"{0,20}"), BCString(@"indicatorscale", @"{{1,1},{50,0}}"),
+            (unsigned long)BCIndicatorViews.allObjects.count] UTF8String]);
         BCLog([[NSString stringWithFormat:@"live time prefs: custom=%d adaptive=%d frame=(%.1f,%.1f,%.1f,%.1f)", BCBool(@"timeCustomStyle", YES), BCBool(@"timeAutoFit", NO), BCDouble(@"timeXOffset",10), BCDouble(@"timeYOffset",2), BCDouble(@"timeWidth",80), BCDouble(@"timeHeight",40)] UTF8String]);
         // 拖动只重绘自定义模块，不对每个事件执行全量原生数据刷新。
         if (!BCBool(@"timeCustomStyle", YES)) [[BCTimeManager shared] refreshNativeStatusBars];
@@ -2542,7 +2584,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.7 parent-space delta output; slider displacement applied once; hidden/reuse-pool views skipped; dylib loaded");
+    BCLog("hook build: 1.7.8 native-only debug visibility; latest UIKit visibility restored; vector slider displacement; live location prefs logged; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
