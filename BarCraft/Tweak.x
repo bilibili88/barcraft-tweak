@@ -581,6 +581,12 @@ static BCLocationLayout *BCLayout(UIView *bar) {
 static UIView *BCOwningBar(UIView *view) {
     for (UIView *p = view.superview; p; p = p.superview)
         if ([p isKindOfClass:NSClassFromString(@"_UIStatusBar")]) return p;
+    // v1.7.2: native indicator may be reparented above a transparent
+    // UIStatusBar_Modern into _UIStatusBarForegroundView. Preserve its owning
+    // bar association while it remains in the same window.
+    BCIndicatorState *s = BCIState(view);
+    UIView *owner = s.ownerBar;
+    if (owner && owner.window && owner.window == view.window) return owner;
     return nil;
 }
 static CGRect BCVisibleRect(UIView *v) {
@@ -592,6 +598,27 @@ static CGRect BCVisibleRect(UIView *v) {
         if (p.clipsToBounds || p == w) r = CGRectIntersection(r, [p convertRect:p.bounds toView:w]);
     }
     return r;
+}
+// v1.7.2: find a live status bar in a visible window. Never adopt into a
+// UIStatusBar_Modern(alpha=0) subtree or SBStatusBarReusePoolWindow(hidden=1).
+static UIView *BCVisibleLocationHostBar(UIView *currentBar) {
+    UIScreen *screen = currentBar.window.screen;
+    for (UIView *candidate in BCIndicatorBars.allObjects) {
+        if (![candidate isKindOfClass:UIView.class] || candidate == currentBar) continue;
+        UIWindow *w = candidate.window;
+        if (!w || w.hidden || w.alpha <= 0.01 || (screen && w.screen != screen)) continue;
+        BOOL visibleChain = YES;
+        for (UIView *p = candidate; p; p = p.superview) {
+            if (p.hidden || p.alpha <= 0.01 || p.layer.hidden || p.layer.opacity <= 0.01) {
+                visibleChain = NO;
+                break;
+            }
+            if (p == w) break;
+        }
+        if (visibleChain && !CGRectIsNull(BCVisibleRect(candidate)) && !CGRectIsEmpty(BCVisibleRect(candidate)))
+            return candidate;
+    }
+    return nil;
 }
 // Narrow phase: inspect alpha in the overlapping patch only. This bitmap is
 // never added to the view tree. Do not count borders, shadows or empty glyphs.
@@ -793,8 +820,8 @@ static void BCIApply(UIView *view) {
             }
             s.adjusted = active;
             // v1.7.1: 功能关闭时把搬进 bar 的视图还回系统原位(restore)。
-            if (!active && s.borrowed && view.superview == BCOwningBar(view)) {
-                UIView *ownerBar = BCOwningBar(view);
+            if (!active && s.borrowed) {
+                UIView *ownerBar = BCOwningBar(view) ?: s.ownerBar;
                 s.applying = YES;
                 @try {
                     if (s.borrowedFrom) {
@@ -809,26 +836,50 @@ static void BCIApply(UIView *view) {
                 } @finally { s.applying = NO; }
                 s.borrowed = NO;
                 s.borrowedFrom = nil;
+                s.ownerBar = ownerBar;
                 s.hasOutput = s.hasSize = s.hasBarOutput = NO;
                 BCIApply(view);
                 return;
             }
-            // v1.7.1: 天气阶段实证(hook71): 叶子 hidden=0 alpha=1 center/size 全对
-            // 但整棵子树不渲染 —— 祖先容器隐藏/裁剪, 叶子诊断覆盖不到。调试 pin
-            // 把视图搬进 bar 后立即显示(screenshot 09:21:22), 非调试时若有效可见区
-            // 为空(BCVisibleRect 会因任意祖先 hidden/alpha≤0.01 返回 CGRectNull),
-            // 采用同一搬运策略。
+            // v1.7.2: hook72 证明 owningBar 自身可能位于 UIStatusBar_Modern
+            // alpha=0 下，直接 addSubview 到该 bar 仍然不可见。沿 bar->window
+            // 向上找第一个「自身及所有祖先均可见」的宿主，典型是
+            // _UIStatusBarForegroundView；只搬运系统原生 view，不创建副本。
             UIView *ownerBar = BCOwningBar(view);
-            if (active && ownerBar && view.superview != ownerBar && CGRectIsNull(BCVisibleRect(view))) {
+            UIView *host = nil;
+            UIWindow *win = view.window;
+            if (ownerBar && win && !win.hidden && win.alpha > 0.01) {
+                // Find the first visible ancestor within this window. A status
+                // bar whose modern subtree is alpha=0 must be lifted above it.
+                for (UIView *p = ownerBar; p; p = p.superview) {
+                    BOOL chainVisible = YES;
+                    for (UIView *q = p; q; q = q.superview) {
+                        if (q.hidden || q.alpha <= 0.01 || q.layer.hidden || q.layer.opacity <= 0.01) {
+                            chainVisible = NO;
+                            break;
+                        }
+                        if (q == win) break;
+                    }
+                    if (chainVisible) { host = p; break; }
+                    if (p == win) break;
+                }
+            }
+            // Hidden/reuse-pool window: use another live status bar in the same
+            // screen. This is still the original system UIImageView, reparented.
+            if (!host || host == win) host = BCVisibleLocationHostBar(ownerBar);
+            if (active && ownerBar && host && view.superview != host && CGRectIsNull(BCVisibleRect(view))) {
                 if (!s.borrowed) {
                     s.borrowedFrom = view.superview;
                     s.originalIndex = view.superview ? [view.superview.subviews indexOfObjectIdenticalTo:view] : NSNotFound;
                 }
                 s.borrowed = YES;
+                UIView *hostBar = [host isKindOfClass:NSClassFromString(@"_UIStatusBar")] ? host : ownerBar;
+                s.ownerBar = hostBar;
                 s.applying = YES;
-                @try { [ownerBar addSubview:view]; } @finally { s.applying = NO; }
-                BCLog([[NSString stringWithFormat:@"location adopt: view=%p role=%@ from=%p -> bar=%p window=%p",
-                    view, s.locationRole ?: @"?", s.borrowedFrom, ownerBar, ownerBar.window] UTF8String]);
+                @try { [host addSubview:view]; } @finally { s.applying = NO; }
+                BCLog([[NSString stringWithFormat:@"location adopt: view=%p role=%@ from=%p -> host=%@/%p bar=%p window=%p hostVisible=%@",
+                    view, s.locationRole ?: @"?", s.borrowedFrom, NSStringFromClass(host.class), host,
+                    ownerBar, win, NSStringFromCGRect(BCVisibleRect(view))] UTF8String]);
                 BCIApply(view);
                 return;
             }
@@ -851,7 +902,7 @@ static void BCIApply(UIView *view) {
                 } else {
                     ancIssue = NSStringFromCGRect(vr);
                 }
-                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f anc=%@ window=%d build=1.7.1",
+                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f anc=%@ window=%d build=1.7.2",
                     view, s.locationRole ?: @"?",
                     NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
                     NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
@@ -1475,7 +1526,7 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
             CGSize spec = BCILocationScale();
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.1",
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.2",
                 view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
                 spec.width, spec.height, s.nativeAnchor.x, s.nativeAnchor.y, s.hasNativeAnchor,
@@ -2688,7 +2739,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.1 non-debug adopt (invisible-subtree views moved into owning bar like debug pin; ancestor issue in redirect diag); dylib loaded");
+    BCLog("hook build: 1.7.2 choose visible status-bar host (avoid alpha-zero Modern and hidden reuse-pool window); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
