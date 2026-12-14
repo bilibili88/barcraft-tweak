@@ -97,6 +97,7 @@ static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
 // 0x18ec4 attributedText, 0x194ac color, 0x19ab8 font, 0x19b6c geometry.
 // These entry points do not establish full equivalence to NBXAttributedEngine.
 #import "BCTimePreferences.h"
+#import "BCTimeCompositePreferences.h"
 
 static NSString *const BCTimeDefaultCode = @"(text=HH:mm,size=19,weight=7)";
 static char BCTimeStateKey;
@@ -122,6 +123,7 @@ static BOOL BCTimeFrameValid(CGRect f) {
 @property(nonatomic) CGFloat radius;
 @property(nonatomic) BOOL clips;
 @property(nonatomic,copy) NSString *diagnostic;
+@property(nonatomic,copy) NSString *drawDiagnostic;
 @end
 @implementation BCTimeNativeState
 @end
@@ -158,13 +160,44 @@ static BOOL BCTimeIsStyled(UILabel *label) {
     return state && state.role == 1 && BCBool(@"Time_Enable", YES) && !BCTimeInLockScreen(label);
 }
 static UIColor *BCTimeColor(NSString *raw, UIColor *system) {
-    if ([raw isEqualToString:@"w/b"]) return system;
-    if ([raw isEqualToString:@"b/w"]) {
+    if (![raw isKindOfClass:NSString.class] || raw.length == 0) return system;
+    // Reference shorthands: w/b = keep system, b/w = inverted, w/h/#0/#1/w/h.
+    if ([raw isEqualToString:@"w/b"] || [raw isEqualToString:@"#0"]) return system;
+    if ([raw isEqualToString:@"b/w"] || [raw isEqualToString:@"#1"]) {
         CGFloat white = 0, alpha = 1;
         if ([system getWhite:&white alpha:&alpha]) return white > 0.5 ? UIColor.blackColor : UIColor.whiteColor;
         return system;
     }
-    return BCColorFromHex(raw, system);
+    if ([raw isEqualToString:@"w"] || [raw isEqualToString:@"h"]) {
+        return [raw isEqualToString:@"w"] ? UIColor.whiteColor : UIColor.blackColor;
+    }
+    // NiceBarX allows a trailing 00-100 alpha suffix, e.g. #FFFFFF50 = 50%.
+    NSString *hex = raw;
+    CGFloat alpha = 1;
+    if ([raw hasPrefix:@"#"] && raw.length > 7) {
+        NSString *tail = [raw substringFromIndex:7];
+        NSCharacterSet *digits = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"];
+        if (tail.length == [tail lengthOfBytesUsingEncoding:NSUTF8StringEncoding] &&
+            [tail rangeOfCharacterFromSet:[digits invertedSet]].location == NSNotFound) {
+            NSInteger pct = tail.integerValue;
+            if (pct >= 0 && pct <= 100) { hex = [raw substringToIndex:7]; alpha = pct / 100.0; }
+        }
+    }
+    UIColor *color = BCColorFromHex(hex, system);
+    if (color && alpha < 1) return [color colorWithAlphaComponent:alpha];
+    return color;
+}
+// Parse 4-value rectangle commands such as bgspace=2/3/4/5, order top/left/bottom/right.
+static BOOL BCTimeParseQuad(id raw, CGFloat v[4]) {
+    if (![raw isKindOfClass:NSString.class]) return NO;
+    NSArray *parts = [raw componentsSeparatedByString:@"/"];
+    if (parts.count != 4) return NO;
+    for (NSUInteger i = 0; i < 4; i++) {
+        double x = [parts[i] doubleValue];
+        if (!isfinite(x)) return NO;
+        v[i] = (CGFloat)x;
+    }
+    return YES;
 }
 // Split only outside quoted/escaped values. Text containing '=' is preserved.
 static NSArray<NSString *> *BCTimeSplit(NSString *input, unichar delimiter) {
@@ -293,16 +326,31 @@ static NSAttributedString *BCTimeText(UIColor *color) {
         if ([module[@"newline"] boolValue]) { [result appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]]; continue; }
         static NSMutableSet *reported;
         if (!reported) reported=[NSMutableSet set];
-        NSSet *supported=[NSSet setWithArray:@[@"text",@"size",@"weight",@"font",@"color",@"offset",@"offsety",@"format",@"lang",@"spacing",@"bgcolor"]];
+        // NBXAttributedEngine attribute surface verified from the reference bundle's
+        // Chinese command reference (MOUDLE_CODE_DETAIL / ATTR_* / CODE_* strings).
+        NSSet *supported=[NSSet setWithArray:@[@"text",@"size",@"weight",@"font",@"color",
+            @"offset",@"offsetx",@"offsety",@"format",@"lang",@"spacing",@"charspace",
+            @"vertical",@"back",@"scale",@"bgcolor",@"bgframe",@"bgspace",@"bgradius",
+            @"bgcorners",@"bdcolor",@"bdwidth",@"bdframe",@"bdspace",@"bdradius",@"bdcorners"]];
         for (NSString *key in module) if (![supported containsObject:key] && ![reported containsObject:key]) {
             [reported addObject:key];
             BCLog([[NSString stringWithFormat:@"native time unsupported attribute: %@",key] UTF8String]);
         }
         NSString *text=BCTimeFormat(module,date);
+        // vertical=1 renders each Unicode grapheme on its own line, matching the
+        // reference ATTR_VERTICAL command without changing the system label class.
+        if ([[module[@"vertical"] description] boolValue] && text.length) {
+            NSMutableArray *glyphs=[NSMutableArray array];
+            [text enumerateSubstringsInRange:NSMakeRange(0,text.length)
+                options:NSStringEnumerationByComposedCharacterSequences
+                usingBlock:^(NSString *sub,NSStringRange sr,NSStringRange er,BOOL *stop){ [glyphs addObject:sub?:@""]; }];
+            text=[glyphs componentsJoinedByString:@"\n"];
+        }
         NSMutableDictionary *attributes=[@{NSFontAttributeName:BCTimeFont(module)} mutableCopy];
         UIColor *foreground=BCTimeColor(module[@"color"],color);
         if (foreground) attributes[NSForegroundColorAttributeName]=foreground;
         CGFloat vertical=module[@"offsety"]?[module[@"offsety"] doubleValue]:0;
+        // offset=-2/4 is horizontal/vertical; offsetx= is the horizontal-only form.
         if (module[@"offset"]) {
             NSArray *parts=[module[@"offset"] componentsSeparatedByString:@"/"];
             if (parts.count==2) {
@@ -310,9 +358,31 @@ static NSAttributedString *BCTimeText(UIColor *color) {
                 if (isfinite(dx)&&isfinite(dy)) { attributes[@"bc.time.offsetX"]=@(dx); vertical+=dy; }
             }
         }
+        if (module[@"offsetx"]) {
+            CGFloat dx=[module[@"offsetx"] doubleValue];
+            if (isfinite(dx)) {
+                CGFloat total=[attributes[@"bc.time.offsetX"] doubleValue]+dx;
+                attributes[@"bc.time.offsetX"]=@(total);
+            }
+        }
         if (isfinite(vertical) && vertical!=0) attributes[NSBaselineOffsetAttributeName]=@(vertical);
-        if (module[@"spacing"]) attributes[NSKernAttributeName]=@([module[@"spacing"] doubleValue]);
-        if (module[@"bgcolor"]) attributes[NSBackgroundColorAttributeName]=BCTimeColor(module[@"bgcolor"],UIColor.clearColor);
+        // spacing and charspace are aliases for kern in the reference command set.
+        NSString *kernValue=module[@"charspace"] ?: module[@"spacing"];
+        if (kernValue) {
+            CGFloat kern=[kernValue doubleValue];
+            if (isfinite(kern)) attributes[NSKernAttributeName]=@(kern);
+        }
+        if (module[@"bgcolor"]) {
+            UIColor *bg=BCTimeColor(module[@"bgcolor"],UIColor.clearColor);
+            if (bg) attributes[NSBackgroundColorAttributeName]=bg;
+        }
+        // Keep module background/border commands attached for the CoreText drawing pass.
+        NSMutableDictionary *decoration=[NSMutableDictionary dictionary];
+        for (NSString *key in @[@"bgframe",@"bgspace",@"bgradius",@"bgcorners",@"bdcolor",
+                                @"bdwidth",@"bdframe",@"bdspace",@"bdradius",@"bdcorners"]) {
+            if (module[key]) decoration[key]=module[key];
+        }
+        if (decoration.count) attributes[@"bc.time.decoration"]=decoration;
         [result appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:attributes]];
     }
     NSMutableParagraphStyle *paragraph=[NSMutableParagraphStyle new];
@@ -360,12 +430,61 @@ static void BCTimeLogEffectiveSettings(void) {
         BCLog(line.UTF8String);
     }
 }
+// Draw an optional background/border decoration for a run, in CoreText's flipped
+// coordinate space (caller has already applied translate+scale). Values follow the
+// reference MOUDLE_CODE_DETAIL command grammar.
+static void BCTimeDrawDecoration(CGContextRef context, NSDictionary *decoration,
+                                 CGRect glyphRect) {
+    if (!decoration.count || CGRectIsEmpty(glyphRect)) return;
+    CGFloat top=0,left=0,bottom=0,right=0;
+    CGFloat bgSpace[4]={2,2,2,2}; // top,left,bottom,right default per reference
+    if (BCTimeParseQuad(decoration[@"bgspace"],bgSpace)) { top=bgSpace[0]; left=bgSpace[1]; bottom=bgSpace[2]; right=bgSpace[3]; }
+    CGRect box=CGRectMake(glyphRect.origin.x-left,glyphRect.origin.y-top,
+                          glyphRect.size.width+left+right,glyphRect.size.height+top+bottom);
+    // bgframe=dx/dy/w/h overrides the derived box when width/height are positive.
+    CGFloat bgFrame[4]={0};
+    if (BCTimeParseQuad(decoration[@"bgframe"],bgFrame) && bgFrame[2]>0 && bgFrame[3]>0) {
+        box=CGRectMake(glyphRect.origin.x+bgFrame[0],glyphRect.origin.y+bgFrame[1],bgFrame[2],bgFrame[3]);
+    }
+    UIColor *bg=BCTimeColor(decoration[@"bgcolor"],nil);
+    CGFloat radius=[decoration[@"bgradius"] doubleValue];
+    if (!isfinite(radius) || radius<0) radius=0;
+    if (bg && bg != UIColor.clearColor) {
+        CGContextSetFillColorWithColor(context,bg.CGColor);
+        UIBezierPath *bgPath=[UIBezierPath bezierPathWithRoundedRect:box cornerRadius:radius];
+        CGContextAddPath(context,bgPath.CGPath);
+        CGContextFillPath(context);
+    }
+    UIColor *border=BCTimeColor(decoration[@"bdcolor"],nil);
+    CGFloat width=[decoration[@"bdwidth"] doubleValue];
+    if (!isfinite(width) || width<=0) width=border?1:0;
+    if (border && width>0) {
+        CGFloat bdSpace[4]={0};
+        CGRect borderBox=box;
+        if (BCTimeParseQuad(decoration[@"bdspace"],bdSpace)) {
+            borderBox=CGRectMake(box.origin.x-bdSpace[1],box.origin.y-bdSpace[0],
+                                 box.size.width+bdSpace[1]+bdSpace[3],box.size.height+bdSpace[0]+bdSpace[2]);
+        }
+        CGFloat bdFrame[4]={0};
+        if (BCTimeParseQuad(decoration[@"bdframe"],bdFrame) && bdFrame[2]>0 && bdFrame[3]>0) {
+            borderBox=CGRectMake(glyphRect.origin.x+bdFrame[0],glyphRect.origin.y+bdFrame[1],bdFrame[2],bdFrame[3]);
+        }
+        CGFloat bdRadius=[decoration[@"bdradius"] doubleValue];
+        if (!isfinite(bdRadius) || bdRadius<0) bdRadius=radius;
+        CGContextSetStrokeColorWithColor(context,border.CGColor);
+        CGContextSetLineWidth(context,width);
+        UIBezierPath *borderPath=[UIBezierPath bezierPathWithRoundedRect:borderBox cornerRadius:bdRadius];
+        CGContextAddPath(context,borderPath.CGPath);
+        CGContextStrokePath(context);
+    }
+}
+
 static BOOL BCTimeDrawOffsetRuns(UILabel *label, CGRect rect) {
     NSAttributedString *text=label.attributedText;
     if (!text.length || CGRectIsEmpty(rect)) return NO;
     __block BOOL custom=NO;
-    [text enumerateAttribute:@"bc.time.offsetX" inRange:NSMakeRange(0,text.length) options:0 usingBlock:^(id value,NSRange range,BOOL *stop) {
-        if ([value doubleValue]!=0) { custom=YES; *stop=YES; }
+    [text enumerateAttributesInRange:NSMakeRange(0,text.length) options:0 usingBlock:^(NSDictionary *attrs,NSRange range,BOOL *stop) {
+        if ([attrs[@"bc.time.offsetX"] doubleValue]!=0 || attrs[@"bc.time.decoration"]) { custom=YES; *stop=YES; }
     }];
     if (!custom) return NO;
     CGContextRef context=UIGraphicsGetCurrentContext();
@@ -393,6 +512,15 @@ static BOOL BCTimeDrawOffsetRuns(UILabel *label, CGRect rect) {
             CTRunRef run=(CTRunRef)CFArrayGetValueAtIndex(runs,j);
             NSDictionary *attrs=(__bridge NSDictionary *)CTRunGetAttributes(run);
             CGFloat dx=[attrs[@"bc.time.offsetX"] doubleValue];
+            // Decoration is drawn in the flipped CoreText space, before glyphs.
+            NSDictionary *decoration=attrs[@"bc.time.decoration"];
+            if ([decoration isKindOfClass:NSDictionary.class]) {
+                CGPoint pen=CGPointMake(origins[i].x+dx,origins[i].y);
+                CGRect glyphBounds=CTRunGetImageBounds(run,context,CFRangeMake(0,0));
+                CGRect glyphRect=CGRectMake(pen.x+glyphBounds.origin.x,pen.y+glyphBounds.origin.y,
+                                            glyphBounds.size.width,glyphBounds.size.height);
+                BCTimeDrawDecoration(context,decoration,glyphRect);
+            }
             CGContextSetTextPosition(context,origins[i].x+dx,origins[i].y);
             CTRunDraw(run,context,CFRangeMake(0,0));
         }
@@ -406,13 +534,17 @@ static void BCTimeRestore(UILabel *label) {
     if (!state || (!state.styled && !state.textOnlyOverridden) || state.writing) return;
     state.writing++;
     @try {
-        label.font=state.font;
+        if (state.styled) {
+            label.font=state.font;
+            if (state.color) label.textColor=state.color;
+            label.numberOfLines=state.lines; label.textAlignment=state.alignment;
+            label.backgroundColor=state.background; label.clipsToBounds=state.clips;
+            label.layer.cornerRadius=state.radius;
+            label.bounds=state.bounds; label.center=state.center;
+        }
         if (state.attributed) label.attributedText=state.attributed; else { label.attributedText=nil; label.text=state.text; }
-        label.numberOfLines=state.lines; label.textAlignment=state.alignment;
-        label.backgroundColor=state.background; label.clipsToBounds=state.clips;
-        label.layer.cornerRadius=state.radius;
-        label.bounds=state.bounds; label.center=state.center;
         state.styled=NO; state.textOnlyOverridden=NO;
+        state.diagnostic=nil; state.drawDiagnostic=nil;
     } @finally { state.writing--; }
     [label setNeedsDisplay]; [label.superview setNeedsLayout];
 }
@@ -423,21 +555,63 @@ static void BCTimeApplyGeometry(UILabel *label, CGPoint center) {
     state.writing++;
     @try {
         state.styled=YES;
-        label.numberOfLines=0;
-        label.clipsToBounds=YES;
-        label.layer.cornerRadius=MAX(0,BCDouble(@"tm_mode_mradius",0));
-        label.backgroundColor=[BCTimeColor(BCString(@"tm_mode_mclolor",@"#CDCDCD"),UIColor.clearColor)
+        if (label.numberOfLines!=0) label.numberOfLines=0;
+        if (!label.clipsToBounds) label.clipsToBounds=YES;
+        CGFloat radius=MAX(0,BCDouble(@"tm_mode_mradius",0));
+        if (label.layer.cornerRadius!=radius) label.layer.cornerRadius=radius;
+        UIColor *background=[BCTimeColor(BCString(@"tm_mode_mclolor",@"#CDCDCD"),UIColor.clearColor)
             colorWithAlphaComponent:MAX(0,MIN(1,BCDouble(@"tm_mode_alpha",0)))];
+        if (![label.backgroundColor isEqual:background]) label.backgroundColor=background;
         if (BCBool(@"adaptiveX",NO)) {
             // 0x1a42c: preserve the system width; height/y come from timeframe.
             CGFloat width=CGRectGetWidth(state.bounds);
-            label.bounds=CGRectMake(0,0,width,frame.size.height);
-            label.center=CGPointMake(center.x,frame.origin.y+frame.size.height*0.5);
+            CGRect bounds=CGRectMake(0,0,width,frame.size.height);
+            CGPoint adaptedCenter=CGPointMake(center.x,frame.origin.y+frame.size.height*0.5);
+            if (!CGRectEqualToRect(label.bounds,bounds)) label.bounds=bounds;
+            if (!CGPointEqualToPoint(label.center,adaptedCenter)) label.center=adaptedCenter;
         } else {
-            // 0x1a3a0: a manual timeframe is an absolute parent-space frame.
-            label.frame=frame;
+            // 0x1a3a0: the receiver is the native label, not its parent (Unicorn trace).
+            if (!CGRectEqualToRect(label.frame,frame)) label.frame=frame;
         }
     } @finally { state.writing--; }
+}
+static void BCTimeLogVisibility(UILabel *label, BOOL drawing) {
+    BCTimeNativeState *state=BCTimeState(label);
+    if (!state || !BCTimeIsStyled(label)) return;
+    UIWindow *window=label.window;
+    CGRect windowRect=window?[label convertRect:label.bounds toView:window]:CGRectZero;
+    CGRect visibleRect=window?CGRectIntersection(windowRect,window.bounds):CGRectNull;
+    CGFloat effectiveAlpha=1;
+    BOOL hidden=NO;
+    NSMutableArray *ancestors=[NSMutableArray array];
+    for (UIView *view=label;view;view=view.superview) {
+        effectiveAlpha*=view.alpha;
+        hidden|=view.hidden;
+        CGRect inWindow=window?[view convertRect:view.bounds toView:window]:CGRectZero;
+        if (view.clipsToBounds && window) visibleRect=CGRectIntersection(visibleRect,inWindow);
+        [ancestors addObject:@{@"class":NSStringFromClass(view.class),
+            @"frame":NSStringFromCGRect(view.frame),@"bounds":NSStringFromCGRect(view.bounds),
+            @"windowRect":NSStringFromCGRect(inWindow),@"hidden":@(view.hidden),
+            @"alpha":@(view.alpha),@"clips":@(view.clipsToBounds)}];
+        if (view==window) break;
+    }
+    NSString *reason=!window?@"no-window":hidden?@"system-hidden":effectiveAlpha<=0.01?@"system-alpha":
+        CGRectIsEmpty(label.bounds)?@"empty-bounds":CGRectIsNull(visibleRect)||CGRectIsEmpty(visibleRect)?@"clipped-or-offscreen":@"intersects-window";
+    NSDictionary *report=@{@"view":[NSString stringWithFormat:@"%p",label],
+        @"phase":drawing?@"draw":@"apply",@"reason":reason,
+        @"adaptive":@(BCBool(@"adaptiveX",NO)),
+        @"requestedFrame":NSStringFromCGRect(BCTimeReadFrame(BCDefaults())),
+        @"nativeCenter":NSStringFromCGPoint(state.center),@"nativeBounds":NSStringFromCGRect(state.bounds),
+        @"windowRect":NSStringFromCGRect(windowRect),@"visibleRect":NSStringFromCGRect(visibleRect),
+        @"effectiveAlpha":@(effectiveAlpha),@"textLength":@(label.attributedText.length?:label.text.length),
+        @"ancestors":ancestors};
+    NSData *data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingSortedKeys error:nil];
+    if (!data) return;
+    NSString *json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    NSString *previous=drawing?state.drawDiagnostic:state.diagnostic;
+    if ([json isEqualToString:previous]) return;
+    if (drawing) state.drawDiagnostic=json; else state.diagnostic=json;
+    BCLog([[@"native time visibility: " stringByAppendingString:json] UTF8String]);
 }
 static void BCTimeApply(UILabel *label) {
     BCTimeNativeState *state=BCTimeState(label);
@@ -449,10 +623,40 @@ static void BCTimeApply(UILabel *label) {
     state.writing++;
     @try { if (![label.attributedText isEqualToAttributedString:styled]) label.attributedText=styled; }
     @finally { state.writing--; }
-    NSString *diag=[NSString stringWithFormat:@"native time: view=%p frame=%@ adaptive=%d iconPolicy=UIKit text=%@",
-        label,NSStringFromCGRect(label.frame),BCBool(@"adaptiveX",NO),styled.string];
-    if (![diag isEqualToString:state.diagnostic]) { state.diagnostic=diag; BCLog(diag.UTF8String); }
+    BCTimeLogVisibility(label,NO);
 }
+
+#pragma mark - 系统图标 / 铃铛 / 活动视图支路
+// Evidence: reference BarXSBoard.dylib arm64
+//   0x164C0 _UIStatusBarImageView.setCenter: (icontype==2, Time_Enable && Time_showlcicon)
+//   0x16004 _UIStatusBarImageView.setTransform: (indicatorscale)
+//   0xD074  MIItemView.setCenter: (minotaurpointon && Time_Enable && !isUILocked)
+//   0x63E54 activity view geometry (customactivityps / tm_activity_point / tm_activity_size)
+// Only these concrete views are touched. Battery/WiFi/cellular icons and any
+// reparenting/hidden toggling are deliberately excluded.
+static char BCIndicatorStateKey;
+static char BCMinotaurStateKey;
+
+@interface BCAuxState : NSObject
+@property(nonatomic) NSUInteger writing;
+@property BOOL applied;
+@end
+@implementation BCAuxState
+@end
+
+static BOOL BCSystemUILocked(void) {
+    Class ui = NSClassFromString(@"UIApplication");
+    id app = [ui respondsToSelector:@selector(sharedApplication)] ? [ui performSelector:@selector(sharedApplication)] : nil;
+    if (!app || ![app respondsToSelector:NSSelectorFromString(@"isUILocked")]) return NO;
+    BOOL locked = NO;
+    @try { locked = ((BOOL (*)(id, SEL))objc_msgSend)(app,NSSelectorFromString(@"isUILocked")); } @catch (__unused NSException *e) {}
+    return locked;
+}
+
+static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
+    return BCTimeReadPoint(BCDefaults(),key,fallback);
+}
+
 @interface BCTimeManager : NSObject
 @property(nonatomic,strong) NSTimer *timer;
 + (instancetype)shared;
@@ -511,7 +715,16 @@ static void BCTimeApply(UILabel *label) {
             else if (state.textOnlyOverridden && (state.role!=2 || !BCBool(@"Time_Enable",YES) || !BCBool(@"Time_showwactivity",NO))) BCTimeRestore(label);
             if (state.role==2 && BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showwactivity",NO)) {
                 state.writing++;
-                @try { label.text=BCTimeText(state.color).string; state.textOnlyOverridden=YES; }
+                @try {
+                    label.text=BCTimeText(state.color).string; state.textOnlyOverridden=YES;
+                    // 原包 0x63E54：活动视图时间开启且 customactivityps 时用自定义位置/尺寸。
+                    if (BCBool(@"customactivityps",NO)) {
+                        CGPoint p=BCAuxPoint(@"tm_activity_point",CGPointMake(25,5));
+                        CGPoint s=BCAuxPoint(@"tm_activity_size",CGPointMake(10,10));
+                        CGRect f=CGRectMake(p.x,p.y,MAX(0,s.x),MAX(0,s.y));
+                        if (BCTimeFrameValid(f) && !CGRectEqualToRect(label.frame,f)) label.frame=f;
+                    }
+                }
                 @finally { state.writing--; }
             }
         }
@@ -597,10 +810,26 @@ static CGPoint BCStatusBarTouchBegin;
     %orig;
     if (state && !state.writing) [[BCTimeManager shared] scheduleRefresh];
 }
+- (void)setFrame:(CGRect)frame {
+    UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
+    if (!state || state.writing || !BCTimeFrameValid(frame)) { %orig; return; }
+    // Capture UIKit's complete transaction, not nested callbacks from our own geometry.
+    state.writing++;
+    @try {
+        %orig;
+        state.center=label.center;
+        state.bounds=label.bounds;
+    } @finally { state.writing--; }
+    BCTimeApplyGeometry(label,state.center);
+}
 - (void)setBounds:(CGRect)bounds {
-    BCTimeNativeState *state=BCTimeState((UILabel *)self);
-    if (state && !state.writing && BCTimeFrameValid(bounds)) state.bounds=bounds;
-    %orig;
+    UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
+    if (!state || state.writing || !BCTimeFrameValid(bounds)) { %orig; return; }
+    state.bounds=bounds;
+    state.writing++;
+    @try { %orig; } @finally { state.writing--; }
+    // UIKit can resize after setCenter:. Reapply the manual frame immediately.
+    BCTimeApplyGeometry(label,state.center);
 }
 - (void)setCenter:(CGPoint)center {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
@@ -610,10 +839,83 @@ static CGPoint BCStatusBarTouchBegin;
 }
 - (void)drawTextInRect:(CGRect)rect {
     // Draw on the same native UILabel. Never insert a replacement or sibling view.
+    BCTimeLogVisibility((UILabel *)self,YES);
     if (BCTimeIsStyled((UILabel *)self) && BCTimeDrawOffsetRuns((UILabel *)self,rect)) return;
     %orig;
 }
+- (void)layoutSubviews {
+    %orig;
+    UILabel *label=(UILabel *)self;
+    if (BCTimeIsStyled(label)) {
+        BCTimeApplyGeometry(label,BCTimeState(label).center);
+        BCTimeLogVisibility(label,NO);
+    }
+}
 - (void)didMoveToWindow { %orig; if (BCTimeState((UILabel *)self)) [[BCTimeManager shared] scheduleRefresh]; }
+%end
+
+// 系统图标：原包只接管 icontype==2（定位类）且 Time_showlcicon 开启的原生图标。
+// 通过 runtime 读取私有 icontype，避免依赖私有头文件；其余图标一律走原始实现。
+// 默认开关关闭，定位图标完全由 UIKit 管理。
+%hook _UIStatusBarImageView
+static NSInteger BCIIconType(id view) {
+    SEL sel=NSSelectorFromString(@"icontype");
+    if (![view respondsToSelector:sel]) return -1;
+    NSInteger value=-1;
+    @try { value=((NSInteger (*)(id,SEL))objc_msgSend)(view,sel); } @catch (__unused NSException *e) {}
+    return value;
+}
+- (void)setCenter:(CGPoint)center {
+    if (BCBool(@"Time_Enable",YES) && BCBool(@"Time_showlcicon",NO) && BCIIconType(self)==2) {
+        BCAuxState *aux=objc_getAssociatedObject(self,&BCIndicatorStateKey);
+        if (!aux) { aux=[BCAuxState new]; objc_setAssociatedObject(self,&BCIndicatorStateKey,aux,OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        CGPoint target=BCBool(@"adaptiveX",NO)
+            ? CGPointMake(center.x+BCAuxPoint(@"indicatoradppos",CGPointMake(0,20)).x,
+                          center.y+BCAuxPoint(@"indicatoradppos",CGPointMake(0,20)).y)
+            : BCAuxPoint(@"indicatorpoint",CGPointMake(70,20));
+        aux.writing++;
+        @try { %orig(target); } @finally { aux.writing--; }
+        aux.applied=YES;
+        NSString *msg=[NSString stringWithFormat:@"sys icon setCenter: type=%ld req=%@ -> %@",
+            (long)BCIIconType(self),NSStringFromCGPoint(center),NSStringFromCGPoint(target)];
+        BCLog(msg.UTF8String);
+        return;
+    }
+    %orig;
+}
+- (void)setTransform:(CGAffineTransform)t {
+    if (BCBool(@"Time_Enable",YES) && BCBool(@"Time_showlcicon",NO) && BCIIconType(self)==2) {
+        CGRect scale=BCTimeReadIconScale(BCDefaults());
+        CGFloat percent=scale.size.width;
+        CGFloat sx=scale.origin.x>0?scale.origin.x:1, sy=scale.origin.y>0?scale.origin.y:1;
+        CGFloat factor=(isfinite(percent)&&percent>0)?percent/100.0:1.0;
+        CGAffineTransform target=CGAffineTransformScale(CGAffineTransformIdentity,factor*sx,factor*sy);
+        BCAuxState *aux=objc_getAssociatedObject(self,&BCIndicatorStateKey);
+        aux.writing++;
+        @try { %orig(target); } @finally { aux.writing--; }
+        return;
+    }
+    %orig;
+}
+%end
+
+// 铃铛（第三方 Minotaur）：原包 0xD074，minotaurpointon && Time_Enable && !isUILocked。
+// 只 hook 明确的 MIItemView，不触碰任何系统状态栏图标。
+%hook MIItemView
+- (void)setCenter:(CGPoint)center {
+    if (BCBool(@"Time_Enable",YES) && BCBool(@"minotaurpointon",NO) && !BCSystemUILocked()) {
+        CGPoint target=BCAuxPoint(@"minotaurpoint",CGPointMake(40,40));
+        BCAuxState *aux=objc_getAssociatedObject(self,&BCMinotaurStateKey);
+        if (!aux) { aux=[BCAuxState new]; objc_setAssociatedObject(self,&BCMinotaurStateKey,aux,OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        aux.writing++;
+        @try { %orig(target); } @finally { aux.writing--; }
+        aux.applied=YES;
+        NSString *msg=[NSString stringWithFormat:@"minotaur setCenter: %@ -> %@",NSStringFromCGPoint(center),NSStringFromCGPoint(target)];
+        BCLog(msg.UTF8String);
+        return;
+    }
+    %orig;
+}
 %end
 
 #pragma mark - 应用清单生成（1:1 复刻 NiceBarX SpringBoard 侧 installed.txt）
@@ -1069,7 +1371,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.12 reference time slider audit; no replacement view; iconPolicy=UIKit; dylib loaded");
+    BCLog("hook build: 1.7.13 native manual geometry visibility candidate; no replacement view; iconPolicy=UIKit; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];

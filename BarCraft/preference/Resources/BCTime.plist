@@ -77,28 +77,240 @@
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_showwactivity</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>key</key>
-			<string>adaptiveX</string>
-			<key>label</key>
-			<string>水平自动适应</string>
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
+			<key>key</key>
+			<string>customactivityps</string>
+			<key>label</key>
+			<string>自定尺寸位置</string>
 			<key>sub</key>
-			<string>模块水平位置和宽度由系统控制；纵向位置、高度使用 timeframe</string>
+			<string>活动视图时间使用自定义位置与尺寸</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>定位、勿扰等系统图标由 UIKit 管理，不移动、不缩放、不强制显隐。原包的图标接管开关及图标位置控件不在本原生时间测试分支启用。</string>
+			<string>活动视图时间开启后，可自定义其位置与尺寸。</string>
+			<key>label</key>
+			<string>活动视图尺寸位置</string>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>tm_activity_point</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showwactivity</key>
+				<true/>
+				<key>customactivityps</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>25.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.tm_activity_point.x</string>
+			<key>label</key>
+			<string>活动位置 X</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>1000.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>tm_activity_point</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showwactivity</key>
+				<true/>
+				<key>customactivityps</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>5.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.tm_activity_point.y</string>
+			<key>label</key>
+			<string>活动位置 Y</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>tm_activity_size</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showwactivity</key>
+				<true/>
+				<key>customactivityps</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>10.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.tm_activity_size.x</string>
+			<key>label</key>
+			<string>活动宽度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>tm_activity_size</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showwactivity</key>
+				<true/>
+				<key>customactivityps</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>10.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.tm_activity_size.y</string>
+			<key>label</key>
+			<string>活动高度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>adaptiveX</string>
+			<key>label</key>
+			<string>水平自动适应</string>
+			<key>sub</key>
+			<string>模块水平位置和宽度由系统控制；纵向位置、高度使用 timeframe</string>
+		</dict>
+		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>Time_showlcicon</string>
+			<key>label</key>
+			<string>显示系统图标</string>
+			<key>sub</key>
+			<string>在时间后面显示定位,勿扰模式,等图标</string>
+		</dict>
+		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>aperturebugfix</string>
+			<key>label</key>
+			<string>灵动岛Bug修复</string>
+			<key>sub</key>
+			<string>灵动岛设备上修正系统图标与时间布局冲突</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -109,8 +321,334 @@
 			<string>设置模块的位置/宽度/高度/字体等信息</string>
 		</dict>
 		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>仅在「显示系统图标」开启时接管原生定位图标；关闭时完全交给 UIKit。</string>
+			<key>label</key>
+			<string>系统图标位置与比例</string>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>indicatorpoint</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+				<key>adaptiveX</key>
+				<false/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>70.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatorpoint.x</string>
+			<key>label</key>
+			<string>图标位置 X</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>1000.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>indicatorpoint</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>20.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatorpoint.y</string>
+			<key>label</key>
+			<string>图标位置 Y</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>indicatoradppos</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+				<key>adaptiveX</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatoradppos.x</string>
+			<key>label</key>
+			<string>自适应位置 X</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>500.0</real>
+			<key>min</key>
+			<real>-500.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>indicatoradppos</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+				<key>adaptiveX</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>20.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatoradppos.y</string>
+			<key>label</key>
+			<string>自适应位置 Y</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>scale</string>
+			<key>bcCompositeKey</key>
+			<string>indicatorscale</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>50.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatorscale.scale</string>
+			<key>label</key>
+			<string>图标比例</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>ratio</string>
+			<key>bcCompositeKey</key>
+			<string>indicatorscale</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>1:1</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatorscale.ratio</string>
+			<key>label</key>
+			<string>图标比例 X:Y</string>
+			<key>sub</key>
+			<string>1.0:1.0用来自定义图标比例,可以手动修改</string>
+		</dict>
+		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>minotaurpointon</string>
+			<key>label</key>
+			<string>铃铛图标位置</string>
+			<key>sub</key>
+			<string>自定义第三方插件Minotaur的铃铛图标位置</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Minotaur 铃铛图标</string>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>minotaurpoint</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>minotaurpointon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>40.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.minotaurpoint.x</string>
+			<key>label</key>
+			<string>铃铛位置 X</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>1000.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>minotaurpoint</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>minotaurpointon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>40.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.minotaurpoint.y</string>
+			<key>label</key>
+			<string>铃铛位置 Y</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcTimeFrameComponent</key>
+			<string>x</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -135,14 +673,14 @@
 			<string>→</string>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcTimeFrameComponent</key>
-			<string>x</string>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
+			<key>bcTimeFrameComponent</key>
+			<string>y</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -167,14 +705,14 @@
 			<string>↓</string>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcTimeFrameComponent</key>
-			<string>y</string>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
+			<key>bcTimeFrameComponent</key>
+			<string>width</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -199,14 +737,14 @@
 			<string>+</string>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcTimeFrameComponent</key>
-			<string>width</string>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
+			<key>bcTimeFrameComponent</key>
+			<string>height</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -231,12 +769,10 @@
 			<string>+</string>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcTimeFrameComponent</key>
-			<string>height</string>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
@@ -265,10 +801,10 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
@@ -297,10 +833,10 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
@@ -329,8 +865,6 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
@@ -395,16 +929,6 @@
 			<string></string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>key</key>
-			<string>timelocaletext</string>
-			<key>label</key>
-			<string>语言地区</string>
-			<key>default</key>
-			<string>zh_CN</string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>Time_Enable</key>
@@ -412,6 +936,16 @@
 				<key>timelocaleon</key>
 				<true/>
 			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>zh_CN</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>timelocaletext</string>
+			<key>label</key>
+			<string>语言地区</string>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
@@ -432,16 +966,6 @@
 			<string></string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>key</key>
-			<string>weekdaysymbols</string>
-			<key>label</key>
-			<string>内容</string>
-			<key>default</key>
-			<string>Sun,Mon,Tue,Wed,Thu,Fri,Sat</string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>Time_Enable</key>
@@ -449,10 +973,22 @@
 				<key>weekdayenable</key>
 				<true/>
 			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>Sun,Mon,Tue,Wed,Thu,Fri,Sat</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>weekdaysymbols</string>
+			<key>label</key>
+			<string>内容</string>
 			<key>sub</key>
 			<string>以逗号分隔七项，顺序从周日到周六</string>
 		</dict>
 		<dict>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -477,8 +1013,38 @@
 				<integer>0</integer>
 				<integer>1</integer>
 			</array>
+		</dict>
+		<dict>
 			<key>bcPushesMultiValuePage</key>
 			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>lunarcdtype</string>
+			<key>label</key>
+			<string>农历显示类型</string>
+			<key>titles</key>
+			<array>
+				<string>不显示</string>
+				<string>农历日期</string>
+				<string>农历月份</string>
+				<string>干支年份</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -616,28 +1182,240 @@
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
 		</dict>
 		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_showwactivity</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>key</key>
-			<string>adaptiveX</string>
-			<key>label</key>
-			<string>水平自动适应</string>
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
+			<key>key</key>
+			<string>customactivityps</string>
+			<key>label</key>
+			<string>自定尺寸位置</string>
 			<key>sub</key>
-			<string>模块水平位置和宽度由系统控制；纵向位置、高度使用 timeframe</string>
+			<string>活动视图时间使用自定义位置与尺寸</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>定位、勿扰等系统图标由 UIKit 管理，不移动、不缩放、不强制显隐。原包的图标接管开关及图标位置控件不在本原生时间测试分支启用。</string>
+			<string>活动视图时间开启后，可自定义其位置与尺寸。</string>
+			<key>label</key>
+			<string>活动视图尺寸位置</string>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>tm_activity_point</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showwactivity</key>
+				<true/>
+				<key>customactivityps</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>25.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.tm_activity_point.x</string>
+			<key>label</key>
+			<string>活动位置 X</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>1000.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>tm_activity_point</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showwactivity</key>
+				<true/>
+				<key>customactivityps</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>5.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.tm_activity_point.y</string>
+			<key>label</key>
+			<string>活动位置 Y</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>tm_activity_size</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showwactivity</key>
+				<true/>
+				<key>customactivityps</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>10.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.tm_activity_size.x</string>
+			<key>label</key>
+			<string>活动宽度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>tm_activity_size</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showwactivity</key>
+				<true/>
+				<key>customactivityps</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>10.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.tm_activity_size.y</string>
+			<key>label</key>
+			<string>活动高度</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>adaptiveX</string>
+			<key>label</key>
+			<string>水平自动适应</string>
+			<key>sub</key>
+			<string>模块水平位置和宽度由系统控制；纵向位置、高度使用 timeframe</string>
+		</dict>
+		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>Time_showlcicon</string>
+			<key>label</key>
+			<string>显示系统图标</string>
+			<key>sub</key>
+			<string>在时间后面显示定位,勿扰模式,等图标</string>
+		</dict>
+		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>aperturebugfix</string>
+			<key>label</key>
+			<string>灵动岛Bug修复</string>
+			<key>sub</key>
+			<string>灵动岛设备上修正系统图标与时间布局冲突</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -648,8 +1426,334 @@
 			<string>设置模块的位置/宽度/高度/字体等信息</string>
 		</dict>
 		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>仅在「显示系统图标」开启时接管原生定位图标；关闭时完全交给 UIKit。</string>
+			<key>label</key>
+			<string>系统图标位置与比例</string>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>indicatorpoint</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+				<key>adaptiveX</key>
+				<false/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>70.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatorpoint.x</string>
+			<key>label</key>
+			<string>图标位置 X</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>1000.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>indicatorpoint</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>20.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatorpoint.y</string>
+			<key>label</key>
+			<string>图标位置 Y</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>indicatoradppos</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+				<key>adaptiveX</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatoradppos.x</string>
+			<key>label</key>
+			<string>自适应位置 X</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>500.0</real>
+			<key>min</key>
+			<real>-500.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>indicatoradppos</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+				<key>adaptiveX</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>20.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatoradppos.y</string>
+			<key>label</key>
+			<string>自适应位置 Y</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>scale</string>
+			<key>bcCompositeKey</key>
+			<string>indicatorscale</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>50.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatorscale.scale</string>
+			<key>label</key>
+			<string>图标比例</string>
+			<key>leftSymbol</key>
+			<string>-</string>
+			<key>max</key>
+			<real>200.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>rightSymbol</key>
+			<string>+</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>ratio</string>
+			<key>bcCompositeKey</key>
+			<string>indicatorscale</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>Time_showlcicon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>1:1</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.indicatorscale.ratio</string>
+			<key>label</key>
+			<string>图标比例 X:Y</string>
+			<key>sub</key>
+			<string>1.0:1.0用来自定义图标比例,可以手动修改</string>
+		</dict>
+		<dict>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>minotaurpointon</string>
+			<key>label</key>
+			<string>铃铛图标位置</string>
+			<key>sub</key>
+			<string>自定义第三方插件Minotaur的铃铛图标位置</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Minotaur 铃铛图标</string>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>x</string>
+			<key>bcCompositeKey</key>
+			<string>minotaurpoint</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>minotaurpointon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>40.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.minotaurpoint.x</string>
+			<key>label</key>
+			<string>铃铛位置 X</string>
+			<key>leftSymbol</key>
+			<string>←</string>
+			<key>max</key>
+			<real>1000.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>→</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcCompositeComponent</key>
+			<string>y</string>
+			<key>bcCompositeKey</key>
+			<string>minotaurpoint</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>minotaurpointon</key>
+				<true/>
+			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<real>40.0</real>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>bc.minotaurpoint.y</string>
+			<key>label</key>
+			<string>铃铛位置 Y</string>
+			<key>leftSymbol</key>
+			<string>↑</string>
+			<key>max</key>
+			<real>100.0</real>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>rightSymbol</key>
+			<string>↓</string>
+			<key>step</key>
+			<real>0.1</real>
+		</dict>
+		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>slider</string>
+			<key>bcTimeFrameComponent</key>
+			<string>x</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -674,14 +1778,14 @@
 			<string>→</string>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcTimeFrameComponent</key>
-			<string>x</string>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
+			<key>bcTimeFrameComponent</key>
+			<string>y</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -706,14 +1810,14 @@
 			<string>↓</string>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcTimeFrameComponent</key>
-			<string>y</string>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
+			<key>bcTimeFrameComponent</key>
+			<string>width</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -738,14 +1842,14 @@
 			<string>+</string>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcTimeFrameComponent</key>
-			<string>width</string>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
+			<key>bcTimeFrameComponent</key>
+			<string>height</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -770,12 +1874,10 @@
 			<string>+</string>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcTimeFrameComponent</key>
-			<string>height</string>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
@@ -804,10 +1906,10 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
@@ -836,10 +1938,10 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
@@ -868,8 +1970,6 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
-			<key>bcReferenceTimeSlider</key>
-			<true/>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
@@ -934,16 +2034,6 @@
 			<string></string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>key</key>
-			<string>timelocaletext</string>
-			<key>label</key>
-			<string>语言地区</string>
-			<key>default</key>
-			<string>zh_CN</string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>Time_Enable</key>
@@ -951,6 +2041,16 @@
 				<key>timelocaleon</key>
 				<true/>
 			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>zh_CN</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>timelocaletext</string>
+			<key>label</key>
+			<string>语言地区</string>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
@@ -971,16 +2071,6 @@
 			<string></string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>key</key>
-			<string>weekdaysymbols</string>
-			<key>label</key>
-			<string>内容</string>
-			<key>default</key>
-			<string>Sun,Mon,Tue,Wed,Thu,Fri,Sat</string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>Time_Enable</key>
@@ -988,10 +2078,22 @@
 				<key>weekdayenable</key>
 				<true/>
 			</dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>Sun,Mon,Tue,Wed,Thu,Fri,Sat</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>weekdaysymbols</string>
+			<key>label</key>
+			<string>内容</string>
 			<key>sub</key>
 			<string>以逗号分隔七项，顺序从周日到周六</string>
 		</dict>
 		<dict>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -1016,8 +2118,38 @@
 				<integer>0</integer>
 				<integer>1</integer>
 			</array>
+		</dict>
+		<dict>
 			<key>bcPushesMultiValuePage</key>
 			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>lunarcdtype</string>
+			<key>label</key>
+			<string>农历显示类型</string>
+			<key>titles</key>
+			<array>
+				<string>不显示</string>
+				<string>农历日期</string>
+				<string>农历月份</string>
+				<string>干支年份</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+			</array>
 		</dict>
 		<dict>
 			<key>cell</key>

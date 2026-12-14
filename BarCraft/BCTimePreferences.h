@@ -3,17 +3,33 @@
 #import <UIKit/UIKit.h>
 #import <math.h>
 
+// Strict parsing matters: CGRectFromString returns CGRectZero for malformed input.
+// Treating that as a valid frame made a damaged preference indistinguishable from
+// an intentional zero-size module. A malformed value falls back without rewriting it.
+static inline BOOL BCTimeDecodeRect(id raw, CGRect *result) {
+    if (![raw isKindOfClass:NSString.class]) return NO;
+    NSScanner *scanner=[NSScanner scannerWithString:raw];
+    scanner.locale=[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
+    double x=0,y=0,width=0,height=0;
+    if (![scanner scanString:@"{" intoString:NULL] ||
+        ![scanner scanString:@"{" intoString:NULL] ||
+        ![scanner scanDouble:&x] || ![scanner scanString:@"," intoString:NULL] ||
+        ![scanner scanDouble:&y] || ![scanner scanString:@"}" intoString:NULL] ||
+        ![scanner scanString:@"," intoString:NULL] || ![scanner scanString:@"{" intoString:NULL] ||
+        ![scanner scanDouble:&width] || ![scanner scanString:@"," intoString:NULL] ||
+        ![scanner scanDouble:&height] || ![scanner scanString:@"}" intoString:NULL] ||
+        ![scanner scanString:@"}" intoString:NULL]) return NO;
+    [scanner scanCharactersFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet intoString:NULL];
+    if (!scanner.isAtEnd || !isfinite(x) || !isfinite(y) || !isfinite(width) || !isfinite(height)) return NO;
+    if (result) *result=CGRectMake(x,y,width,height);
+    return YES;
+}
 // Shared by the runtime and Preferences. No writes to the reference package's domain.
 static inline CGRect BCTimeReadFrame(NSUserDefaults *defaults) {
-    id raw = [defaults objectForKey:@"timeframe"];
-    CGRect frame = CGRectMake(10, 2, 80, 40);
-    if ([raw isKindOfClass:NSString.class]) {
-        CGRect candidate = CGRectFromString(raw);
-        if (isfinite(candidate.origin.x) && isfinite(candidate.origin.y) &&
-            isfinite(candidate.size.width) && isfinite(candidate.size.height) &&
-            candidate.size.width >= 0 && candidate.size.height >= 0) frame = candidate;
-    }
-    return frame;
+    CGRect candidate;
+    if (BCTimeDecodeRect([defaults objectForKey:@"timeframe"],&candidate) &&
+        candidate.size.width>=0 && candidate.size.height>=0) return candidate;
+    return CGRectMake(10,2,80,40);
 }
 static inline NSDictionary<NSString *, NSString *> *BCTimeLegacyKeys(void) {
     return @{@"Time_Enable": @"timeCustomStyle", @"Time_frashsec": @"timeRefreshEverySecond",

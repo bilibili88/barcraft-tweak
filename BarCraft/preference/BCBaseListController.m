@@ -8,6 +8,7 @@
 
 #import "BCBaseListController.h"
 #import "../BCTimePreferences.h"
+#import "../BCTimeCompositePreferences.h"
 #import "BCPreferencesKit.h"
 #import "BCPaneModel.h"
 #import "BCCardCell.h"
@@ -1433,6 +1434,9 @@ static void BCPostPrefsChanged(void) {
     if (row.key.length == 0) return row.defaultValue;
     NSString *component = row.extras[@"bcTimeFrameComponent"];
     if (component.length) return BCTimeFrameComponent([self defaultsForRow:row], component);
+    NSString *compositeKey=row.extras[@"bcCompositeKey"];
+    NSString *compositeComponent=row.extras[@"bcCompositeComponent"];
+    if (compositeKey.length && compositeComponent.length) return BCTimeCompositeValue([self defaultsForRow:row],compositeKey,compositeComponent);
     id value = [[self defaultsForRow:row] objectForKey:row.key];
     return value ?: row.defaultValue;
 }
@@ -1963,7 +1967,19 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
     NSUserDefaults *d = [self defaultsForRow:row];
-    [d setObject:(sender.text ?: @"") forKey:row.key];
+    NSString *compositeKey=row.extras[@"bcCompositeKey"];
+    NSString *compositeComponent=row.extras[@"bcCompositeComponent"];
+    NSString *text=(sender.text ?: @"");
+    if (compositeKey.length && compositeComponent.length) {
+        // Composite string fields (e.g. indicatorscale ratio "1:1") write into the
+        // backing value, never into the virtual key used only to lay out the cell.
+        BCTimeWriteComposite(d,compositeKey,compositeComponent,text);
+    } else if (row.extras[@"bcTimeFrameComponent"]) {
+        double number=[text doubleValue];
+        if (isfinite(number)) BCTimeWriteFrameComponent(d,row.extras[@"bcTimeFrameComponent"],number);
+    } else {
+        [d setObject:text forKey:row.key];
+    }
     [d synchronize];
     BCPostPrefsChanged();
 }
@@ -2080,8 +2096,12 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (row == nil || row.key.length == 0) return;
     NSUserDefaults *d = [self defaultsForRow:row];
     NSString *component = row.extras[@"bcTimeFrameComponent"];
+    NSString *compositeKey=row.extras[@"bcCompositeKey"];
+    NSString *compositeComponent=row.extras[@"bcCompositeComponent"];
     if (component.length) {
         if (!BCTimeWriteFrameComponent(d, component, sender.currentValue)) return;
+    } else if (compositeKey.length && compositeComponent.length) {
+        if (!BCTimeWriteComposite(d,compositeKey,compositeComponent,@(sender.currentValue))) return;
     } else [d setObject:@(sender.currentValue) forKey:row.key];
     NSLog(@"BarCraft slider write: key=%@ value=%.1f suite=%@", row.key, sender.currentValue, row.suite);
     [d synchronize];
@@ -2258,8 +2278,13 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             id value = [self storedValueForRow:row];
+            NSString *compositeKey=row.extras[@"bcCompositeKey"];
             if (row.extras[@"bcTimeFrameComponent"]) {
                 snapshot[@"timeframe"] = NSStringFromCGRect(BCTimeReadFrame([self defaultsForRow:row]));
+            } else if (compositeKey.length) {
+                // Store the real backing key so archive/restore round-trips composite values.
+                id backing=[[self defaultsForRow:row] objectForKey:compositeKey];
+                if (backing != nil) snapshot[compositeKey]=backing;
             } else if (value != nil && value != [NSNull null]) snapshot[row.key] = value;
         }
     }
@@ -2288,7 +2313,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     NSMutableSet<NSString *> *allowedKeys = [NSMutableSet set];
     for (BCPaneSection *section in self.allPaneSections) {
         for (BCPaneRow *row in section.rows) {
+            NSString *compositeKey=row.extras[@"bcCompositeKey"];
             if (row.extras[@"bcTimeFrameComponent"]) [allowedKeys addObject:@"timeframe"];
+            else if (compositeKey.length) [allowedKeys addObject:compositeKey];
             else if (row.key.length > 0) [allowedKeys addObject:row.key];
         }
     }
@@ -2327,6 +2354,10 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             NSUserDefaults *defaults = [self defaultsForRow:row];
+            // Composite rows only define a virtual key for cell layout. Writing the
+            // component value back to it would corrupt preferences; the real backing
+            // key was already updated by sliderCellChanged:/textFieldChanged:.
+            if (row.extras[@"bcTimeFrameComponent"] || row.extras[@"bcCompositeKey"]) continue;
             id value = [self storedValueForRow:row];
             if (value != nil) {
                 [defaults setObject:value forKey:row.key];
@@ -2457,8 +2488,15 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             NSUserDefaults *d = [self defaultsForRow:row];
+            NSString *compositeKey=row.extras[@"bcCompositeKey"];
             if (row.extras[@"bcTimeFrameComponent"]) {
                 [d setObject:@"{{10,2},{80,40}}" forKey:@"timeframe"];
+            } else if (compositeKey.length) {
+                // Restore the backing value from the row default (a plain string) once;
+                // repeated components of the same key resolve to the same default.
+                NSString *fallback=BCTimeCompositeDefault(compositeKey);
+                if (fallback) [d setObject:fallback forKey:compositeKey];
+                else [d removeObjectForKey:compositeKey];
             } else if (row.defaultValue != nil) {
                 [d setObject:row.defaultValue forKey:row.key];
             } else {
