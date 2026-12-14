@@ -85,9 +85,10 @@ static NSString *BCString(NSString *key, NSString *def) {
 // v1.6.96: 最近一次滑块写入时刻。绝对坐标语义下滑块大跳是合法操作,
 // 跑飞钳制在滑块事件后的短窗口内豁免, 其余时间只拦远超滑块量程的污染跳变。
 static CFTimeInterval BCLastPrefsChangeAt = 0;
-// Recovery build: do not register, alter, reparent or pin location views.
-// This compile-time gate cannot be re-enabled by persisted preferences.
-static const BOOL BCLocationRecoveryDisabled = YES;
+// v1.7.4: preserve native system-view geometry adjustment, but permanently
+// disable debug-pin movement, timers and any cross-window reparent path.
+static const BOOL BCLocationRecoveryDisabled = NO;
+static const BOOL BCLocationDebugPinDisabled = YES;
 
 // v1.6.98: 全局可信原生点。hook68 天气阶段实锤: 桌面 bar 的实例 native={88,25.7}
 // center={335} 正常(电池下), 同刻天气 bar 的实例 native={540,25.7} center={787}
@@ -796,8 +797,8 @@ static void BCIApply(UIView *view) {
                 s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
             }
             s.adjusted = active;
-            // v1.7.3 recovery: all synchronous adopt/restore and cross-window
-            // host selection removed. UIKit retains ownership of location views.
+            // v1.7.4: keep UIKit's hierarchy intact; native center/bounds hooks
+            // above continue applying X/Y/scale in place without reparenting.
             // 常驻诊断: 记录系统是否真的把原生定位视图设为可见, 用于确认
             // "天气app里该显示却没显示" 到底是系统行为还是接管残留。
             if (active && view.window && !view.window.hidden && BCOwningBar(view)) {
@@ -816,7 +817,7 @@ static void BCIApply(UIView *view) {
                 } else {
                     ancIssue = NSStringFromCGRect(vr);
                 }
-                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f anc=%@ window=%d build=1.7.3",
+                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f anc=%@ window=%d build=1.7.4",
                     view, s.locationRole ?: @"?",
                     NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
                     NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
@@ -1142,6 +1143,12 @@ static void BCILocationDebugBorder(UIView *view) {
     s.hasBorder = on;
 }
 static void BCIDebugPinTimerStart(void) {
+    // v1.7.4: no recurring pin/reconcile timer; geometry hooks apply sliders in-place.
+    if (BCLocationDebugPinDisabled) {
+        if (BCIDebugPinTimer) [BCIDebugPinTimer invalidate];
+        BCIDebugPinTimer = nil;
+        return;
+    }
     // Fallback for container-only visibility changes, never unhide whole bars.
     BOOL on = BCBool(@"bcIndicatorDebugBorder", NO) && BCILocationFeatureActive();
     if (on && !BCIDebugPinTimer) {
@@ -1183,7 +1190,7 @@ static void BCIReleasePin(UIView *bar, BCLocationLayout *layout) {
     BCLog([[NSString stringWithFormat:@"location pin: release bar=%p view=%p parent=%p hidden=%d alpha=%.2f",bar,v,v.superview,s.systemHidden,s.systemAlpha] UTF8String]);
 }
 static void BCIReconcilePins(void) {
-    if (BCLocationRecoveryDisabled) return;
+    if (BCLocationRecoveryDisabled || BCLocationDebugPinDisabled) return;
     BOOL active = BCILocationFeatureActive();
     BOOL debug = active && BCBool(@"bcIndicatorDebugBorder", NO);
     NSArray *views = BCIndicatorViews.allObjects;
@@ -1271,7 +1278,7 @@ static void BCIReconcilePins(void) {
     }
 }
 static void BCIQueuePins(void) {
-    if (BCLocationRecoveryDisabled) return;
+    if (BCLocationRecoveryDisabled || BCLocationDebugPinDisabled) return;
     static BOOL queued;
     if (queued) return;
     queued = YES;
@@ -1445,7 +1452,7 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
             CGSize spec = BCILocationScale();
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.3",
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.4",
                 view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
                 spec.width, spec.height, s.nativeAnchor.x, s.nativeAnchor.y, s.hasNativeAnchor,
@@ -2658,7 +2665,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.3 recovery: location interception disabled; synchronous adopt and cross-window host selection removed; dylib loaded");
+    BCLog("hook build: 1.7.4 native geometry sliders enabled; debug pin/timer and all reparenting disabled; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
