@@ -578,6 +578,7 @@ static BCLocationLayout *BCLayout(UIView *bar) {
     }
     return layout;
 }
+static NSHashTable *BCIndicatorBars; // forward declaration for visible-host selection below
 static UIView *BCOwningBar(UIView *view) {
     for (UIView *p = view.superview; p; p = p.superview)
         if ([p isKindOfClass:NSClassFromString(@"_UIStatusBar")]) return p;
