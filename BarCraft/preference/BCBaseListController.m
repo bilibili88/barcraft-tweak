@@ -1970,8 +1970,14 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 
 - (void)segmentChanged:(UISegmentedControl *)sender {
     BCPaneRow *row = [self rowForTag:sender.tag];
-    if (row == nil || row.key.length == 0) return;
-    [[self defaultsForRow:row] setObject:@(sender.selectedSegmentIndex) forKey:row.key];
+    NSInteger index = sender.selectedSegmentIndex;
+    if (row == nil || row.key.length == 0 || index < 0 || index >= (NSInteger)row.titles.count) return;
+    id value = index < (NSInteger)row.values.count ? row.values[index] : @(index);
+    NSUserDefaults *defaults = [self defaultsForRow:row];
+    [defaults setObject:value forKey:row.key];
+    [defaults synchronize];
+    BCPostPrefsChanged();
+    [self refreshVisibleRows];
 }
 
 - (void)pushAppWhitelistPageForRow:(BCPaneRow *)row {

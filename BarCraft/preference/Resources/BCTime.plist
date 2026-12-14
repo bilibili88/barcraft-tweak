@@ -477,12 +477,12 @@
 				<integer>0</integer>
 				<integer>1</integer>
 			</array>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>时间代码</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -513,8 +513,6 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>管理</string>
 		</dict>
 		<dict>
 			<key>action</key>
@@ -1018,12 +1016,12 @@
 				<integer>0</integer>
 				<integer>1</integer>
 			</array>
+			<key>bcPushesMultiValuePage</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>时间代码</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -1054,8 +1052,6 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>管理</string>
 		</dict>
 		<dict>
 			<key>action</key>
