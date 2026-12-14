@@ -2538,7 +2538,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.4 native geometry sliders enabled; debug pin/timer and all reparenting disabled; dylib loaded");
+    BCLog("hook build: 1.7.5 unified native geometry refresh; UIKit owns image/visibility; location sliders independent of icon toggle; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
