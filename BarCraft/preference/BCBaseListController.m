@@ -66,8 +66,17 @@ static void BCPostPrefsChanged(void) {
     return a == 255 ? [NSString stringWithFormat:@"#%02X%02X%02X", r,g,b]
                     : [NSString stringWithFormat:@"#%02X%02X%02X%02X", a,r,g,b];
 }
-- (UIButton *)button:(NSString *)title action:(SEL)action {
+- (UIButton *)button:(NSString *)title action:(SEL)action icon:(NSString *)iconName {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    // 原包模板按钮：SF Symbol 图标在文字左侧（图3 证据：复制/粘贴/保存/使用）。
+    if (@available(iOS 13.0, *)) {
+        UIImage *icon = [UIImage systemImageNamed:iconName];
+        if (icon) {
+            [button setImage:[icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
+                    forState:UIControlStateNormal];
+            button.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
+        }
+    }
     [button setTitle:title forState:UIControlStateNormal];
     button.backgroundColor = UIColor.systemGray5Color;
     button.layer.cornerRadius = 6;
@@ -102,9 +111,11 @@ static void BCPostPrefsChanged(void) {
     [self.preview addTarget:self action:@selector(hexEdited) forControlEvents:UIControlEventEditingDidEnd];
     [content addArrangedSubview:self.preview]; [self.preview.heightAnchor constraintEqualToConstant:42].active = YES;
     UIStackView *actions = [[UIStackView alloc] init]; actions.spacing = 8; actions.distribution = UIStackViewDistributionFillEqually;
-    NSArray *titles = @[@"复制",@"粘贴",@"＋保存",@"✓使用"];
+    NSArray *titles = @[@"复制",@"粘贴",@"保存",@"使用"];
+    NSArray *icons = @[@"doc.on.doc",@"doc.on.clipboard",@"plus",@"checkmark"];
     NSArray *selectors = @[@"copyColor",@"pasteColor",@"saveColor",@"applyColor"];
-    for (NSUInteger i=0; i<titles.count; i++) [actions addArrangedSubview:[self button:titles[i] action:NSSelectorFromString(selectors[i])]];
+    for (NSUInteger i=0; i<titles.count; i++)
+        [actions addArrangedSubview:[self button:titles[i] action:NSSelectorFromString(selectors[i]) icon:icons[i]]];
     [content addArrangedSubview:actions]; [actions.heightAnchor constraintEqualToConstant:38].active = YES;
     NSMutableArray *sliders = [NSMutableArray array], *labels = [NSMutableArray array];
     for (NSString *name in @[@"A",@"R",@"G",@"B"]) {
@@ -1688,13 +1699,27 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     BCPaneSection *target = [self sectionAtIndex:section];
     if (target == nil) return 0.01;
 
-    if (target.header.length > 0) return 30.0;
+    // 原版版式（图2）：组标题与上一张卡片之间留出明显空隙。
+    if (target.header.length > 0) return 44.0;
 
     // 根页面：卡片之间的留白；子页面：分组之间的留白
     if (self.rootPane) {
         return (section == 0) ? 10.0 : 20.0;
     }
     return 12.0;
+}
+
+/// 系统默认 header 文字贴顶；原版组标题贴近本组卡片（文字沉底）。
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    BCPaneSection *target = [self sectionAtIndex:section];
+    if (target == nil || target.header.length == 0) return nil;
+    UILabel *label = [[UILabel alloc] init];
+    label.text = target.header;
+    label.font = [UIFont systemFontOfSize:13.0];
+    label.textColor = [UIColor secondaryLabelColor];
+    label.frame = CGRectMake(BCCardSideMargin + 4.0, 24.0,
+                             CGRectGetWidth(tableView.bounds) - BCCardSideMargin * 2.0 - 8.0, 17.0);
+    return label;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
@@ -1889,12 +1914,39 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     }
 
     if ([row.key isEqualToString:@"tm_mode_mclolor"]) {
-        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-        [button setTitle:[NSString stringWithFormat:@"%@  常用", [self stringForRow:row]] forState:UIControlStateNormal];
-        button.titleLabel.font = [UIFont systemFontOfSize:15];
+        // 原版样式：当前值 + 橙色圆角「常用」小标签（图4 证据）。
+        UIView *box = [[UIView alloc] init];
+        UILabel *value = [[UILabel alloc] init];
+        value.text = [self stringForRow:row];
+        value.font = [UIFont systemFontOfSize:15];
+        value.textColor = [UIColor secondaryLabelColor];
+        value.textAlignment = NSTextAlignmentRight;
+        [value sizeToFit];
+        UILabel *badge = [[UILabel alloc] init];
+        badge.text = @"常用";
+        badge.font = [UIFont systemFontOfSize:11];
+        badge.textColor = [UIColor colorWithRed:1.0 green:0.58 blue:0.0 alpha:1.0];
+        badge.textAlignment = NSTextAlignmentCenter;
+        badge.layer.cornerRadius = 4.0;
+        badge.layer.borderWidth = 1.0;
+        badge.layer.borderColor = badge.textColor.CGColor;
+        badge.clipsToBounds = YES;
+        [badge sizeToFit];
+        CGRect bf = CGRectInset(CGRectMake(0, 0, badge.frame.size.width + 12.0, 18.0), 0, 0);
+        badge.frame = bf;
+        CGFloat gap = 6.0, total = value.frame.size.width + gap + bf.size.width;
+        value.frame = CGRectMake(0, (24.0 - value.frame.size.height) / 2.0, value.frame.size.width, value.frame.size.height);
+        badge.frame = CGRectMake(value.frame.size.width + gap, (24.0 - bf.size.height) / 2.0, bf.size.width, bf.size.height);
+        box.frame = CGRectMake(0, 0, total, 24.0);
+        [box addSubview:value]; [box addSubview:badge];
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(commonColorTapped:)];
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        button.frame = CGRectMake(0, 0, total, 24.0);
         button.tag = [self tagForIndexPath:indexPath];
         [button addTarget:self action:@selector(commonColorTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [button sizeToFit]; return button;
+        box.userInteractionEnabled = NO;
+        [button addSubview:box];
+        return button;
     }
     if ([cellName isEqualToString:@"PSEditTextCell"]) {
         UITextField *field = [[UITextField alloc] initWithFrame:CGRectZero];

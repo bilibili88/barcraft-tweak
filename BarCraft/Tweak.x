@@ -873,10 +873,18 @@ static CGPoint BCStatusBarTouchBegin;
     // 原包 0x1BE70 在本方法内同步应用时间几何（模拟证据：custom=1 setFrame；
     // adaptive=1 setBounds+setCenter）。异步调度赶不上系统同帧布局，导致
     // label 在分钟重建/场景切换时被复用池或隐藏窗口吞掉：这里同步补一次。
+    BOOL enable=BCBool(@"Time_Enable",YES);
     for (UILabel *label in BCTimeLabels.allObjects) {
         BCTimeNativeState *state=BCTimeState(label);
-        if (state.role==1) BCTimeApply(label);
-        else if (state.role==2 && BCBool(@"Time_Enable",YES) && BCBool(@"Time_showwactivity",NO)) BCTimeApply(label);
+        if (state.role==1) {
+            // 原包 0x1c188：isEnabled 分支对 shortTimeView 显式 setHidden:NO。
+            if (enable && label.hidden && !state.writing) {
+                state.writing++;
+                @try { label.hidden=NO; } @finally { state.writing--; }
+            }
+            BCTimeApply(label);
+        }
+        else if (state.role==2 && enable && BCBool(@"Time_showwactivity",NO)) BCTimeApply(label);
     }
     [[BCTimeManager shared] scheduleRefresh];
     return result;
@@ -915,13 +923,14 @@ static CGPoint BCStatusBarTouchBegin;
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !BCTimeFrameValid(frame)) { %orig; return; }
     // Capture UIKit's complete transaction, not nested callbacks from our own geometry.
+    // 只记录原生值，不立即改回：逐帧对抗系统布局会导致 item 被重排进复用池。
+    // 统一在 layoutSubviews 之后应用一次自定义几何（hook7 layout reapply）。
     state.writing++;
     @try {
         %orig;
         state.center=label.center;
         state.bounds=label.bounds;
     } @finally { state.writing--; }
-    BCTimeApplyGeometry(label,state.center);
 }
 - (void)setBounds:(CGRect)bounds {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
@@ -929,14 +938,13 @@ static CGPoint BCStatusBarTouchBegin;
     state.bounds=bounds;
     state.writing++;
     @try { %orig; } @finally { state.writing--; }
-    // UIKit can resize after setCenter:. Reapply the manual frame immediately.
-    BCTimeApplyGeometry(label,state.center);
+    // 只记录；几何统一在 layoutSubviews 后应用，避免打断系统布局事务。
 }
 - (void)setCenter:(CGPoint)center {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !isfinite(center.x) || !isfinite(center.y)) { %orig; return; }
     state.center=center;
-    if (BCTimeIsStyled(label)) BCTimeApplyGeometry(label,center); else { %orig; }
+    %orig;
 }
 - (void)drawTextInRect:(CGRect)rect {
     // Draw on the same native UILabel. Never insert a replacement or sibling view.
