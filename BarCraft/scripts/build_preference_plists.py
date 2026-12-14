@@ -409,6 +409,13 @@ PAGES["Appearance"] = page("深浅色独立样式", [
 
 def main():
     for name, obj in PAGES.items():
+        if name == "Time":
+            # Authoritative native-time schema: shared timeframe, original key names.
+            # Do not regenerate this page from the obsolete standalone-canvas definitions.
+            existing = plistlib.loads((RES / "BCTime.plist").read_bytes())
+            assert any(row.get("bcTimeFrameComponent") == "x" for row in existing["items"])
+            print("retained", "BCTime.plist", len(existing["items"]), "native-time rows")
+            continue
         with open(RES / f"BC{name}.plist", "wb") as f:
             plistlib.dump(obj, f)
         print("written", "BC" + name + ".plist", len(obj["items"]), "rows")

@@ -3,7 +3,7 @@
 //
 // 机制对齐 NiceBarX（BarXSBoard.dylib）：
 //   - 注入 SpringBoard，hook _UIStatusBarTimeItem
-//   - createView 换成我们自己的 label，updateView: 写格式化时间
+//   - 只使用系统时间视图；不创建或插入时间/定位副本
 //   - NSTimer 对齐原包：开启创建 1s 秒刷，关闭 invalidate + nil
 //   - 所有参数从偏好 suite com.research.barcraft.prefs 读取
 //
@@ -11,6 +11,7 @@
 // ============================================================================
 
 #import <Foundation/Foundation.h>
+#import <stdlib.h>
 #import <UIKit/UIKit.h>
 #import <CoreText/CoreText.h>
 #import <math.h>
@@ -92,877 +93,477 @@ static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
                            alpha:s.length == 8 ? ((rgb >> 24) & 0xFF) / 255.0 : 1.0];
 }
 
-#pragma mark - 时间代码解析
+// Native-time reconstruction. Evidence: NiceBarX 1.0.1.9-23 arm64
+// 0x18ec4 attributedText, 0x194ac color, 0x19ab8 font, 0x19b6c geometry.
+// These entry points do not establish full equivalence to NBXAttributedEngine.
+#import "BCTimePreferences.h"
 
-/// 把 HH:mm / yyyy / EEEE 这类日期模板转成当前时间字符串。
-/// 用 NSDateFormatter 的 setDateFormat: 直接支持 unicode 日期格式，
-/// 支持部分原包时间模板；未实现的属性不能视为等价。
-static NSString *BCFormatTemplate(NSString *tpl) {
-    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
-    // 自定语言显示：默认 zh_CN，开启后跟随系统当前语言
-    BOOL customLocale = BCBool(@"timeCustomLocale", NO);
-    fmt.locale = customLocale ? [NSLocale currentLocale]
-                              : [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
-    NSString *format = tpl ?: @"HH:mm";
-    // 原包 CCM / CCD 为自定义农历 token（0x3082d8 / 0x3082f8），不能交给 ICU 解释。
-    BOOL hasLunarTokens = [format containsString:@"CCM"] || [format containsString:@"CCD"];
-    if (hasLunarTokens) {
-        NSCalendar *calendar = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierChinese];
-        NSDateComponents *parts = [calendar components:(NSCalendarUnitMonth | NSCalendarUnitDay)
-                                              fromDate:[NSDate date]];
-        NSArray *monthNames = @[@"正月", @"二月", @"三月", @"四月", @"五月", @"六月",
-                                @"七月", @"八月", @"九月", @"十月", @"冬月", @"腊月"];
-        NSArray *digits = @[@"一", @"二", @"三", @"四", @"五", @"六", @"七", @"八", @"九", @"十"];
-        NSInteger day = MAX(1, MIN(30, parts.day));
-        NSString *dayName = day <= 10 ? [@"初" stringByAppendingString:digits[day - 1]]
-            : day < 20 ? [@"十" stringByAppendingString:digits[day - 11]]
-            : day == 20 ? @"二十"
-            : day < 30 ? [@"廿" stringByAppendingString:digits[day - 21]] : @"三十";
-        NSString *monthName = monthNames[MAX(0, MIN(11, parts.month - 1))];
-        if (parts.isLeapMonth) monthName = [@"闰" stringByAppendingString:monthName];
-        format = [format stringByReplacingOccurrencesOfString:@"CCMCCD"
-                                                   withString:[NSString stringWithFormat:@"'%@%@'", monthName, dayName]];
-        format = [format stringByReplacingOccurrencesOfString:@"CCM"
-                                                   withString:[NSString stringWithFormat:@"'%@'", monthName]];
-        format = [format stringByReplacingOccurrencesOfString:@"CCD"
-                                                   withString:[NSString stringWithFormat:@"'%@'", dayName]];
-    }
-    [fmt setDateFormat:format];
-    NSMutableString *out = [NSMutableString stringWithString:[fmt stringFromDate:[NSDate date]] ?: @""];
-
-    // 显示星期几：在时间后追加 EEEE
-    if (BCBool(@"timeCustomWeekday", NO)) {
-        NSDateFormatter *wd = [[NSDateFormatter alloc] init];
-        wd.locale = fmt.locale;
-        [wd setDateFormat:@"EEEE"];
-        [out appendFormat:@" %@", [wd stringFromDate:[NSDate date]] ?: @""];
-    }
-
-    // 农历显示类型：1=月日 2=天干地支年+月日
-    NSInteger lunar = BCInt(@"timeLunarType", 0);
-    if (lunar > 0) {
-        NSCalendar *cal = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierChinese];
-        NSDateComponents *c = [cal components:(NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitYear)
-                                     fromDate:[NSDate date]];
-        static NSArray *months = nil;
-        static NSArray *stems = nil;
-        static NSArray *branches = nil;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            months = @[@"正",@"二",@"三",@"四",@"五",@"六",@"七",@"八",@"九",@"十",@"冬",@"腊"];
-            stems = @[@"甲",@"乙",@"丙",@"丁",@"戊",@"己",@"庚",@"辛",@"壬",@"癸"];
-            branches = @[@"子",@"丑",@"寅",@"卯",@"辰",@"巳",@"午",@"未",@"申",@"酉",@"戌",@"亥"];
-        });
-        NSInteger mi = MAX(0, c.month - 1);
-        if (mi >= 12) mi = 11;
-        NSString *md = [NSString stringWithFormat:@"%@月%ld", months[(NSUInteger)mi], (long)c.day];
-        if (lunar == 2) {
-            NSInteger yi = (c.year - 1) % 10; if (yi < 0) yi += 10;
-            NSInteger zi = (c.year - 1) % 12; if (zi < 0) zi += 12;
-            [out appendFormat:@" %@%@年%@", stems[(NSUInteger)yi], branches[(NSUInteger)zi], md];
-        } else {
-            [out appendFormat:@" %@", md];
-        }
-    }
-    return out;
+static NSString *const BCTimeDefaultCode = @"(text=HH:mm,size=19,weight=7)";
+static char BCTimeStateKey;
+static NSHashTable *BCTimeLabels;
+static BOOL BCTimeFrameValid(CGRect f) {
+    return isfinite(f.origin.x) && isfinite(f.origin.y) && isfinite(f.size.width) &&
+        isfinite(f.size.height) && f.size.width >= 0 && f.size.height >= 0;
 }
-
-/// 解析代码串里的一个模块：(text=HH:mm,size=19,weight=7,color=#FFFFFF)
-/// 返回属性字典；text 保留原模板，格式化在绘制时做。
-static NSDictionary *BCParseModule(NSString *body) {
-    // 本页默认代码使用 ({text=...})，同时接受原版 (text=...) 写法。
-    body = [body stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if ([body hasPrefix:@"{"] && [body hasSuffix:@"}"] && body.length >= 2)
-        body = [body substringWithRange:NSMakeRange(1, body.length - 2)];
-    NSMutableDictionary *d = [NSMutableDictionary dictionary];
-    for (NSString *part in [body componentsSeparatedByString:@","]) {
-        NSArray *kv = [part componentsSeparatedByString:@"="];
-        if (kv.count != 2) continue;
-        NSString *k = [kv[0] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-        // text= 后的空格属于格式内容，例如 (text=  E,...) 中星期前的间隔。
-        NSString *v = [k isEqualToString:@"text"] ? kv[1]
-            : [kv[1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-        if (k.length && v.length) d[k] = v;
-    }
-    return d;
-}
-
-static NSArray<NSDictionary *> *BCParseCode(NSString *code) {
-    NSMutableArray *out = [NSMutableArray array];
-    NSInteger i = 0;
-    while (i < (NSInteger)code.length) {
-        NSRange open = [code rangeOfString:@"(" options:0 range:NSMakeRange(i, code.length - i)];
-        if (open.location == NSNotFound) break;
-        NSRange close = [code rangeOfString:@")" options:0
-                                     range:NSMakeRange(open.location + 1, code.length - open.location - 1)];
-        if (close.location == NSNotFound) break;
-        // 原包字符串 /n (CFString 0x303ab8) 表示换行，不能只取括号而丢掉它。
-        NSString *separator = [code substringWithRange:NSMakeRange(i, open.location - i)];
-        separator = [separator stringByReplacingOccurrencesOfString:@"/n" withString:@"\n"];
-        for (NSUInteger j = 0; j < separator.length; j++) {
-            if ([separator characterAtIndex:j] == '\n') [out addObject:@{@"bcLineBreak": @YES}];
-        }
-        NSString *body = [code substringWithRange:NSMakeRange(open.location + 1,
-                                                              close.location - open.location - 1)];
-        [out addObject:BCParseModule(body)];
-        i = close.location + 1;
-    }
-    if (out.count == 0) [out addObject:BCParseModule(code)];
-    return out;
-}
-
-#pragma mark - 时间代码格式化
-
-/// 按代码模块拼出带样式的文本（全局函数，定时器和 hook 共用）
-static NSAttributedString *BCStyledTextFromCode(NSString *code, UIColor *systemTextColor) {
-    // 同一秒内多个状态栏/滑块事件复用排版，位置变化不再重建日期格式器。
-    static NSMutableDictionary *cache;
-    static long long cachedSecond = -1;
-    long long second = (long long)[NSDate date].timeIntervalSince1970;
-    if (!cache || second != cachedSecond) {
-        cache = [NSMutableDictionary dictionary];
-        cachedSecond = second;
-    }
-    NSArray *cacheKey = @[code ?: @"", systemTextColor ?: NSNull.null,
-        @(BCDouble(@"timeLineSpacing", 6)), @(BCInt(@"timeTextAlignment", 1)),
-        @(BCInt(@"timeFontStyle", 0)), @(BCBool(@"timeCustomLocale", NO)),
-        @(BCBool(@"timeCustomWeekday", NO)), @(BCInt(@"timeLunarType", 0))];
-    NSAttributedString *cached = cache[cacheKey];
-    if (cached) return cached;
-    NSArray *modules = BCParseCode(code);
-    CGFloat lineSpacing = BCDouble(@"timeLineSpacing", 6.0);
-    NSMutableAttributedString *result = [[NSMutableAttributedString alloc] init];
-    for (NSDictionary *m in modules) {
-        if ([m[@"bcLineBreak"] boolValue]) {
-            [result appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
-            continue;
-        }
-        NSString *tpl = m[@"text"] ?: @"HH:mm";
-        NSString *text = BCFormatTemplate(tpl);
-        CGFloat size = [m[@"size"] doubleValue];
-        // 系统状态栏时间约 14-15pt。默认给 14，避免安装后时间比原生明显变大。
-        if (size <= 0.0) size = 14.0;
-        NSInteger weight = [m[@"weight"] integerValue];
-        if (weight <= 0) weight = 7;
-        // 原包 _UIStatusBarStringView.setTextColor: 透传系统颜色（0x194ac -> 0x1962c）。
-        // 富文本显式写入当前 view 的 systemTextColor，防止 attributedText 默认绘成黑色。
-        UIColor *color = m[@"color"] ? BCColorFromHex(m[@"color"], systemTextColor)
-                                     : systemTextColor;
-        NSInteger fontStyle = BCInt(@"timeFontStyle", 0);
-        UIFont *font = nil;
-        if (fontStyle == 1) {
-            font = [UIFont monospacedDigitSystemFontOfSize:size
-                                                    weight:((CGFloat)weight) / 7.0 * 0.6 + 0.2];
-        } else if (fontStyle == 2) {
-            font = [UIFont boldSystemFontOfSize:size];
-        } else {
-            font = [UIFont systemFontOfSize:size
-                                     weight:((CGFloat)weight) / 7.0 * 0.6 + 0.2];
-        }
-        NSMutableParagraphStyle *ps = [[NSMutableParagraphStyle alloc] init];
-        ps.lineSpacing = lineSpacing;
-        NSInteger alignment = BCInt(@"timeTextAlignment", 1);
-        ps.alignment = alignment == 0 ? NSTextAlignmentLeft
-                     : alignment == 2 ? NSTextAlignmentRight : NSTextAlignmentCenter;
-        NSMutableDictionary *attributes = [@{NSFontAttributeName: font,
-                                              NSParagraphStyleAttributeName: ps} mutableCopy];
-        if (color != nil) attributes[NSForegroundColorAttributeName] = color;
-        if (m[@"offsety"] != nil) attributes[NSBaselineOffsetAttributeName] = @([m[@"offsety"] doubleValue]);
-        [result appendAttributedString:[[NSAttributedString alloc] initWithString:text
-                                                                     attributes:attributes]];
-    }
-    NSAttributedString *value = [result copy];
-    if (cache.count > 64) [cache removeAllObjects];
-    cache[cacheKey] = value;
-    return value;
-}
-
-#pragma mark - 前向声明
-
-static void BCRegisterStatusBar(id sb);
-static void BCRegisterPrefsObserver(void);
-
-/// hook 段会用到 BCTimeManager，所以完整的 @interface 必须放在 hook 之前，
-/// 否则 clang 报 unknown receiver。实现写在文件后半段。
-@interface BCTimeManager : NSObject
-@property (nonatomic, strong) NSTimer *timer;
-+ (instancetype)shared;
-- (void)registerStatusBar:(id)statusBar;
-- (void)refreshAll;
-- (void)scheduleRefresh;
-- (void)refreshNativeStatusBars;
-- (void)startTimer;
-- (void)refreshTimeTextBySecond:(NSTimer *)timer;
-- (void)refreshBarsTextOnly:(BOOL)textOnly;
-- (NSArray *)timeLabelsInStatusBar:(id)statusBar;
-- (BOOL)isTimeItem:(id)item;
-- (id)existingItemInStatusBar:(id)statusBar className:(NSString *)className;
-- (void)applyTextOnlyToBar:(id)statusBar text:(NSAttributedString *)styled;
+@interface BCTimeNativeState : NSObject
+@property(nonatomic) NSInteger role;
+@property(nonatomic) NSUInteger writing;
+@property(nonatomic) BOOL styled;
+@property(nonatomic) BOOL textOnlyOverridden;
+@property(nonatomic) CGPoint center;
+@property(nonatomic) CGRect bounds;
+@property(nonatomic,strong) UIFont *font;
+@property(nonatomic,copy) NSString *text;
+@property(nonatomic,copy) NSAttributedString *attributed;
+@property(nonatomic,strong) UIColor *color;
+@property(nonatomic,strong) UIColor *background;
+@property(nonatomic) NSInteger lines;
+@property(nonatomic) NSTextAlignment alignment;
+@property(nonatomic) CGFloat radius;
+@property(nonatomic) BOOL clips;
+@property(nonatomic,copy) NSString *diagnostic;
 @end
-
-#pragma mark - Hook: 状态栏
-
-/// 对齐 NiceBarX(BarXSBoard.dylib) 的真实 hook 链：
-///   - updatedDisplayItemsWithData:  系统每次刷新状态栏数据的入口
-///   - layoutSubviews                视图布局完成后注册时间项
-/// 原包在 0x47b04 给时间视图写入类型标记。
-// 当前仅作时间视图标记；未把普通与胶囊布局实现宣称为等价移植。
-static char BCTimeViewKey;
-static char BCTimeCanvasKey;
-static char BCTimeSystemColorKey;
-static NSHashTable *BCTimeCanvases;
-
-/// 原包 0x194ac 的 setTextColor: hook 只把系统传入颜色原样交给原实现，
-/// 颜色来源完全由 UIKit 状态栏样式决定。独立画布必须在系统写色时同步取色，
-/// 不能只在定时刷新时读一次 label.textColor（那会拿到上一主题的颜色）。
-static UIColor *BCEffectiveTextColor(UILabel *source) {
-    UIColor *stored = objc_getAssociatedObject(source, &BCTimeSystemColorKey);
-    UIColor *color = stored ?: source.textColor;
-    if (color && color.CGColor) {
-        CGFloat r = 0, g = 0, b = 0, a = 0;
-        if ([color getRed:&r green:&g blue:&b alpha:&a] && a > 0.01) return color;
-    }
-    // 系统尚未写入颜色时按 trait 兜底，避免富文本落到 UIKit 默认黑。
-    if (source.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark)
-        return UIColor.whiteColor;
-    return UIColor.blackColor;
-}
-
-// 绘制与系统占位分离：不把自定义代码回写到系统 StringView。
-// 本地兼容承载视图，不是原包 NBXAttributedEngine 的逐指令重建。
-@interface BCTimeCanvas : UIView
-@property(nonatomic, weak) UILabel *source;
-@property(nonatomic, copy) NSAttributedString *styledText;
-@property(nonatomic, strong) UIColor *textShadowColor;
-@property(nonatomic, assign) CGSize textShadowOffset;
-@property(nonatomic, assign) CGFloat textShadowRadius;
+@implementation BCTimeNativeState
 @end
-// Lay out the custom time only; UIKit owns adjacent status items.
-static CTFrameRef BCCreateTimeFrame(NSAttributedString *text, CGSize size, CGFloat *flipY) {
-    CTFramesetterRef setter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text);
-    CGSize measured = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL,
-        CGSizeMake(size.width, CGFLOAT_MAX), NULL);
-    CGFloat height = MAX(size.height, ceil(measured.height));
-    *flipY = height + MAX(0, (size.height - ceil(measured.height)) * 0.5);
-    CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, size.width, height), NULL);
-    CTFrameRef frame = CTFramesetterCreateFrame(setter, CFRangeMake(0, 0), path, NULL);
-    CGPathRelease(path);
-    CFRelease(setter);
-    return frame;
+static BCTimeNativeState *BCTimeState(UILabel *label) {
+    return objc_getAssociatedObject(label, &BCTimeStateKey);
 }
-@implementation BCTimeCanvas
-- (void)drawRect:(CGRect)rect {
-    NSAttributedString *text = self.styledText;
-    if (!text.length || CGRectIsEmpty(self.bounds)) return;
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    if (!context) return;
-    // 系统 _UIStatusBarStringView 在浅/深状态栏下靠 textShadowColor 保对比度；
-    // 原包 drawTextInRect: hook 直接复用 UILabel 绘制，因此阴影也在原链里。
-    // 独立 CoreText 画布必须显式复制，否则白底白字/黑底黑字都看不清。
-    if (self.textShadowColor && self.textShadowColor.CGColor)
-        CGContextSetShadowWithColor(context, self.textShadowOffset,
-                                    self.textShadowRadius, self.textShadowColor.CGColor);
-    CGFloat flipY;
-    CTFrameRef frame = BCCreateTimeFrame(text, self.bounds.size, &flipY);
-    CGContextSaveGState(context);
-    CGContextSetTextMatrix(context, CGAffineTransformIdentity);
-    CGContextTranslateCTM(context, 0, flipY);
-    CGContextScaleCTM(context, 1, -1);
-    CTFrameDraw(frame, context);
-    CGContextRestoreGState(context);
-    CFRelease(frame);
-}
-@end
-
-static char BCTimeVisibilityKey;
-static char BCTimeVisibilityStampKey;
-
-static BOOL BCRemoveTimeCanvas(UILabel *source) {
-    BCTimeCanvas *canvas = objc_getAssociatedObject(source, &BCTimeCanvasKey);
-    if (!canvas) return NO;
-    [canvas removeFromSuperview];
-    objc_setAssociatedObject(source, &BCTimeCanvasKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [source setNeedsDisplay];
-    return YES;
-}
-
-static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
-    if ([objc_getAssociatedObject(source, &BCTimeViewKey) integerValue] != 1) return;
-    if (!BCBool(@"timeCustomStyle", YES) || !source.superview || !source.window) {
-        BCRemoveTimeCanvas(source);
-        return;
+static BCTimeNativeState *BCTimeBind(id object, NSInteger role) {
+    if (![object isKindOfClass:UILabel.class]) return nil;
+    UILabel *label = object;
+    BCTimeNativeState *state = BCTimeState(label);
+    if (!state) {
+        state = [BCTimeNativeState new];
+        state.center = label.center; state.bounds = label.bounds;
+        state.font = label.font; state.text = label.text; state.attributed = label.attributedText;
+        state.color = label.textColor; state.background = label.backgroundColor;
+        state.lines = label.numberOfLines; state.alignment = label.textAlignment;
+        state.radius = label.layer.cornerRadius; state.clips = label.clipsToBounds;
+        objc_setAssociatedObject(label, &BCTimeStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!BCTimeLabels) BCTimeLabels = [NSHashTable weakObjectsHashTable];
+        [BCTimeLabels addObject:label];
     }
-    BCTimeCanvas *canvas = objc_getAssociatedObject(source, &BCTimeCanvasKey);
-    BOOL fresh = !canvas;
-    if (!canvas) {
-        canvas = [[BCTimeCanvas alloc] initWithFrame:CGRectZero];
-        canvas.source = source;
-        canvas.userInteractionEnabled = NO;
-        canvas.opaque = NO;
-        canvas.contentMode = UIViewContentModeRedraw;
-        if (!BCTimeCanvases) BCTimeCanvases = [NSHashTable weakObjectsHashTable];
-        [BCTimeCanvases addObject:canvas];
-        objc_setAssociatedObject(source, &BCTimeCanvasKey, canvas, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    [UIView performWithoutAnimation:^{
-        if (canvas.superview != source.superview) {
-            [canvas removeFromSuperview];
-            [source.superview insertSubview:canvas aboveSubview:source];
-        }
-        CGFloat w = MAX(0, BCDouble(@"timeWidth", 80));
-        CGFloat h = MAX(0, BCDouble(@"timeHeight", 40));
-        CGFloat x = BCDouble(@"timeXOffset", 10);
-        CGRect target = CGRectMake(x, BCDouble(@"timeYOffset", 2), w, h);
-        if (!CGRectEqualToRect(canvas.frame, target)) canvas.frame = target;
-        canvas.hidden = source.hidden;
-        canvas.alpha = source.alpha;
-        // 复制系统状态栏 label 的文字阴影配置：原包 drawTextInRect: 走系统绘制，
-        // 阴影随 UIStatusBarStyle 自动切换；我们的画布不走 UILabel 绘制，需手动同步。
-        canvas.textShadowColor = source.shadowColor;
-        canvas.textShadowOffset = source.shadowOffset;
-        canvas.textShadowRadius = source.layer.shadowRadius;
-        CGFloat radius = MAX(0, BCDouble(@"timeCornerRadius", 0));
-        canvas.layer.cornerRadius = radius;
-        canvas.clipsToBounds = YES;
-        canvas.backgroundColor = [BCColorFromHex(BCString(@"timeModuleBGColor", @"#CDCDCD"), UIColor.lightGrayColor)
-            colorWithAlphaComponent:BCDouble(@"timeBGAlpha", 0)];
-        if (![canvas.styledText isEqualToAttributedString:text]) {
-            canvas.styledText = text;
-            [canvas setNeedsDisplay];
-        }
-    }];
-    if (fresh) {
-        [source setNeedsDisplay];
-        BCLog([[NSString stringWithFormat:@"time canvas attached: source=%p canvas=%p window=%p frame=%@ native=%@",
-            source, canvas, canvas.window, NSStringFromCGRect(canvas.frame), source.text] UTF8String]);
-    }
+    state.role = role;
+    return state;
 }
-// 原生状态栏图标完全由 UIKit 管理；不再挂接图标几何或调试显隐。
-
-// 状态栏下拉手势的起点（用于判定向下位移）。
-static CGPoint BCStatusBarTouchBegin = {0, 0};
-
-%hook _UIStatusBar
-
-- (void)layoutSubviews {
-    %orig;
-    // 登记会合并刷新，不在系统布局栈中同步改回文字，避免布局反馈循环。
-    BCRegisterStatusBar(self);
-}
-
-/// 系统每次推送新的状态栏数据时调用。这里在 %orig 之后覆盖时间 item，
-/// 保证我们的文本不会被系统的更新冲掉。
-- (void)updatedDisplayItemsWithData:(id)data {
-    %orig;
-    static NSInteger nativeUpdateLogCount = 0;
-    BOOL customEnabled = BCBool(@"timeCustomStyle", YES);
-    if (nativeUpdateLogCount < 80) {
-        nativeUpdateLogCount++;
-        BCLog(customEnabled ? "native display update: custom=1" : "native display update: custom=0");
-    }
-    if (!customEnabled) return;
-    BCRegisterStatusBar(self);
-}
-
-// 不拦截 applyUpdate:toDisplayItem:。
-// 原包时间入口是 _UIStatusBarTimeItem.updatedDisplayItemsWithData:
-// (0x1be70)，0x1bebc-0x1bed0 先调用原方法，再判断 Time_Enable。
-// 不能在状态栏上跳过系统写入，否则关闭自定义后也可能残留旧文本。
-
-/// 状态栏下拉手势 -> 清理后台应用（原包 1.5.9 起沿用状态栏触摸判定；
-/// 1.6.3 起改由 BCCleaner 统一处理触发方式）。
-- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
-    for (UITouch *t in touches) {
-        BCStatusBarTouchBegin = [t locationInView:self];
-        break;
-    }
-    %orig;
-}
-
-- (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
-    %orig;
-    for (UITouch *t in touches) {
-        CGPoint p = [t locationInView:self];
-        // 起点在状态栏内、向下位移超过 24pt -> 视为下拉
-        if (BCStatusBarTouchBegin.y >= 0.0 && (p.y - BCStatusBarTouchBegin.y) > 24.0) {
-            BCCleanerHandleStatusBarPullDown();
-            break;
-        }
-    }
-}
-
-%end
-
-/// 原包 0x1889c 创建 item 后经 0x47b04 绑定视图归属并写入类型标记；
-/// 本项目在访问器返回时标记短时间或活动视图，仅作绘制分流，不拦截中心点。
-%hook _UIStatusBarTimeItem
-// 原包 0x1be70：先系统更新，再处理自定义时间。旧实现误挂在 bar 上。
-- (id)updatedDisplayItemsWithData:(id)data {
-    id result = %orig;
-    [[BCTimeManager shared] scheduleRefresh];
-    return result;
-}
-- (id)shortTimeView {
-    id view = %orig;
-    if ([view isKindOfClass:[UILabel class]])
-        objc_setAssociatedObject(view, &BCTimeViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    return view;
-}
-- (id)pillTimeView {
-    id view = %orig;
-    if ([view isKindOfClass:[UILabel class]])
-        objc_setAssociatedObject(view, &BCTimeViewKey, @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    return view;
-}
-%end
-
-%hook _UIStatusBarStringView
-/// 原包 0x194ac：系统每次写色时先记下入参，再原样调用实现。
-/// 这里同样不改系统 label 的颜色，只把这次颜色同步给独立画布。
-- (void)setTextColor:(UIColor *)color {
-    %orig;
-    UILabel *source = (UILabel *)self;
-    if ([objc_getAssociatedObject(source, &BCTimeViewKey) integerValue] != 1) return;
-    objc_setAssociatedObject(source, &BCTimeSystemColorKey, color,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (!BCBool(@"timeCustomStyle", YES)) return;
-    BCTimeCanvas *canvas = objc_getAssociatedObject(source, &BCTimeCanvasKey);
-    if (!canvas || !canvas.window) return;
-    NSString *code = BCString(@"timeCode", @"({text=HH:mm,size=14,weight=7})");
-    BCUpdateTimeCanvas(source, BCStyledTextFromCode(code, BCEffectiveTextColor(source)));
-}
-- (void)drawTextInRect:(CGRect)rect {
-    UILabel *source = (UILabel *)self;
-    BCTimeCanvas *canvas = objc_getAssociatedObject(source, &BCTimeCanvasKey);
-    // 只跳过已经有挂载画布的短时间文本，不改系统占位、颜色和隐藏策略。
-    if (BCBool(@"timeCustomStyle", YES) && canvas.superview == source.superview
-        && canvas.window && canvas.styledText.length) return;
-    %orig;
-}
-- (void)didMoveToWindow {
-    %orig;
-    UILabel *source = (UILabel *)self;
-    if ([objc_getAssociatedObject(source, &BCTimeViewKey) integerValue] != 1) return;
-    if (!source.window) BCRemoveTimeCanvas(source);
-    [[BCTimeManager shared] scheduleRefresh];
-}
-%end
-
-/// hook35/36 只能证明局部几何写入，不能证明窗口可见性或唯一根因。
-/// 当前兼容实现不再 hook 字符串视图几何，保留系统布局和相对平移；
-/// 它与原包的绝对 timeframe、自绘引擎并不等价。
-#pragma mark - 状态栏管理与定时刷新
-
-static BCTimeManager *BCTimeManagerShared = nil;
-static char BCTimeNativeStateKey;
-
-// 移植兼容：撤销本实现对 UILabel 的原位修改，不把它冒称为原包恢复源码。
-static void BCSaveNativeTimeState(UILabel *label) {
-    if (objc_getAssociatedObject(label, &BCTimeNativeStateKey)) return;
-    NSDictionary *state = @{@"bounds": [NSValue valueWithCGRect:label.bounds],
-        @"center": [NSValue valueWithCGPoint:label.center],
-        @"transform": [NSValue valueWithCGAffineTransform:label.transform],
-        @"font": label.font, @"lines": @(label.numberOfLines),
-        @"alignment": @(label.textAlignment), @"radius": @(label.layer.cornerRadius),
-        @"clip": @(label.clipsToBounds), @"background": label.backgroundColor ?: NSNull.null,
-        @"text": label.text ?: @""};
-    objc_setAssociatedObject(label, &BCTimeNativeStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-static BOOL BCRestoreNativeTimeState(UILabel *label) {
-    BOOL removedCanvas = BCRemoveTimeCanvas(label);
-    NSDictionary *state = objc_getAssociatedObject(label, &BCTimeNativeStateKey);
-    if (!state) return removedCanvas;
-    // 先清除富文本，避免系统只更新时间时继续沿用上一版的字体属性。
-    label.attributedText = nil;
-    label.font = state[@"font"];
-    label.text = state[@"text"];
-    label.transform = CGAffineTransformIdentity;
-    label.bounds = [state[@"bounds"] CGRectValue];
-    label.center = [state[@"center"] CGPointValue];
-    label.transform = [state[@"transform"] CGAffineTransformValue];
-    label.numberOfLines = [state[@"lines"] integerValue];
-    label.textAlignment = [state[@"alignment"] integerValue];
-    label.layer.cornerRadius = [state[@"radius"] doubleValue];
-    label.clipsToBounds = [state[@"clip"] boolValue];
-    label.backgroundColor = state[@"background"] == NSNull.null ? nil : state[@"background"];
-    objc_setAssociatedObject(label, &BCTimeNativeStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [label invalidateIntrinsicContentSize];
-    [label.superview setNeedsLayout];
-    return YES;
-}
-
-static void BCRegisterStatusBar(id sb) {
-    [[BCTimeManager shared] registerStatusBar:sb];
-}
-
-@implementation BCTimeManager {
-    NSHashTable *_bars;
-    BOOL _refreshScheduled;
-    BOOL _refreshing;
-}
-
-+ (instancetype)shared {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        BCTimeManagerShared = [[BCTimeManager alloc] init];
-    });
-    return BCTimeManagerShared;
-}
-
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        _bars = [NSHashTable weakObjectsHashTable];
-        [self startTimer];
-    }
-    return self;
-}
-
-// 原包 sectimeupdate: 0x144b24：关闭 invalidate + nil；
-// 开启时仅在 timer 为 nil 时创建（0x145194），已有 timer 原样保留。
-- (void)startTimer {
-    if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [self startTimer]; });
-        return;
-    }
-    BOOL enabled = BCBool(@"timeCustomStyle", YES) &&
-                   BCBool(@"timeRefreshEverySecond", NO);
-    if (!enabled) {
-        [_timer invalidate];
-        _timer = nil;
-        return;
-    }
-    if (_timer != nil) return;
-    // 原包为 scheduledTimerWithTimeInterval:repeats:block:，
-    // 不额外注册 NSRunLoopCommonModes，不建立 60 秒替代 timer。
-    // block 对应原包 0x145268 -> updatetimebysecond_action:。
-    _timer = [NSTimer scheduledTimerWithTimeInterval:1.0
-                                            repeats:YES
-                                              block:^(NSTimer *timer) {
-        [self refreshTimeTextBySecond:timer];
-    }];
-}
-
-- (void)refreshTimeTextBySecond:(NSTimer *)timer {
-    // 开关变更先同步生命周期；关闭后的已排队回调不再写时间。
-    [self startTimer];
-    if (timer != _timer) return;
-    [self refreshBarsTextOnly:YES];
-}
-
-- (void)registerStatusBar:(id)sb {
-    if (sb) [_bars addObject:sb];
-    [self scheduleRefresh];
-}
-
-- (void)scheduleRefresh {
-    if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [self scheduleRefresh]; });
-        return;
-    }
-    if (_refreshScheduled) return;
-    _refreshScheduled = YES;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        self->_refreshScheduled = NO;
-        [self refreshAll];
-    });
-}
-
-/// 判断一个 display item 是不是时间项。对齐 NiceBarX 的
-/// shortTimeDisplayIdentifier / _UIStatusBarTimeItem 判定。
-- (BOOL)isTimeItem:(id)item {
-    if (item == nil) return NO;
-    NSString *cls = NSStringFromClass([item class]);
-    if ([cls rangeOfString:@"TimeItem" options:NSCaseInsensitiveSearch].location != NSNotFound)
-        return YES;
-    SEL identSel = NSSelectorFromString(@"displayIdentifier");
-    if ([item respondsToSelector:identSel]) {
-        #pragma clang diagnostic push
-        #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-        id ident = [item performSelector:identSel];
-        #pragma clang diagnostic pop
-        NSString *s = [ident isKindOfClass:[NSString class]] ? (NSString *)ident : @"";
-        if ([s rangeOfString:@"Time" options:NSCaseInsensitiveSearch].location != NSNotFound)
-            return YES;
-        // shortTimeDisplayIdentifier 是 NiceBarX 用的时间项标识
-        Class st = NSClassFromString(@"_UIStatusBarTimeItem");
-        if (st != nil && [item respondsToSelector:NSSelectorFromString(@"shortTimeDisplayIdentifier")])
-            return YES;
+static BOOL BCTimeInLockScreen(UIView *view) {
+    for (UIView *p = view; p; p = p.superview) {
+        NSString *name = NSStringFromClass(p.class);
+        if ([name containsString:@"LockScreen"] || [name containsString:@"CoverSheet"]) return YES;
     }
     return NO;
 }
-
-/// 原包 0x504c8/0x5050c/0x50544：statusBar.items[class.identifier]。
-/// 只读取已有 item，不调用会隐式创建 item 的状态栏 getter。
-/// ips 15:51:37 的异常栈正是旧 getter -> createItemForIdentifier:。
-- (id)existingItemInStatusBar:(id)statusBar className:(NSString *)className {
-    SEL itemsSel = NSSelectorFromString(@"items");
-    SEL identifierSel = NSSelectorFromString(@"identifier");
-    Class itemClass = NSClassFromString(className);
-    if (![statusBar respondsToSelector:itemsSel] ||
-        ![itemClass respondsToSelector:identifierSel]) return nil;
-    id items = [statusBar performSelector:itemsSel];
-    id identifier = [itemClass performSelector:identifierSel];
-    SEL lookupSel = NSSelectorFromString(@"objectForKeyedSubscript:");
-    if (identifier == nil || ![items respondsToSelector:lookupSel]) return nil;
-    return [items performSelector:lookupSel withObject:identifier];
+static BOOL BCTimeIsStyled(UILabel *label) {
+    BCTimeNativeState *state = BCTimeState(label);
+    return state && state.role == 1 && BCBool(@"Time_Enable", YES) && !BCTimeInLockScreen(label);
 }
-
-/// 原包 0x144424/0x14442c：已有时间 item -> shortTimeView。
-/// pillTimeView 同为 item 的访问器，不是 dictionary identifier。
-- (NSArray *)timeLabelsInStatusBar:(id)statusBar {
-    NSMutableArray *found = [NSMutableArray array];
-    id item = [self existingItemInStatusBar:statusBar className:@"_UIStatusBarTimeItem"];
-    // 原包 0x489cc 的 pill 路径受 Time_showwactivity 门控且另设 IsPillview。
-    // 未开启活动时间时，不把隐藏/零尺寸的 pill 当普通双行时钟写入。
-    NSArray *names = BCBool(@"timeActivityView", NO)
-        ? @[@"shortTimeView", @"pillTimeView"] : @[@"shortTimeView"];
-    for (NSString *name in names) {
-        SEL selector = NSSelectorFromString(name);
-        if (![item respondsToSelector:selector]) continue;
-        id view = [item performSelector:selector];
-        if ([view isKindOfClass:[UILabel class]]) {
-            // 与原包 0x47b04 的视图绑定等价：getter 访问之外，刷新链找到的
-            // label 也补标记，保证桌面 bar 首次刷新前 setCenter 拦截即可命中。
-            objc_setAssociatedObject(view, &BCTimeViewKey,
-                [name isEqualToString:@"pillTimeView"] ? @2 : @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            if (![found containsObject:view]) [found addObject:view];
+static UIColor *BCTimeColor(NSString *raw, UIColor *system) {
+    if ([raw isEqualToString:@"w/b"]) return system;
+    if ([raw isEqualToString:@"b/w"]) {
+        CGFloat white = 0, alpha = 1;
+        if ([system getWhite:&white alpha:&alpha]) return white > 0.5 ? UIColor.blackColor : UIColor.whiteColor;
+        return system;
+    }
+    return BCColorFromHex(raw, system);
+}
+// Split only outside quoted/escaped values. Text containing '=' is preserved.
+static NSArray<NSString *> *BCTimeSplit(NSString *input, unichar delimiter) {
+    NSMutableArray *out = [NSMutableArray array];
+    NSUInteger start = 0; unichar quote = 0; BOOL escaped = NO;
+    for (NSUInteger i = 0; i < input.length; i++) {
+        unichar c = [input characterAtIndex:i];
+        if (escaped) { escaped = NO; continue; }
+        if (c == '\\') { escaped = YES; continue; }
+        if (quote) { if (c == quote) quote = 0; continue; }
+        if (c == '\'' || c == '"') { quote = c; continue; }
+        if (c == delimiter) { [out addObject:[input substringWithRange:NSMakeRange(start, i-start)]]; start = i+1; }
+    }
+    [out addObject:[input substringFromIndex:start]];
+    return out;
+}
+static NSArray<NSDictionary *> *BCTimeParse(NSString *code) {
+    NSMutableArray *modules = [NSMutableArray array];
+    NSUInteger cursor = 0, length = code.length;
+    while (cursor < length) {
+        NSRange open = [code rangeOfString:@"(" options:0 range:NSMakeRange(cursor, length-cursor)];
+        if (open.location == NSNotFound) break;
+        NSString *separator = [[code substringWithRange:NSMakeRange(cursor,open.location-cursor)]
+            stringByReplacingOccurrencesOfString:@"/n" withString:@"\n"];
+        for (NSUInteger j=0; j<separator.length; j++) if ([separator characterAtIndex:j]=='\n') [modules addObject:@{@"newline":@YES}];
+        NSUInteger end = open.location+1, depth=1; unichar quote=0; BOOL escaped=NO;
+        for (; end<length; end++) {
+            unichar c = [code characterAtIndex:end];
+            if (escaped) { escaped=NO; continue; }
+            if (c=='\\') { escaped=YES; continue; }
+            if (quote) { if (c==quote) quote=0; continue; }
+            if (c=='\'' || c=='"') { quote=c; continue; }
+            if (c=='(') depth++;
+            if (c==')' && --depth==0) break;
+        }
+        if (end==length) break;
+        NSString *body=[code substringWithRange:NSMakeRange(open.location+1,end-open.location-1)];
+        body=[body stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if ([body hasPrefix:@"{"] && [body hasSuffix:@"}"]) body=[body substringWithRange:NSMakeRange(1,body.length-2)];
+        NSMutableDictionary *attributes=[NSMutableDictionary dictionary];
+        for (NSString *part in BCTimeSplit(body, ',')) {
+            NSRange eq=[part rangeOfString:@"="];
+            if (eq.location==NSNotFound) continue;
+            NSString *key=[[part substringToIndex:eq.location] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            NSString *value=[part substringFromIndex:eq.location+1];
+            if (![key isEqualToString:@"text"]) value=[value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (value.length>=2 && (([value hasPrefix:@"\""] && [value hasSuffix:@"\""]) || ([value hasPrefix:@"'"] && [value hasSuffix:@"'"]))) value=[value substringWithRange:NSMakeRange(1,value.length-2)];
+            if (key.length) attributes[key]=value;
+        }
+        if (attributes.count) [modules addObject:attributes];
+        cursor=end+1;
+    }
+    if (!modules.count && code.length) [modules addObject:@{@"text":code}];
+    return modules;
+}
+static NSString *BCTimeLunarToken(NSString *token, NSDate *date) {
+    NSCalendar *cal=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierChinese];
+    NSDateComponents *c=[cal components:(NSCalendarUnitYear|NSCalendarUnitMonth|NSCalendarUnitDay) fromDate:date];
+    NSArray *months=@[@"正",@"二",@"三",@"四",@"五",@"六",@"七",@"八",@"九",@"十",@"冬",@"腊"];
+    NSArray *digits=@[@"一",@"二",@"三",@"四",@"五",@"六",@"七",@"八",@"九",@"十"];
+    NSInteger day=MAX(1,MIN(30,c.day));
+    if ([token isEqualToString:@"CCM"]) return [NSString stringWithFormat:@"%@%@月",c.isLeapMonth?@"闰":@"",months[MAX(0,MIN(11,c.month-1))]];
+    if ([token isEqualToString:@"CCY"]) {
+        NSArray *stems=@[@"甲",@"乙",@"丙",@"丁",@"戊",@"己",@"庚",@"辛",@"壬",@"癸"];
+        NSArray *branches=@[@"子",@"丑",@"寅",@"卯",@"辰",@"巳",@"午",@"未",@"申",@"酉",@"戌",@"亥"];
+        return [NSString stringWithFormat:@"%@%@年",stems[(c.year-1+60)%10],branches[(c.year-1+60)%12]];
+    }
+    if (day<=10) return [@"初" stringByAppendingString:digits[day-1]];
+    if (day==20) return @"二十";
+    if (day==30) return @"三十";
+    return [(day<20?@"十":@"廿") stringByAppendingString:digits[day%10-1]];
+}
+static NSString *BCTimeFormat(NSDictionary *module, NSDate *date) {
+    NSString *format=module[@"text"] ?: @"HH:mm";
+    if (module[@"format"] && ![module[@"format"] boolValue]) return format;
+    NSDateFormatter *formatter=[NSDateFormatter new];
+    NSString *locale=module[@"lang"];
+    if (!locale.length && BCBool(@"timelocaleon",NO)) locale=BCString(@"timelocaletext",@"zh_CN");
+    formatter.locale=locale.length ? [[NSLocale alloc] initWithLocaleIdentifier:locale] : NSLocale.currentLocale;
+    if (BCBool(@"weekdayenable",NO)) {
+        NSArray *days=[BCString(@"weekdaysymbols",@"Sun,Mon,Tue,Wed,Thu,Fri,Sat") componentsSeparatedByString:@","];
+        if (days.count==7) { formatter.weekdaySymbols=days; formatter.shortWeekdaySymbols=days; formatter.veryShortWeekdaySymbols=days; }
+    }
+    // Protect custom lunar expansions as ICU literals; do not append extra weekdays/lunar text.
+    for (NSString *token in @[@"CCY",@"CCM",@"CCD"]) {
+        if ([format containsString:token]) format=[format stringByReplacingOccurrencesOfString:token withString:[NSString stringWithFormat:@"'%@'",BCTimeLunarToken(token,date)]];
+    }
+    formatter.dateFormat=format;
+    return [formatter stringFromDate:date] ?: @"";
+}
+static UIFont *BCTimeFont(NSDictionary *module) {
+    CGFloat size=module[@"size"] ? [module[@"size"] doubleValue] : 14;
+    if (!isfinite(size) || size<=0 || size>512) size=14;
+    NSInteger weight=module[@"weight"] ? [module[@"weight"] integerValue] : 7;
+    weight=MAX(0,MIN(8,weight));
+    NSString *name=module[@"font"];
+    if (name.length) { UIFont *font=[UIFont fontWithName:name size:size]; if (font) return font; }
+    if (BCInt(@"timefontstyle",0)==1) {
+        // Original selector evidence: fontWithName:size: and HelveticaNeue suffix selection.
+        NSString *suffix=weight>3?@"-bold":@"";
+        UIFont *font=[UIFont fontWithName:[@"HelveticaNeue" stringByAppendingString:suffix] size:size];
+        if (font) return font;
+    }
+    const CGFloat weights[]={UIFontWeightUltraLight,UIFontWeightThin,UIFontWeightLight,UIFontWeightRegular,
+        UIFontWeightMedium,UIFontWeightSemibold,UIFontWeightBold,UIFontWeightHeavy,UIFontWeightBlack};
+    return [UIFont systemFontOfSize:size weight:weights[weight]];
+}
+static NSAttributedString *BCTimeText(UIColor *color) {
+    NSString *code=BCString(@"timecode",BCTimeDefaultCode);
+    NSMutableAttributedString *result=[NSMutableAttributedString new];
+    NSDate *date=[NSDate date];
+    for (NSDictionary *module in BCTimeParse(code)) {
+        if ([module[@"newline"] boolValue]) { [result appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]]; continue; }
+        static NSMutableSet *reported;
+        if (!reported) reported=[NSMutableSet set];
+        NSSet *supported=[NSSet setWithArray:@[@"text",@"size",@"weight",@"font",@"color",@"offset",@"offsety",@"format",@"lang",@"spacing",@"bgcolor"]];
+        for (NSString *key in module) if (![supported containsObject:key] && ![reported containsObject:key]) {
+            [reported addObject:key];
+            BCLog([[NSString stringWithFormat:@"native time unsupported attribute: %@",key] UTF8String]);
+        }
+        NSString *text=BCTimeFormat(module,date);
+        NSMutableDictionary *attributes=[@{NSFontAttributeName:BCTimeFont(module)} mutableCopy];
+        UIColor *foreground=BCTimeColor(module[@"color"],color);
+        if (foreground) attributes[NSForegroundColorAttributeName]=foreground;
+        CGFloat vertical=module[@"offsety"]?[module[@"offsety"] doubleValue]:0;
+        if (module[@"offset"]) {
+            NSArray *parts=[module[@"offset"] componentsSeparatedByString:@"/"];
+            if (parts.count==2) {
+                CGFloat dx=[parts[0] doubleValue], dy=[parts[1] doubleValue];
+                if (isfinite(dx)&&isfinite(dy)) { attributes[@"bc.time.offsetX"]=@(dx); vertical+=dy; }
+            }
+        }
+        if (isfinite(vertical) && vertical!=0) attributes[NSBaselineOffsetAttributeName]=@(vertical);
+        if (module[@"spacing"]) attributes[NSKernAttributeName]=@([module[@"spacing"] doubleValue]);
+        if (module[@"bgcolor"]) attributes[NSBackgroundColorAttributeName]=BCTimeColor(module[@"bgcolor"],UIColor.clearColor);
+        [result appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:attributes]];
+    }
+    NSMutableParagraphStyle *paragraph=[NSMutableParagraphStyle new];
+    paragraph.lineSpacing=BCDouble(@"timelinespace",6);
+    NSInteger alignment=BCInt(@"timeAlignment",1);
+    paragraph.alignment=alignment==0?NSTextAlignmentLeft:alignment==2?NSTextAlignmentRight:NSTextAlignmentCenter;
+    if (result.length) [result addAttribute:NSParagraphStyleAttributeName value:paragraph range:NSMakeRange(0,result.length)];
+    return result;
+}
+static BOOL BCTimeDrawOffsetRuns(UILabel *label, CGRect rect) {
+    NSAttributedString *text=label.attributedText;
+    if (!text.length || CGRectIsEmpty(rect)) return NO;
+    __block BOOL custom=NO;
+    [text enumerateAttribute:@"bc.time.offsetX" inRange:NSMakeRange(0,text.length) options:0 usingBlock:^(id value,NSRange range,BOOL *stop) {
+        if ([value doubleValue]!=0) { custom=YES; *stop=YES; }
+    }];
+    if (!custom) return NO;
+    CGContextRef context=UIGraphicsGetCurrentContext();
+    if (!context) return NO;
+    CTFramesetterRef setter=CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text);
+    CGSize measured=CTFramesetterSuggestFrameSizeWithConstraints(setter,CFRangeMake(0,0),NULL,CGSizeMake(rect.size.width,CGFLOAT_MAX),NULL);
+    CGFloat height=MAX(rect.size.height,ceil(measured.height));
+    CGPathRef path=CGPathCreateWithRect(CGRectMake(0,0,rect.size.width,height),NULL);
+    CTFrameRef frame=CTFramesetterCreateFrame(setter,CFRangeMake(0,0),path,NULL);
+    CFArrayRef lines=CTFrameGetLines(frame);
+    CFIndex count=CFArrayGetCount(lines);
+    CGPoint *origins=count?calloc((size_t)count,sizeof(CGPoint)):NULL;
+    if (count && !origins) { CFRelease(frame); CGPathRelease(path); CFRelease(setter); return NO; }
+    if (count) CTFrameGetLineOrigins(frame,CFRangeMake(0,0),origins);
+    CGContextSaveGState(context);
+    CGContextClipToRect(context,rect);
+    CGContextTranslateCTM(context,rect.origin.x,rect.origin.y+height+MAX(0,(rect.size.height-ceil(measured.height))*0.5));
+    CGContextScaleCTM(context,1,-1);
+    CGContextSetTextMatrix(context,CGAffineTransformIdentity);
+    if (label.shadowColor) CGContextSetShadowWithColor(context,label.shadowOffset,0,label.shadowColor.CGColor);
+    for (CFIndex i=0;i<count;i++) {
+        CTLineRef line=(CTLineRef)CFArrayGetValueAtIndex(lines,i);
+        CFArrayRef runs=CTLineGetGlyphRuns(line);
+        for (CFIndex j=0;j<CFArrayGetCount(runs);j++) {
+            CTRunRef run=(CTRunRef)CFArrayGetValueAtIndex(runs,j);
+            NSDictionary *attrs=(__bridge NSDictionary *)CTRunGetAttributes(run);
+            CGFloat dx=[attrs[@"bc.time.offsetX"] doubleValue];
+            CGContextSetTextPosition(context,origins[i].x+dx,origins[i].y);
+            CTRunDraw(run,context,CFRangeMake(0,0));
         }
     }
-    return found;
+    CGContextRestoreGState(context);
+    free(origins); CFRelease(frame); CGPathRelease(path); CFRelease(setter);
+    return YES;
 }
-
-- (void)refreshAll {
-    // 原包所有时间更新都在主线程执行（sectimeupdate: / updatetimebysecond_action:
-    // 均由主线程 hook 链或主 runloop 的 NSTimer 回调进入）。
-    // Darwin notify 回调线程直接刷 UI 会崩安全模式，这里统一跳主队列。
-    if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [self refreshAll]; });
-        return;
-    }
-    if (_refreshing) return;
-    _refreshing = YES;
+static void BCTimeRestore(UILabel *label) {
+    BCTimeNativeState *state=BCTimeState(label);
+    if (!state || (!state.styled && !state.textOnlyOverridden) || state.writing) return;
+    state.writing++;
     @try {
-        for (BCTimeCanvas *canvas in BCTimeCanvases.allObjects) {
-            UILabel *source = canvas.source;
-            if (!source || !source.window || !BCBool(@"timeCustomStyle", YES)) {
-                if (source) BCRemoveTimeCanvas(source);
-                else [canvas removeFromSuperview];
-            }
-        }
-        // 状态栏由布局入口登记；拖动时不递归扫描所有窗口。
-        [self startTimer];
-        [self refreshBarsTextOnly:NO];
-    } @finally {
-        _refreshing = NO;
-    }
+        label.font=state.font;
+        if (state.attributed) label.attributedText=state.attributed; else { label.attributedText=nil; label.text=state.text; }
+        label.numberOfLines=state.lines; label.textAlignment=state.alignment;
+        label.backgroundColor=state.background; label.clipsToBounds=state.clips;
+        label.layer.cornerRadius=state.radius;
+        label.bounds=state.bounds; label.center=state.center;
+        state.styled=NO; state.textOnlyOverridden=NO;
+    } @finally { state.writing--; }
+    [label setNeedsDisplay]; [label.superview setNeedsLayout];
 }
-
-// 原包 updateAllststusbars 0x145474 的 block 0x1455cc：
-// 遍历状态栏并调用 updateWithData:[_UIStatusBarData new]。
-// 只从偏好生效入口调用；不放入布局/注册入口，避免同步刷新重入。
-- (void)refreshNativeStatusBars {
-    if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [self refreshNativeStatusBars]; });
-        return;
-    }
-    [self startTimer];
-    Class dataClass = NSClassFromString(@"_UIStatusBarData");
-    SEL update = NSSelectorFromString(@"updateWithData:");
-    if (dataClass == Nil) {
-        BCLog("native refresh: _UIStatusBarData unavailable");
-        return;
-    }
-    NSArray *bars = [_bars allObjects];
-    static NSInteger nativeRefreshLogCount = 0;
-    BOOL logDetails = nativeRefreshLogCount++ < 30;
-    if (logDetails) {
-        BCLog([[NSString stringWithFormat:@"native refresh: custom=%d seconds=%d bars=%lu",
-            BCBool(@"timeCustomStyle", YES), BCBool(@"timeRefreshEverySecond", NO),
-            (unsigned long)bars.count] UTF8String]);
-    }
-    for (id bar in bars) {
-        if (!BCBool(@"timeCustomStyle", YES)) {
-            BOOL restored = NO;
-            for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
-                restored = BCRestoreNativeTimeState(label) || restored;
-            }
-            if (restored) {
-                // 空 _UIStatusBarData 不保证产生时间字段变更，hook25 已证实其可保留旧文本。
-                // 用该栏 currentData 重进系统时间 item，撤销属性后让系统生成当前时间。
-                SEL current = NSSelectorFromString(@"currentData");
-                SEL displayUpdate = NSSelectorFromString(@"updatedDisplayItemsWithData:");
-                id item = [self existingItemInStatusBar:bar className:@"_UIStatusBarTimeItem"];
-                id data = [bar respondsToSelector:current] ? [bar performSelector:current] : nil;
-                if (data && [item respondsToSelector:displayUpdate])
-                    [item performSelector:displayUpdate withObject:data];
-                BCLog("native restore: saved properties restored; currentData time-item refresh requested");
-            }
+static void BCTimeApplyGeometry(UILabel *label, CGPoint center) {
+    BCTimeNativeState *state=BCTimeState(label);
+    if (!state || state.writing || !BCTimeIsStyled(label)) return;
+    CGRect frame=BCTimeReadFrame(BCDefaults());
+    state.writing++;
+    @try {
+        state.styled=YES;
+        label.numberOfLines=0;
+        label.clipsToBounds=YES;
+        label.layer.cornerRadius=MAX(0,BCDouble(@"tm_mode_mradius",0));
+        label.backgroundColor=[BCTimeColor(BCString(@"tm_mode_mclolor",@"#CDCDCD"),UIColor.clearColor)
+            colorWithAlphaComponent:MAX(0,MIN(1,BCDouble(@"tm_mode_alpha",0)))];
+        if (BCBool(@"adaptiveX",NO)) {
+            // 0x1a42c: preserve the system width; height/y come from timeframe.
+            CGFloat width=CGRectGetWidth(state.bounds);
+            label.bounds=CGRectMake(0,0,width,frame.size.height);
+            label.center=CGPointMake(center.x,frame.origin.y+frame.size.height*0.5);
+        } else {
+            // 0x1a3a0: a manual timeframe is an absolute parent-space frame.
+            label.frame=frame;
         }
-        if (logDetails) {
-            BCLog([[NSString stringWithFormat:@"native refresh: bar=%@ updateWithData=%d",
-                NSStringFromClass([bar class]), [bar respondsToSelector:update]] UTF8String]);
-            for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
-                BCLog([[NSString stringWithFormat:@"native before: class=%@ text=%@ font=%@ color=%@ attrs=%@",
-                    NSStringFromClass(label.class), label.text, label.font, label.textColor,
-                    label.attributedText] UTF8String]);
-            }
-        }
-        if (![bar respondsToSelector:update]) continue;
-        id data = [dataClass new];
-        [bar performSelector:update withObject:data];
-        if (logDetails) {
-            BCLog("native refresh: updateWithData invoked");
-            for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
-                BCLog([[NSString stringWithFormat:@"native after: class=%@ text=%@ font=%@ color=%@ attrs=%@",
-                    NSStringFromClass(label.class), label.text, label.font, label.textColor,
-                    label.attributedText] UTF8String]);
-            }
-        }
-    }
+    } @finally { state.writing--; }
 }
-
-- (void)refreshBarsTextOnly:(BOOL)textOnly {
-    if (!BCBool(@"timeCustomStyle", YES)) return;
-    NSString *code = BCString(@"timeCode", @"({text=HH:mm,size=14,weight=7})");
-    // 纯文本秒刷/锁屏路径只读取 string；样式路径按目标 view.textColor 单独构造属性。
-    NSAttributedString *styled = BCStyledTextFromCode(code, nil);
-
-    BOOL lockShow = BCBool(@"timeLockScreenShow", NO);
-    BOOL activityShow = BCBool(@"timeActivityView", NO);
-
-    for (id bar in [_bars allObjects]) {
-        // 判断状态栏所在场景：lock / activity / home
-        NSString *scene = @"home";
-        UIView *barView = [bar isKindOfClass:[UIView class]] ? (UIView *)bar : nil;
-        if (barView != nil) {
-            UIView *sup = barView.superview;
-            while (sup != nil) {
-                NSString *cn = NSStringFromClass([sup class]);
-                if ([cn rangeOfString:@"LockScreen" options:NSCaseInsensitiveSearch].location != NSNotFound) {
-                    scene = @"lock"; break;
-                }
-                if ([cn rangeOfString:@"Activity" options:NSCaseInsensitiveSearch].location != NSNotFound ||
-                    [cn rangeOfString:@"CoverSheet" options:NSCaseInsensitiveSearch].location != NSNotFound) {
-                    scene = @"activity"; break;
-                }
-                sup = sup.superview;
-            }
+static void BCTimeApply(UILabel *label) {
+    BCTimeNativeState *state=BCTimeState(label);
+    if (!state || state.writing) return;
+    if (!BCTimeIsStyled(label)) { BCTimeRestore(label); return; }
+    if (!label.superview || !label.window) return;
+    BCTimeApplyGeometry(label,state.center);
+    NSAttributedString *styled=BCTimeText(state.color ?: label.textColor);
+    state.writing++;
+    @try { if (![label.attributedText isEqualToAttributedString:styled]) label.attributedText=styled; }
+    @finally { state.writing--; }
+    NSString *diag=[NSString stringWithFormat:@"native time: view=%p frame=%@ adaptive=%d iconPolicy=UIKit text=%@",
+        label,NSStringFromCGRect(label.frame),BCBool(@"adaptiveX",NO),styled.string];
+    if (![diag isEqualToString:state.diagnostic]) { state.diagnostic=diag; BCLog(diag.UTF8String); }
+}
+@interface BCTimeManager : NSObject
+@property(nonatomic,strong) NSTimer *timer;
++ (instancetype)shared;
+- (void)registerStatusBar:(id)bar;
+- (void)scheduleRefresh;
+- (void)refreshNativeStatusBars;
+@end
+@implementation BCTimeManager {
+    NSHashTable *_bars;
+    BOOL _pending;
+    BOOL _refreshing;
+}
++ (instancetype)shared { static BCTimeManager *instance; static dispatch_once_t once; dispatch_once(&once,^{instance=[self new];}); return instance; }
+- (instancetype)init { if ((self=[super init])) { _bars=[NSHashTable weakObjectsHashTable]; BCTimeMigratePreferences(BCDefaults()); } return self; }
+- (id)timeItem:(id)bar {
+    Class cls=NSClassFromString(@"_UIStatusBarTimeItem");
+    SEL identifier=NSSelectorFromString(@"identifier"), items=NSSelectorFromString(@"items");
+    if (![cls respondsToSelector:identifier] || ![bar respondsToSelector:items]) return nil;
+    id key=[cls performSelector:identifier], values=[bar performSelector:items];
+    if (!key || ![values respondsToSelector:@selector(objectForKeyedSubscript:)]) return nil;
+    return [values objectForKeyedSubscript:key];
+}
+- (void)registerStatusBar:(id)bar {
+    if (bar) [_bars addObject:bar];
+    id item=[self timeItem:bar];
+    for (NSString *name in @[@"shortTimeView",@"pillTimeView"]) {
+        SEL sel=NSSelectorFromString(name);
+        if ([item respondsToSelector:sel]) BCTimeBind([item performSelector:sel],[name isEqualToString:@"shortTimeView"]?1:2);
+    }
+    [self scheduleRefresh];
+}
+- (void)scheduleRefresh {
+    if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(),^{[self scheduleRefresh];}); return; }
+    if (_pending || _refreshing) return;
+    _pending=YES;
+    dispatch_async(dispatch_get_main_queue(),^{ self->_pending=NO; [self refresh]; });
+}
+- (void)refresh {
+    if (_refreshing) return;
+    _refreshing=YES;
+    @try {
+        BOOL seconds=BCBool(@"Time_Enable",YES)&&BCBool(@"Time_frashsec",NO);
+        if (!seconds) { [self.timer invalidate]; self.timer=nil; }
+        else if (!self.timer) {
+            __weak typeof(self) weakSelf=self;
+            self.timer=[NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){[weakSelf scheduleRefresh];}];
         }
-        // 锁屏 / 活动视图场景：对齐原包机制，只 setText 不写样式。
-        // 原包秒刷 block(0x143578) 与锁屏逻辑(0x48530) 对锁屏状态栏 item
-        // 只做 setText:（运营商文本替换/时间文本替换），从不写
-        // attributedText/bounds/backgroundColor/layer——写这些会命中
-        // 毛玻璃效果 label 崩安全模式。
-        if ([scene isEqualToString:@"lock"]) {
-            if (!lockShow) continue;
-            [self applyTextOnlyToBar:bar text:styled];
-            continue;
-        }
-        if ([scene isEqualToString:@"activity"]) {
-            if (!activityShow) continue;
-            [self applyTextOnlyToBar:bar text:styled];
-            continue;
-        }
-
-        if (textOnly) {
-            for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
-                if ([objc_getAssociatedObject(label, &BCTimeViewKey) integerValue] == 1)
-                    BCUpdateTimeCanvas(label, BCStyledTextFromCode(code, BCEffectiveTextColor(label)));
-                else if (activityShow) [label setText:styled.string];
-            }
-            continue;
-        }
-
-        for (UILabel *label in [self timeLabelsInStatusBar:bar]) {
-            // 埋点：下次崩溃时日志可直接定位是哪一个写入阶段
-            static NSInteger logCount = 0;
-            if (logCount < 40) {
-                logCount++;
-                BCLog("style write: home label");
-            }
-            if ([objc_getAssociatedObject(label, &BCTimeViewKey) integerValue] != 1) {
-                if (activityShow && ![label.text isEqualToString:styled.string]) [label setText:styled.string];
+        for (UILabel *label in BCTimeLabels.allObjects) {
+            if (BCTimeInLockScreen(label)) {
+                BCTimeNativeState *lockState=BCTimeState(label);
+                if (lockState.role!=3 || !BCBool(@"Time_Enable",YES) || !BCBool(@"Time_showlocked",NO)) BCTimeRestore(label);
                 continue;
             }
-            BCUpdateTimeCanvas(label, BCStyledTextFromCode(code, BCEffectiveTextColor(label)));
-            // 记录窗口坐标和祖先状态，不再用父坐标负值直接推断出屏。
-            NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-            NSTimeInterval stamp = [objc_getAssociatedObject(label, &BCTimeVisibilityStampKey) doubleValue];
-            if (now - stamp >= 2.0) {
-                objc_setAssociatedObject(label, &BCTimeVisibilityStampKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                NSMutableArray *ancestors = [NSMutableArray array];
-                UIView *parent = label.superview;
-                for (NSUInteger depth = 0; parent && depth < 8; depth++, parent = parent.superview) {
-                    [ancestors addObject:[NSString stringWithFormat:@"%@ hidden=%d alpha=%.2f clip=%d bounds=%@",
-                        NSStringFromClass(parent.class), parent.hidden, parent.alpha,
-                        parent.clipsToBounds, NSStringFromCGRect(parent.bounds)]];
-                }
-                CGRect windowRect = label.window ? [label convertRect:label.bounds toView:label.window] : CGRectNull;
-                NSString *state = [NSString stringWithFormat:@"window=%p hidden=%d alpha=%.2f bounds=%@ windowRect=%@ color=%@ parents=%@",
-                    label.window, label.hidden, label.alpha, NSStringFromCGRect(label.bounds),
-                    NSStringFromCGRect(windowRect), label.textColor, ancestors];
-                if (![state isEqualToString:objc_getAssociatedObject(label, &BCTimeVisibilityKey)]) {
-                    objc_setAssociatedObject(label, &BCTimeVisibilityKey, state, OBJC_ASSOCIATION_COPY_NONATOMIC);
-                    BCLog([[NSString stringWithFormat:@"time visibility: process=%@ view=%p %@",
-                        NSProcessInfo.processInfo.processName, label, state] UTF8String]);
+            BCTimeNativeState *state=BCTimeState(label);
+            if (state.role==1) BCTimeApply(label);
+            else if (state.textOnlyOverridden && (state.role!=2 || !BCBool(@"Time_Enable",YES) || !BCBool(@"Time_showwactivity",NO))) BCTimeRestore(label);
+            if (state.role==2 && BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showwactivity",NO)) {
+                state.writing++;
+                @try { label.text=BCTimeText(state.color).string; state.textOnlyOverridden=YES; }
+                @finally { state.writing--; }
+            }
+        }
+        if (BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showlocked",NO)) {
+            for (UIView *bar in _bars.allObjects) {
+                if (!BCTimeInLockScreen(bar)) continue;
+                Class cls=NSClassFromString(@"_UIStatusBarCellularCondensedItem");
+                SEL itemsSel=NSSelectorFromString(@"items"), idSel=NSSelectorFromString(@"identifier");
+                if (![cls respondsToSelector:idSel]||![bar respondsToSelector:itemsSel]) continue;
+                id values=[bar performSelector:itemsSel], identifier=[cls performSelector:idSel];
+                if (!identifier||![values respondsToSelector:@selector(objectForKeyedSubscript:)]) continue;
+                id item=[values objectForKeyedSubscript:identifier]; SEL getter=NSSelectorFromString(@"serviceNameView");
+                if (![item respondsToSelector:getter]) continue;
+                id label=[item performSelector:getter];
+                if ([label isKindOfClass:UILabel.class]) {
+                    BCTimeNativeState *state=BCTimeBind(label,3);
+                    state.writing++;
+                    @try { [label setText:BCTimeText(nil).string]; state.textOnlyOverridden=YES; }
+                    @finally { state.writing--; }
                 }
             }
-
-            // 自定义宽高、背景和段落只用于画布；系统文本/字体/行数保持原生占位。
         }
-
-        // 注意：绝不隐藏电池 / Wi-Fi / 蜂窝等核心系统图标。
-        // 与核心系统图标无关，之前移植时用它隐藏 Battery/WiFi/Cellular 是错误的，
-        // 会导致安装后电池图标消失，这里彻底移除该调用。
-
-        // 铃铛图标位置：把 QuietMode / Bell indicator 按 X 偏移移动
-        CGFloat bellX = BCDouble(@"timeBellPositionX", 0.0);
-        if (bellX != 0.0) [self moveBellIndicatorByX:bellX inStatusBar:bar];
+    } @finally { _refreshing=NO; }
+}
+- (void)refreshNativeStatusBars {
+    for (UILabel *label in BCTimeLabels.allObjects) if (!BCTimeIsStyled(label)) BCTimeRestore(label);
+    for (id bar in _bars.allObjects) {
+        SEL getter=NSSelectorFromString(@"currentData");
+        id data=[bar respondsToSelector:getter]?[bar performSelector:getter]:nil;
+        id item=[self timeItem:bar]; SEL update=NSSelectorFromString(@"updatedDisplayItemsWithData:");
+        if (data && [item respondsToSelector:update]) [item performSelector:update withObject:data];
     }
+    [self scheduleRefresh];
 }
-
-/// 原包 0x1445c0-0x144634：CellularCondensedItem.identifier ->
-/// statusBar.items[identifier] -> serviceNameView -> setText:。
-/// 时间视图同样只读已有 item；没有递归匹配或创建式兜底。
-- (void)applyTextOnlyToBar:(id)statusBar text:(NSAttributedString *)styled {
-    NSString *text = styled.string;
-    for (UILabel *label in [self timeLabelsInStatusBar:statusBar]) {
-        [label setText:text];
-    }
-    id cellular = [self existingItemInStatusBar:statusBar
-                                   className:@"_UIStatusBarCellularCondensedItem"];
-    SEL selector = NSSelectorFromString(@"serviceNameView");
-    if ([cellular respondsToSelector:selector]) {
-        id view = [cellular performSelector:selector];
-        if ([view respondsToSelector:@selector(setText:)]) {
-            [view performSelector:@selector(setText:) withObject:text];
-        }
-    }
-}
-
-/// 铃铛（静音 / 勿扰）图标位置：找 QuietMode indicator 视图改 transform。
-- (void)moveBellIndicatorByX:(CGFloat)dx inStatusBar:(id)statusBar {
-    if (![statusBar isKindOfClass:[UIView class]]) return;
-    [self walkViews:(UIView *)statusBar block:^(UIView *v) {
-        NSString *ident = v.accessibilityIdentifier ?: @"";
-        NSString *cls = NSStringFromClass([v class]);
-        BOOL isBell = ([ident rangeOfString:@"Quiet" options:NSCaseInsensitiveSearch].location != NSNotFound) ||
-                      ([ident rangeOfString:@"Bell" options:NSCaseInsensitiveSearch].location != NSNotFound) ||
-                      ([cls rangeOfString:@"QuietMode" options:NSCaseInsensitiveSearch].location != NSNotFound);
-        if (isBell) {
-            v.transform = CGAffineTransformMakeTranslation(dx, 0.0);
-        }
-    }];
-}
-
-- (void)walkViews:(UIView *)view block:(void (^)(UIView *))block {
-    block(view);
-    for (UIView *sub in view.subviews) [self walkViews:sub block:block];
-}
-
 @end
+
+static CGPoint BCStatusBarTouchBegin;
+%hook _UIStatusBar
+- (void)layoutSubviews { %orig; [[BCTimeManager shared] registerStatusBar:self]; }
+- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
+    for (UITouch *touch in touches) { BCStatusBarTouchBegin=[touch locationInView:self]; break; }
+    %orig;
+}
+- (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
+    %orig;
+    for (UITouch *touch in touches) {
+        CGPoint end=[touch locationInView:self];
+        if (BCStatusBarTouchBegin.y>=0 && end.y-BCStatusBarTouchBegin.y>24) { BCCleanerHandleStatusBarPullDown(); break; }
+    }
+}
+%end
+%hook _UIStatusBarTimeItem
+- (id)shortTimeView { id view=%orig; BCTimeBind(view,1); return view; }
+- (id)pillTimeView { id view=%orig; BCTimeBind(view,2); return view; }
+- (id)updatedDisplayItemsWithData:(id)data { id result=%orig; [[BCTimeManager shared] scheduleRefresh]; return result; }
+%end
+%hook _UIStatusBarStringView
+- (void)setText:(NSString *)text {
+    BCTimeNativeState *state=BCTimeState((UILabel *)self);
+    if (state && !state.writing) state.text=text;
+    %orig;
+    if (state && !state.writing) [[BCTimeManager shared] scheduleRefresh];
+}
+- (void)setAttributedText:(NSAttributedString *)text {
+    UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
+    if (!state || state.writing) { %orig; return; }
+    state.attributed=text;
+    if (BCTimeIsStyled(label)) {
+        NSAttributedString *styled=BCTimeText(state.color ?: label.textColor);
+        state.writing++;
+        @try { %orig(styled); } @finally { state.writing--; }
+    } else { %orig; }
+}
+- (void)setFont:(UIFont *)font {
+    BCTimeNativeState *state=BCTimeState((UILabel *)self);
+    if (state && !state.writing) state.font=font;
+    %orig;
+    if (state && !state.writing) [[BCTimeManager shared] scheduleRefresh];
+}
+- (void)setTextColor:(UIColor *)color {
+    BCTimeNativeState *state=BCTimeState((UILabel *)self);
+    if (state && !state.writing) state.color=color;
+    %orig;
+    if (state && !state.writing) [[BCTimeManager shared] scheduleRefresh];
+}
+- (void)setBounds:(CGRect)bounds {
+    BCTimeNativeState *state=BCTimeState((UILabel *)self);
+    if (state && !state.writing && BCTimeFrameValid(bounds)) state.bounds=bounds;
+    %orig;
+}
+- (void)setCenter:(CGPoint)center {
+    UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
+    if (!state || state.writing || !isfinite(center.x) || !isfinite(center.y)) { %orig; return; }
+    state.center=center;
+    if (BCTimeIsStyled(label)) BCTimeApplyGeometry(label,center); else { %orig; }
+}
+- (void)drawTextInRect:(CGRect)rect {
+    // Draw on the same native UILabel. Never insert a replacement or sibling view.
+    if (BCTimeIsStyled((UILabel *)self) && BCTimeDrawOffsetRuns((UILabel *)self,rect)) return;
+    %orig;
+}
+- (void)didMoveToWindow { %orig; if (BCTimeState((UILabel *)self)) [[BCTimeManager shared] scheduleRefresh]; }
+%end
 
 #pragma mark - 应用清单生成（1:1 复刻 NiceBarX SpringBoard 侧 installed.txt）
 
@@ -1401,9 +1002,9 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
     dispatch_async(dispatch_get_main_queue(), ^{
         @synchronized (BCDefaults()) { pending = NO; }
         [BCDefaults() synchronize];
-        BCLog([[NSString stringWithFormat:@"live time prefs: custom=%d frame=(%.1f,%.1f,%.1f,%.1f)", BCBool(@"timeCustomStyle", YES), BCDouble(@"timeXOffset",10), BCDouble(@"timeYOffset",2), BCDouble(@"timeWidth",80), BCDouble(@"timeHeight",40)] UTF8String]);
+        BCLog([[NSString stringWithFormat:@"native time prefs: enabled=%d adaptive=%d timeframe=%@ iconPolicy=UIKit", BCBool(@"Time_Enable",YES), BCBool(@"adaptiveX",NO), NSStringFromCGRect(BCTimeReadFrame(BCDefaults()))] UTF8String]);
         // 拖动只重绘自定义模块，不对每个事件执行全量原生数据刷新。
-        if (!BCBool(@"timeCustomStyle", YES)) [[BCTimeManager shared] refreshNativeStatusBars];
+        [[BCTimeManager shared] refreshNativeStatusBars];
         [[BCTimeManager shared] scheduleRefresh];
     });
 }
@@ -1416,7 +1017,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.10 manual time frame; no location overrides; dylib loaded");
+    BCLog("hook build: 1.7.11 native time reconstruction; no replacement view; iconPolicy=UIKit; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];

@@ -7,6 +7,7 @@
 // ============================================================
 
 #import "BCBaseListController.h"
+#import "../BCTimePreferences.h"
 #import "BCPreferencesKit.h"
 #import "BCPaneModel.h"
 #import "BCCardCell.h"
@@ -1421,13 +1422,17 @@ static void BCPostPrefsChanged(void) {
 
 - (NSUserDefaults *)defaultsForRow:(BCPaneRow *)row {
     if (row.suite.length > 0) {
-        return [[NSUserDefaults alloc] initWithSuiteName:row.suite];
+        NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:row.suite];
+        if ([row.suite isEqualToString:@"com.research.barcraft.prefs"]) BCTimeMigratePreferences(defaults);
+        return defaults;
     }
     return [NSUserDefaults standardUserDefaults];
 }
 
 - (id)storedValueForRow:(BCPaneRow *)row {
     if (row.key.length == 0) return row.defaultValue;
+    NSString *component = row.extras[@"bcTimeFrameComponent"];
+    if (component.length) return BCTimeFrameComponent([self defaultsForRow:row], component);
     id value = [[self defaultsForRow:row] objectForKey:row.key];
     return value ?: row.defaultValue;
 }
@@ -1704,9 +1709,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         CGFloat step = [row.extras[@"step"] doubleValue];
         // 原包 initializeForm 0xa7014-0xa7040 将 mainScreen.bounds.width 存入v8，
         // 距左及宽度最大值复用该宽度；428仅是参考设备的逻辑宽度。
-        if ([row.key isEqualToString:@"timeXOffset"] || [row.key isEqualToString:@"timeWidth"] || [row.extras[@"bcScreenWidthMax"] boolValue]) max = CGRectGetWidth(UIScreen.mainScreen.bounds);
-        if ([row.key isEqualToString:@"timeWidth"] || [row.key isEqualToString:@"timeHeight"]) min = 0.0;
-        if ([row.key isEqualToString:@"timeLineSpacing"]) min = -1.0;
+        if ([row.extras[@"bcTimeFrameComponent"] isEqualToString:@"x"] || [row.extras[@"bcTimeFrameComponent"] isEqualToString:@"width"] || [row.extras[@"bcScreenWidthMax"] boolValue]) max = CGRectGetWidth(UIScreen.mainScreen.bounds);
+        if ([row.extras[@"bcTimeFrameComponent"] isEqualToString:@"width"] || [row.extras[@"bcTimeFrameComponent"] isEqualToString:@"height"]) min = 0.0;
+        if ([row.key isEqualToString:@"timelinespace"]) min = -1.0;
         if (max <= min) { min = 0.0; max = 100.0; }
         if (step <= 0.0) step = 1.0;
         NSString *leftSymbol = row.extras[@"leftSymbol"];
@@ -1820,7 +1825,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         return control;
     }
 
-    if ([row.key isEqualToString:@"timeModuleBGColor"]) {
+    if ([row.key isEqualToString:@"tm_mode_mclolor"]) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         [button setTitle:[NSString stringWithFormat:@"%@  常用", [self stringForRow:row]] forState:UIControlStateNormal];
         button.titleLabel.font = [UIFont systemFontOfSize:15];
@@ -2064,7 +2069,10 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     BCPaneRow *row = [self rowForTag:sender.tag];
     if (row == nil || row.key.length == 0) return;
     NSUserDefaults *d = [self defaultsForRow:row];
-    [d setObject:@(sender.currentValue) forKey:row.key];
+    NSString *component = row.extras[@"bcTimeFrameComponent"];
+    if (component.length) {
+        if (!BCTimeWriteFrameComponent(d, component, sender.currentValue)) return;
+    } else [d setObject:@(sender.currentValue) forKey:row.key];
     NSLog(@"BarCraft slider write: key=%@ value=%.1f suite=%@", row.key, sender.currentValue, row.suite);
     [d synchronize];
     // 本项目使用同 suite + Darwin 通知传递实时值。
@@ -2240,7 +2248,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             id value = [self storedValueForRow:row];
-            if (value != nil && value != [NSNull null]) snapshot[row.key] = value;
+            if (row.extras[@"bcTimeFrameComponent"]) {
+                snapshot[@"timeframe"] = NSStringFromCGRect(BCTimeReadFrame([self defaultsForRow:row]));
+            } else if (value != nil && value != [NSNull null]) snapshot[row.key] = value;
         }
     }
     return snapshot;
@@ -2268,7 +2278,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     NSMutableSet<NSString *> *allowedKeys = [NSMutableSet set];
     for (BCPaneSection *section in self.allPaneSections) {
         for (BCPaneRow *row in section.rows) {
-            if (row.key.length > 0) [allowedKeys addObject:row.key];
+            if (row.extras[@"bcTimeFrameComponent"]) [allowedKeys addObject:@"timeframe"];
+            else if (row.key.length > 0) [allowedKeys addObject:row.key];
         }
     }
     NSUInteger restored = 0;
@@ -2436,7 +2447,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         for (BCPaneRow *row in section.rows) {
             if (row.key.length == 0) continue;
             NSUserDefaults *d = [self defaultsForRow:row];
-            if (row.defaultValue != nil) {
+            if (row.extras[@"bcTimeFrameComponent"]) {
+                [d setObject:@"{{10,2},{80,40}}" forKey:@"timeframe"];
+            } else if (row.defaultValue != nil) {
                 [d setObject:row.defaultValue forKey:row.key];
             } else {
                 [d removeObjectForKey:row.key];

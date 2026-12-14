@@ -18,7 +18,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>label</key>
 			<string>自定时间样式</string>
 			<key>sub</key>
@@ -26,7 +26,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -36,7 +36,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeRefreshEverySecond</string>
+			<string>Time_frashsec</string>
 			<key>label</key>
 			<string>每秒刷新一次</string>
 			<key>sub</key>
@@ -44,7 +44,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -54,7 +54,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeLockScreenShow</string>
+			<string>Time_showlocked</string>
 			<key>label</key>
 			<string>锁屏显示时间</string>
 			<key>sub</key>
@@ -62,7 +62,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -72,29 +72,35 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeBellPositionX</string>
-			<key>label</key>
-			<string>铃铛图标位置</string>
-			<key>sub</key>
-			<string>自定义第三方插件 Minotaur 的铃铛图标位置</string>
-		</dict>
-		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeActivityView</string>
+			<string>Time_showwactivity</string>
 			<key>label</key>
 			<string>活动视图时间</string>
 			<key>sub</key>
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>key</key>
+			<string>adaptiveX</string>
+			<key>label</key>
+			<string>水平自动适应</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>sub</key>
+			<string>模块水平位置和宽度由系统控制；纵向位置、高度使用 timeframe</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>定位、勿扰等系统图标由 UIKit 管理，不移动、不缩放、不强制显隐。原包的图标接管开关及图标位置控件不在本原生时间测试分支启用。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -108,7 +114,7 @@
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -118,7 +124,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeXOffset</string>
+			<string>bc.timeframe.x</string>
 			<key>label</key>
 			<string>距左</string>
 			<key>leftSymbol</key>
@@ -131,12 +137,14 @@
 			<string>→</string>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcTimeFrameComponent</key>
+			<string>x</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -146,7 +154,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeYOffset</string>
+			<string>bc.timeframe.y</string>
 			<key>label</key>
 			<string>距上</string>
 			<key>leftSymbol</key>
@@ -159,12 +167,14 @@
 			<string>↓</string>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcTimeFrameComponent</key>
+			<string>y</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -174,7 +184,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeWidth</string>
+			<string>bc.timeframe.width</string>
 			<key>label</key>
 			<string>宽度</string>
 			<key>leftSymbol</key>
@@ -182,17 +192,19 @@
 			<key>max</key>
 			<real>400.0</real>
 			<key>min</key>
-			<real>10.0</real>
+			<real>0.0</real>
 			<key>rightSymbol</key>
 			<string>+</string>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcTimeFrameComponent</key>
+			<string>width</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -202,7 +214,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeHeight</string>
+			<string>bc.timeframe.height</string>
 			<key>label</key>
 			<string>高度</string>
 			<key>leftSymbol</key>
@@ -210,17 +222,19 @@
 			<key>max</key>
 			<real>100.0</real>
 			<key>min</key>
-			<real>10.0</real>
+			<real>0.0</real>
 			<key>rightSymbol</key>
 			<string>+</string>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcTimeFrameComponent</key>
+			<string>height</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -230,7 +244,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCornerRadius</string>
+			<string>tm_mode_mradius</string>
 			<key>label</key>
 			<string>模块圆角半径</string>
 			<key>leftSymbol</key>
@@ -250,7 +264,7 @@
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -260,7 +274,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeBGAlpha</string>
+			<string>tm_mode_alpha</string>
 			<key>label</key>
 			<string>模块背景透明度</string>
 			<key>leftSymbol</key>
@@ -280,7 +294,7 @@
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -290,7 +304,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeLineSpacing</string>
+			<string>timelinespace</string>
 			<key>label</key>
 			<string>文字行间距</string>
 			<key>leftSymbol</key>
@@ -308,7 +322,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -318,7 +332,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeTextAlignment</string>
+			<string>timeAlignment</string>
 			<key>label</key>
 			<string>文字对齐方式</string>
 			<key>titles</key>
@@ -336,7 +350,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -346,13 +360,13 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeModuleBGColor</string>
+			<string>tm_mode_mclolor</string>
 			<key>label</key>
-			<string>模块背景色</string>
+			<string>模块背景颜色</string>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -362,15 +376,34 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCustomLocale</string>
+			<string>timelocaleon</string>
 			<key>label</key>
-			<string>自定语言显示</string>
+			<string>自定语言地区</string>
 			<key>sub</key>
 			<string></string>
 		</dict>
 		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>key</key>
+			<string>timelocaletext</string>
+			<key>label</key>
+			<string>语言地区</string>
+			<key>default</key>
+			<string>zh_CN</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>timelocaleon</key>
+				<true/>
+			</dict>
+		</dict>
+		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -380,43 +413,36 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCustomWeekday</string>
+			<string>weekdayenable</string>
 			<key>label</key>
-			<string>显示星期几</string>
+			<string>自定星期显示</string>
 			<key>sub</key>
 			<string></string>
 		</dict>
 		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
 			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
+			<string>PSEditTextCell</string>
+			<key>key</key>
+			<string>weekdaysymbols</string>
+			<key>label</key>
+			<string>内容</string>
 			<key>default</key>
-			<integer>0</integer>
+			<string>Sun,Mon,Tue,Wed,Thu,Fri,Sat</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeLunarType</string>
-			<key>label</key>
-			<string>农历显示类型</string>
-			<key>titles</key>
-			<array>
-				<string>默认</string>
-				<string>农历</string>
-				<string>不显示</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-			</array>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>weekdayenable</key>
+				<true/>
+			</dict>
+			<key>sub</key>
+			<string>以逗号分隔七项，顺序从周日到周六</string>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -426,20 +452,18 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeFontStyle</string>
+			<string>timefontstyle</string>
 			<key>label</key>
 			<string>字体显示样式</string>
 			<key>titles</key>
 			<array>
 				<string>系统默认</string>
-				<string>粗体</string>
-				<string>细体</string>
+				<string>等宽字体</string>
 			</array>
 			<key>values</key>
 			<array>
 				<integer>0</integer>
 				<integer>1</integer>
-				<integer>2</integer>
 			</array>
 		</dict>
 		<dict>
@@ -452,7 +476,7 @@
 			<key>bcStyle</key>
 			<string>code</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>buttons</key>
@@ -466,11 +490,11 @@
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<string>({text=HH:mm,size=19,weight=7})</string>
+			<string>(text=HH:mm,size=19,weight=7)</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCode</string>
+			<string>timecode</string>
 			<key>label</key>
 			<string>时间代码</string>
 		</dict>
@@ -484,7 +508,7 @@
 			<key>action</key>
 			<string>manageTimeStyles</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -498,7 +522,7 @@
 			<key>action</key>
 			<string>resetTime</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -523,7 +547,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>label</key>
 			<string>自定时间样式</string>
 			<key>sub</key>
@@ -531,7 +555,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -541,7 +565,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeRefreshEverySecond</string>
+			<string>Time_frashsec</string>
 			<key>label</key>
 			<string>每秒刷新一次</string>
 			<key>sub</key>
@@ -549,7 +573,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -559,7 +583,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeLockScreenShow</string>
+			<string>Time_showlocked</string>
 			<key>label</key>
 			<string>锁屏显示时间</string>
 			<key>sub</key>
@@ -567,7 +591,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -577,29 +601,35 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeBellPositionX</string>
-			<key>label</key>
-			<string>铃铛图标位置</string>
-			<key>sub</key>
-			<string>自定义第三方插件 Minotaur 的铃铛图标位置</string>
-		</dict>
-		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeActivityView</string>
+			<string>Time_showwactivity</string>
 			<key>label</key>
 			<string>活动视图时间</string>
 			<key>sub</key>
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>key</key>
+			<string>adaptiveX</string>
+			<key>label</key>
+			<string>水平自动适应</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>sub</key>
+			<string>模块水平位置和宽度由系统控制；纵向位置、高度使用 timeframe</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>定位、勿扰等系统图标由 UIKit 管理，不移动、不缩放、不强制显隐。原包的图标接管开关及图标位置控件不在本原生时间测试分支启用。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -613,7 +643,7 @@
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -623,7 +653,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeXOffset</string>
+			<string>bc.timeframe.x</string>
 			<key>label</key>
 			<string>距左</string>
 			<key>leftSymbol</key>
@@ -636,12 +666,14 @@
 			<string>→</string>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcTimeFrameComponent</key>
+			<string>x</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -651,7 +683,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeYOffset</string>
+			<string>bc.timeframe.y</string>
 			<key>label</key>
 			<string>距上</string>
 			<key>leftSymbol</key>
@@ -664,12 +696,14 @@
 			<string>↓</string>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcTimeFrameComponent</key>
+			<string>y</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -679,7 +713,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeWidth</string>
+			<string>bc.timeframe.width</string>
 			<key>label</key>
 			<string>宽度</string>
 			<key>leftSymbol</key>
@@ -687,17 +721,19 @@
 			<key>max</key>
 			<real>400.0</real>
 			<key>min</key>
-			<real>10.0</real>
+			<real>0.0</real>
 			<key>rightSymbol</key>
 			<string>+</string>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcTimeFrameComponent</key>
+			<string>width</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -707,7 +743,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeHeight</string>
+			<string>bc.timeframe.height</string>
 			<key>label</key>
 			<string>高度</string>
 			<key>leftSymbol</key>
@@ -715,17 +751,19 @@
 			<key>max</key>
 			<real>100.0</real>
 			<key>min</key>
-			<real>10.0</real>
+			<real>0.0</real>
 			<key>rightSymbol</key>
 			<string>+</string>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcTimeFrameComponent</key>
+			<string>height</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -735,7 +773,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCornerRadius</string>
+			<string>tm_mode_mradius</string>
 			<key>label</key>
 			<string>模块圆角半径</string>
 			<key>leftSymbol</key>
@@ -755,7 +793,7 @@
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -765,7 +803,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeBGAlpha</string>
+			<string>tm_mode_alpha</string>
 			<key>label</key>
 			<string>模块背景透明度</string>
 			<key>leftSymbol</key>
@@ -785,7 +823,7 @@
 			<key>bcStyle</key>
 			<string>slider</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -795,7 +833,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeLineSpacing</string>
+			<string>timelinespace</string>
 			<key>label</key>
 			<string>文字行间距</string>
 			<key>leftSymbol</key>
@@ -813,7 +851,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -823,7 +861,7 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeTextAlignment</string>
+			<string>timeAlignment</string>
 			<key>label</key>
 			<string>文字对齐方式</string>
 			<key>titles</key>
@@ -841,7 +879,7 @@
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -851,13 +889,13 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeModuleBGColor</string>
+			<string>tm_mode_mclolor</string>
 			<key>label</key>
-			<string>模块背景色</string>
+			<string>模块背景颜色</string>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -867,15 +905,34 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCustomLocale</string>
+			<string>timelocaleon</string>
 			<key>label</key>
-			<string>自定语言显示</string>
+			<string>自定语言地区</string>
 			<key>sub</key>
 			<string></string>
 		</dict>
 		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>key</key>
+			<string>timelocaletext</string>
+			<key>label</key>
+			<string>语言地区</string>
+			<key>default</key>
+			<string>zh_CN</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>timelocaleon</key>
+				<true/>
+			</dict>
+		</dict>
+		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -885,43 +942,36 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCustomWeekday</string>
+			<string>weekdayenable</string>
 			<key>label</key>
-			<string>显示星期几</string>
+			<string>自定星期显示</string>
 			<key>sub</key>
 			<string></string>
 		</dict>
 		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
 			<key>cell</key>
-			<string>PSMultiValueSpecifier</string>
+			<string>PSEditTextCell</string>
+			<key>key</key>
+			<string>weekdaysymbols</string>
+			<key>label</key>
+			<string>内容</string>
 			<key>default</key>
-			<integer>0</integer>
+			<string>Sun,Mon,Tue,Wed,Thu,Fri,Sat</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeLunarType</string>
-			<key>label</key>
-			<string>农历显示类型</string>
-			<key>titles</key>
-			<array>
-				<string>默认</string>
-				<string>农历</string>
-				<string>不显示</string>
-			</array>
-			<key>values</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-			</array>
+			<key>bcVisibleWhenAll</key>
+			<dict>
+				<key>Time_Enable</key>
+				<true/>
+				<key>weekdayenable</key>
+				<true/>
+			</dict>
+			<key>sub</key>
+			<string>以逗号分隔七项，顺序从周日到周六</string>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -931,20 +981,18 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeFontStyle</string>
+			<string>timefontstyle</string>
 			<key>label</key>
 			<string>字体显示样式</string>
 			<key>titles</key>
 			<array>
 				<string>系统默认</string>
-				<string>粗体</string>
-				<string>细体</string>
+				<string>等宽字体</string>
 			</array>
 			<key>values</key>
 			<array>
 				<integer>0</integer>
 				<integer>1</integer>
-				<integer>2</integer>
 			</array>
 		</dict>
 		<dict>
@@ -957,7 +1005,7 @@
 			<key>bcStyle</key>
 			<string>code</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>buttons</key>
@@ -971,11 +1019,11 @@
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<string>({text=HH:mm,size=19,weight=7})</string>
+			<string>(text=HH:mm,size=19,weight=7)</string>
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timeCode</string>
+			<string>timecode</string>
 			<key>label</key>
 			<string>时间代码</string>
 		</dict>
@@ -989,7 +1037,7 @@
 			<key>action</key>
 			<string>manageTimeStyles</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
@@ -1003,7 +1051,7 @@
 			<key>action</key>
 			<string>resetTime</string>
 			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
+			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
 			<true/>
 			<key>cell</key>
