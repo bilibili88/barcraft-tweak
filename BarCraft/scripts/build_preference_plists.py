@@ -90,7 +90,6 @@ PAGES["Time"] = page("时间设置", [
  sw("锁屏显示时间","timeLockScreenShow",False,sub="在锁屏界面将运营商名字替换为时间",visible_when="timeCustomStyle"),
  sel("铃铛图标位置","timeBellPosition",["不使用","左","右"],[0,1,2],visible_when="timeCustomStyle"),
  sw("活动视图时间","timeActivityView",False,sub="在导航/热点/通话时左上角显示自定义时间",visible_when="timeCustomStyle"),
- sw("水平自动适应","timeAutoFit",False,sub="模块水平位置和宽度由系统控制",visible_when="timeCustomStyle"),
  grp("设置模块的位置 / 宽度 / 高度 / 字体等信息"),
  txt("距左","timeXOffset",0,numeric=True, visible_when="timeCustomStyle"),
  txt("距上","timeYOffset",0,numeric=True, visible_when="timeCustomStyle"),

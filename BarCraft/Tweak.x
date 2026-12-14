@@ -96,7 +96,7 @@ static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
 
 /// 把 HH:mm / yyyy / EEEE 这类日期模板转成当前时间字符串。
 /// 用 NSDateFormatter 的 setDateFormat: 直接支持 unicode 日期格式，
-/// 和 NiceBarX 的 timecode 机制一致。
+/// 支持部分原包时间模板；未实现的属性不能视为等价。
 static NSString *BCFormatTemplate(NSString *tpl) {
     NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
     // 自定语言显示：默认 zh_CN，开启后跟随系统当前语言
@@ -332,13 +332,12 @@ static UIColor *BCEffectiveTextColor(UILabel *source) {
 // 本地兼容承载视图，不是原包 NBXAttributedEngine 的逐指令重建。
 @interface BCTimeCanvas : UIView
 @property(nonatomic, weak) UILabel *source;
-@property(nonatomic, copy) NSString *lastLayoutDiag;
 @property(nonatomic, copy) NSAttributedString *styledText;
 @property(nonatomic, strong) UIColor *textShadowColor;
 @property(nonatomic, assign) CGSize textShadowOffset;
 @property(nonatomic, assign) CGFloat textShadowRadius;
 @end
-// Drawing and collision use exactly the same CoreText line breaks and baseline.
+// Lay out the custom time only; UIKit owns adjacent status items.
 static CTFrameRef BCCreateTimeFrame(NSAttributedString *text, CGSize size, CGFloat *flipY) {
     CTFramesetterRef setter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)text);
     CGSize measured = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRangeMake(0, 0), NULL,
@@ -413,13 +412,6 @@ static void BCUpdateTimeCanvas(UILabel *source, NSAttributedString *text) {
         CGFloat w = MAX(0, BCDouble(@"timeWidth", 80));
         CGFloat h = MAX(0, BCDouble(@"timeHeight", 40));
         CGFloat x = BCDouble(@"timeXOffset", 10);
-        if (BCBool(@"timeAutoFit", NO)) {
-            // 原包自适应分支调整的是原生时间 view 的 bounds（反汇编/模拟为 62pt），
-            // 并非要求自定义 CoreText 画布也缩成原生 HH:mm 的窄宽度。独立画布宽度
-            // 仍采用用户设定值与原生可用宽度的较大者，防止双行格式被逐字换行。
-            w = MAX(w, CGRectGetWidth(source.bounds));
-            x = CGRectGetMidX(source.frame) - w * 0.5;
-        }
         CGRect target = CGRectMake(x, BCDouble(@"timeYOffset", 2), w, h);
         if (!CGRectEqualToRect(canvas.frame, target)) canvas.frame = target;
         canvas.hidden = source.hidden;
@@ -502,7 +494,7 @@ static CGPoint BCStatusBarTouchBegin = {0, 0};
 %end
 
 /// 原包 0x1889c 创建 item 后经 0x47b04 绑定视图归属并写入类型标记；
-/// 这里在时间 item 访问器返回处标记同一批视图，供 setCenter: hook 判定。
+/// 本项目在访问器返回时标记短时间或活动视图，仅作绘制分流，不拦截中心点。
 %hook _UIStatusBarTimeItem
 // 原包 0x1be70：先系统更新，再处理自定义时间。旧实现误挂在 bar 上。
 - (id)updatedDisplayItemsWithData:(id)data {
@@ -1409,7 +1401,7 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
     dispatch_async(dispatch_get_main_queue(), ^{
         @synchronized (BCDefaults()) { pending = NO; }
         [BCDefaults() synchronize];
-        BCLog([[NSString stringWithFormat:@"live time prefs: custom=%d adaptive=%d frame=(%.1f,%.1f,%.1f,%.1f)", BCBool(@"timeCustomStyle", YES), BCBool(@"timeAutoFit", NO), BCDouble(@"timeXOffset",10), BCDouble(@"timeYOffset",2), BCDouble(@"timeWidth",80), BCDouble(@"timeHeight",40)] UTF8String]);
+        BCLog([[NSString stringWithFormat:@"live time prefs: custom=%d frame=(%.1f,%.1f,%.1f,%.1f)", BCBool(@"timeCustomStyle", YES), BCDouble(@"timeXOffset",10), BCDouble(@"timeYOffset",2), BCDouble(@"timeWidth",80), BCDouble(@"timeHeight",40)] UTF8String]);
         // 拖动只重绘自定义模块，不对每个事件执行全量原生数据刷新。
         if (!BCBool(@"timeCustomStyle", YES)) [[BCTimeManager shared] refreshNativeStatusBars];
         [[BCTimeManager shared] scheduleRefresh];
@@ -1424,7 +1416,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.9 native icon hooks removed; time and utility modules retained; dylib loaded");
+    BCLog("hook build: 1.7.10 manual time frame; no location overrides; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];

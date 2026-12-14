@@ -97,24 +97,6 @@
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
 		</dict>
 		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeAutoFit</string>
-			<key>label</key>
-			<string>水平自动适应</string>
-			<key>sub</key>
-			<string>开启后模块水平位置和模块宽度将由系统控制,可自适应灵动岛或在时间后面显示原生勿扰模式等图标</string>
-		</dict>
-		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
@@ -618,24 +600,6 @@
 			<string>活动视图时间</string>
 			<key>sub</key>
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
-		</dict>
-		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>timeCustomStyle</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>timeAutoFit</string>
-			<key>label</key>
-			<string>水平自动适应</string>
-			<key>sub</key>
-			<string>开启后模块水平位置和模块宽度将由系统控制,可自适应灵动岛或在时间后面显示原生勿扰模式等图标</string>
 		</dict>
 		<dict>
 			<key>cell</key>

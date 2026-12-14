@@ -194,7 +194,6 @@
 @property (nonatomic, assign) BOOL systemIconsEnabled;
 @property (nonatomic, assign) BOOL systemIconsHidden;
 @property (nonatomic, assign) BOOL timeActivityView;
-@property (nonatomic, assign) BOOL timeAutoFit;
 @property (nonatomic, assign) CGFloat timeBGAlpha;
 @property (nonatomic, assign) NSInteger timeBellPosition;
 @property (nonatomic, copy) NSString *timeCode;

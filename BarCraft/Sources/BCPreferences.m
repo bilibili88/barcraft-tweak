@@ -214,7 +214,6 @@ static NSString * const kBCDomain = @"com.research.barcraft.prefs";
         BC_REG_BOOL(systemIconsEnabled, NO);
         BC_REG_BOOL(systemIconsHidden, NO);
         BC_REG_BOOL(timeActivityView, NO);
-        BC_REG_BOOL(timeAutoFit, NO);
         BC_REG_FLOAT(timeBGAlpha, 0.0);
         BC_REG_INT(timeBellPosition, 0);
         BC_REG_OBJ(timeCode, @"");
