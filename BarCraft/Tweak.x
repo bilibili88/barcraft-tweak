@@ -93,6 +93,11 @@ static CFTimeInterval BCLastPrefsChangeAt = 0;
 // 污染原生点挡掉: 只有落在状态栏合理带内的原生点才可信并全局共享。
 static CGPoint BCGoodNativePoint = {0, 0};
 static BOOL BCHasGoodNativePoint = NO;
+// v1.6.99: 全局可信原生尺寸。零尺寸僵尸实例(hook69 实测 view=0x99f8580a0
+// prominentImageView image=1 蓝色 center 已到位但 size={0,0} visible={{inf,inf},{0,0}})
+// 有图无尺寸, 渲染不出来。健康实例的 bounds 在此共享, 僵尸实例补齐后即可显示。
+static CGSize BCGoodNativeSize = {0, 0};
+static BOOL BCHasGoodNativeSize = NO;
 
 static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
     if (hex.length == 0 || [hex characterAtIndex:0] != '#') return fallback;
@@ -522,6 +527,7 @@ __attribute__((used)) static const char BCIndicatorPortMarker[] =
 @property(nonatomic,strong) UIColor *savedTint;
 @property(nonatomic) BOOL tintChanged;
 @property(nonatomic) NSTimeInterval lastGeomWrite;
+@property(nonatomic) BOOL lastBaseReplaced;
 @end
 @implementation BCIndicatorState
 @end
@@ -758,14 +764,24 @@ static void BCIApply(UIView *view) {
             BOOL active = BCILocationFeatureActive();
             CGPoint native = s.nativeCenter;
             if (active) {
+                // v1.6.99: 采集健康实例的原生尺寸供零尺寸僵尸实例共享。
+                CGSize nb = view.bounds.size;
+                if (nb.width > 8 && nb.width < 80 && nb.height > 8 && nb.height < 80) {
+                    BCGoodNativeSize = nb;
+                    BCHasGoodNativeSize = YES;
+                }
                 // v1.6.93: 不用 BCINativePoint。天气/定位图标是短命 view, 每帧重建,
-                // s.lastOutput 来自上一个实例(不同坐标系)。那套"防系统回写"会把
-                // 系统真实传入的 y=23 误判成旧输出, 替换成 stale nativeCenter.y,
-                // 导致 center.y 恒 70.8、Y 滑块完全无效。直接用系统原生点。
+                // s.lastOutput 来自上一个实例(不同坐标系), 直接用系统原生点。
                 native = BCILocationCenter(view, s, s.nativeCenter);
             }
             CGSize size = s.nativeBounds.size;
-            if (active && size.width > 0 && size.height > 0) size = BCILocationSize(size);
+            if (active && size.width > 0 && size.height > 0) {
+                size = BCILocationSize(size);
+            } else if (active && BCHasGoodNativeSize) {
+                // v1.6.99: 零尺寸实例补齐可信尺寸 —— 有图无尺寸时系统不会渲染
+                // (hook69: center=336 已到位但 size={0,0} 屏幕上什么都看不见)。
+                size = BCILocationSize(BCGoodNativeSize);
+            }
             if (size.width > 0 && size.height > 0 && isfinite(size.width) && isfinite(size.height)) {
                 CGRect b = view.bounds; b.size = size;
                 if (!CGRectEqualToRect(view.bounds,b)) view.bounds=b;
@@ -780,7 +796,7 @@ static void BCIApply(UIView *view) {
             // "天气app里该显示却没显示" 到底是系统行为还是接管残留。
             if (active && view.window && !view.window.hidden && BCOwningBar(view)) {
                 UIImageView *diagIV = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
-                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f window=%d",
+                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f window=%d build=1.6.99",
                     view, s.locationRole ?: @"?",
                     NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
                     NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
@@ -1020,17 +1036,29 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
     UIView *parent = view.superview;
     if (!parent || !view.window) return native;
     UIView *bar = BCOwningBar(view);
-    if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds))) return native;
+    // v1.6.99: 零尺寸实例在拿到全局可信尺寸后也走几何 —— 否则补了尺寸而
+    // center 还停在 {0,0}, 图标会跑到左上角。
+    if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds) && !BCHasGoodNativeSize)) return native;
     CGPoint base = [parent convertPoint:native toView:bar];
     // v1.6.98: 原生点污染过滤(先于 anchor 缓存)。系统原生定位点应在状态栏带内
     // (hook68 实测健康值 ~{86-88, 25}); 540/2712 这类值是布局污染, 会把图标
     // 甩到屏幕外。可信点全局共享, 污染实例直接采用, 保证天气等新窗口的
     // 实例与桌面落在同一位置。
+    CGPoint rawBase = base;
     if (isfinite(base.x) && isfinite(base.y) && base.x > 5 && base.x < 520 && base.y > -10 && base.y < 120) {
         BCGoodNativePoint = base;
         BCHasGoodNativePoint = YES;
+        if (s.lastBaseReplaced) { s.lastBaseReplaced = NO; s.lastDiag = nil; }
     } else if (BCHasGoodNativePoint) {
         base = BCGoodNativePoint;
+        // v1.6.99: 替换决策打点(仅决策翻转时记一条, 避免动画刷屏)。天气阶段
+        // 的下一轮日志要靠这条确认污染实例确实被纠正到可信点。
+        if (!s.lastBaseReplaced) {
+            s.lastBaseReplaced = YES;
+            s.lastDiag = nil;
+            BCLog([[NSString stringWithFormat:@"location basefix: view=%p native=%@ rawBase=%@ -> good={%.2f, %.2f}",
+                view, NSStringFromCGPoint(native), NSStringFromCGPoint(rawBase), base.x, base.y] UTF8String]);
+        }
     } else {
         return native;
     }
@@ -1381,7 +1409,7 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
             CGSize spec = BCILocationScale();
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld",
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.6.99",
                 view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
                 spec.width, spec.height, s.nativeAnchor.x, s.nativeAnchor.y, s.hasNativeAnchor,
@@ -2594,7 +2622,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.98 global sane native point filter (weather-bar instances no longer flung offscreen); dylib loaded");
+    BCLog("hook build: 1.6.99 global good native size + basefix diag (zero-size zombie instances now render; version fingerprint in location diags); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
