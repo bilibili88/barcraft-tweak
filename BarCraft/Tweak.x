@@ -584,20 +584,19 @@ static void BCTimeApplyGeometry(UILabel *label, CGPoint center) {
         UIColor *background=[BCTimeColor(BCString(@"tm_mode_mclolor",@"#CDCDCD"),UIColor.clearColor)
             colorWithAlphaComponent:MAX(0,MIN(1,BCDouble(@"tm_mode_alpha",0)))];
         if (![label.backgroundColor isEqual:background]) label.backgroundColor=background;
+        // hook87 证据：主动写几何（setFrame 或 bounds+center 都一样）在偏离系统
+        // 期望时会触发系统把 time item 摘出视图树（822→824 同实例摘除）。
+        // 几何主路径已改为 setter 注入（BCTimeInjectedFrame，原包 0x19B6C 语义），
+        // 这里仅作为系统无布局活动时的兜底，写入值与注入值一致。
         if (BCBool(@"adaptiveX",NO)) {
             BCLogOnce(@"hook7.adaptiveX.on", @"hook7 adaptiveX=1: UIKit width/center retained, y/height from timeframe");
-            // 0x1a42c: preserve the system width; height/y come from timeframe.
             CGFloat width=CGRectGetWidth(state.bounds);
             CGRect bounds=CGRectMake(0,0,width,frame.size.height);
             CGPoint adaptedCenter=CGPointMake(center.x,frame.origin.y+frame.size.height*0.5);
             if (!CGRectEqualToRect(label.bounds,bounds)) label.bounds=bounds;
             if (!CGPointEqualToPoint(label.center,adaptedCenter)) label.center=adaptedCenter;
         } else {
-            BCLogOnce(@"hook7.adaptiveX.off", @"hook7 adaptiveX=0: manual timeframe via bounds+center");
-            // hook84/85/86 证据：手动模式下 setFrame 大幅偏离系统期望会触发系统把
-            // time item 摘出视图树（no-window 占 41%），而 adaptive 的
-            // setBounds+setCenter 路径从不触发摘除（0x1a42c 同路径）。
-            // 这里保持原包手动几何语义（x/y/宽/高全部来自 timeframe），只换写入路径。
+            BCLogOnce(@"hook7.adaptiveX.off", @"hook7 adaptiveX=0: manual timeframe (injected setters, layout-fallback via bounds+center)");
             CGRect bounds=CGRectMake(0,0,frame.size.width,frame.size.height);
             CGPoint manualCenter=CGPointMake(frame.origin.x+frame.size.width*0.5,
                                              frame.origin.y+frame.size.height*0.5);
@@ -605,6 +604,18 @@ static void BCTimeApplyGeometry(UILabel *label, CGPoint center) {
             if (!CGPointEqualToPoint(label.center,manualCenter)) label.center=manualCenter;
         }
     } @finally { state.writing--; }
+}
+// 原包 0x19B6C 注入语义：不主动发起几何写入，而是在系统对 styled 时间视图调用
+// setFrame:/setBounds:/setCenter: 时改写入参再 %orig。系统视角始终是它自己在布局，
+// 触发不了摘除/复用池逻辑。这就是原包手动模式常驻而 hook85/86 主动写会消失的机理。
+static CGRect BCTimeInjectedFrame(CGRect frame) {
+    CGRect tf=BCTimeReadFrame(BCDefaults());
+    if (BCBool(@"adaptiveX",NO)) {
+        // 0x1a42c：水平/宽度由 UIKit 控制，y/高来自 timeframe。
+        return CGRectMake(frame.origin.x, tf.origin.y, frame.size.width, tf.size.height);
+    }
+    // 手动：x/y/宽/高全部来自 timeframe（原包手动语义）。
+    return tf;
 }
 static void BCTimeLogVisibility(UILabel *label, BOOL drawing) {
     BCTimeNativeState *state=BCTimeState(label);
@@ -928,29 +939,41 @@ static CGPoint BCStatusBarTouchBegin;
 - (void)setFrame:(CGRect)frame {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !BCTimeFrameValid(frame)) { %orig; return; }
-    // Capture UIKit's complete transaction, not nested callbacks from our own geometry.
-    // 只记录原生值，不立即改回：逐帧对抗系统布局会导致 item 被重排进复用池。
-    // 统一在 layoutSubviews 之后应用一次自定义几何（hook7 layout reapply）。
+    // 记录原生值（注入前的系统入参），供关闭自定义时间时 BCTimeRestore 与
+    // adaptive 模式取系统宽度使用。
+    state.bounds=CGRectMake(0,0,frame.size.width,frame.size.height);
+    state.center=CGPointMake(frame.origin.x+frame.size.width*0.5,
+                             frame.origin.y+frame.size.height*0.5);
+    if (!BCTimeIsStyled(label)) { %orig; return; }
+    // 原包 0x19B6C 注入语义：改写入参后 %orig。hook87 证据：主动写几何会被系统
+    // 摘除（822→824 同实例 intersects→no-window），注入式不触发。
+    CGRect injected=BCTimeInjectedFrame(frame);
     state.writing++;
-    @try {
-        %orig;
-        state.center=label.center;
-        state.bounds=label.bounds;
-    } @finally { state.writing--; }
+    @try { %orig(injected); } @finally { state.writing--; }
 }
 - (void)setBounds:(CGRect)bounds {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !BCTimeFrameValid(bounds)) { %orig; return; }
     state.bounds=bounds;
+    if (!BCTimeIsStyled(label)) { %orig; return; }
+    CGRect tf=BCTimeReadFrame(BCDefaults());
+    CGRect injected=BCBool(@"adaptiveX",NO)
+        ? CGRectMake(0,0,bounds.size.width,tf.size.height)
+        : CGRectMake(0,0,tf.size.width,tf.size.height);
     state.writing++;
-    @try { %orig; } @finally { state.writing--; }
-    // 只记录；几何统一在 layoutSubviews 后应用，避免打断系统布局事务。
+    @try { %orig(injected); } @finally { state.writing--; }
 }
 - (void)setCenter:(CGPoint)center {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !isfinite(center.x) || !isfinite(center.y)) { %orig; return; }
     state.center=center;
-    %orig;
+    if (!BCTimeIsStyled(label)) { %orig; return; }
+    CGRect tf=BCTimeReadFrame(BCDefaults());
+    CGPoint injected=BCBool(@"adaptiveX",NO)
+        ? CGPointMake(center.x, tf.origin.y+tf.size.height*0.5)
+        : CGPointMake(tf.origin.x+tf.size.width*0.5, tf.origin.y+tf.size.height*0.5);
+    state.writing++;
+    @try { %orig(injected); } @finally { state.writing--; }
 }
 - (void)setHidden:(BOOL)hidden {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
@@ -976,6 +999,20 @@ static CGPoint BCStatusBarTouchBegin;
         BCTimeApplyGeometry(label,BCTimeState(label).center);
         BCTimeLogVisibility(label,NO);
     }
+}
+- (void)willMoveToWindow:(UIWindow *)newWindow {
+    UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
+    // hook87 证据：styled 时间视图从树上被摘除（intersects→no-window，同实例），
+    // 摘除者未知。记录调用栈定位源头（全局仅一次，防刷屏）。
+    if (state && !state.writing && newWindow==nil && label.window!=nil && BCTimeIsStyled(label)) {
+        NSArray *frames=[NSThread callStackSymbols];
+        NSMutableString *stack=[NSMutableString stringWithCapacity:512];
+        NSInteger count=MIN((NSInteger)frames.count,16);
+        for (NSInteger i=2;i<count;i++) [stack appendFormat:@"\n%@", frames[i]];
+        BCLogOnce(@"hook7.detach.stack", [NSString stringWithFormat:
+            @"hook7 detach stack for %p:%@", (void *)label, stack]);
+    }
+    %orig;
 }
 - (void)didMoveToWindow { %orig; if (BCTimeState((UILabel *)self)) [[BCTimeManager shared] scheduleRefresh]; }
 %end
