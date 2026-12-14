@@ -1951,6 +1951,48 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
             [self presentViewController:alert animated:YES completion:nil];
         });
     }
+
+    // v1.7.0: 1:1 移植原包「水平自动适应」开关的两个弹窗（hook70 截图文案）：
+    // ① 开启时提示「开启水平自适应后如果时间两端显示不完整请在代码末尾添加
+    //    空格让时间完整显示」[确定]；
+    // ② 变更后弹「[水平自动适应]此项设置更改后需要注销才有效,是否立即注销?」
+    //    [取消][确定]，确定立即注销。
+    if ([row.key isEqualToString:@"timeAutoFit"]) {
+        UIAlertController *respringAlert =
+            [UIAlertController alertControllerWithTitle:@"提示"
+                                                message:@"[水平自动适应]此项设置更改后需要注销才有效,是否立即注销?"
+                                         preferredStyle:UIAlertControllerStyleAlert];
+        [respringAlert addAction:[UIAlertAction actionWithTitle:@"取消"
+                                                         style:UIAlertActionStyleCancel
+                                                       handler:nil]];
+        __weak typeof(self) weakSelf = self;
+        [respringAlert addAction:[UIAlertAction actionWithTitle:@"确定"
+                                                         style:UIAlertActionStyleDefault
+                                                       handler:^(__unused UIAlertAction *a) {
+            [weakSelf respring];
+        }]];
+        void (^presentRespring)(void) = ^{
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf presentViewController:respringAlert animated:YES completion:nil];
+            });
+        };
+        if (sender.isOn) {
+            UIAlertController *info =
+                [UIAlertController alertControllerWithTitle:@"提示"
+                                                    message:@"开启水平自适应后如果时间两端显示不完整请在代码末尾添加空格让时间完整显示"
+                                             preferredStyle:UIAlertControllerStyleAlert];
+            [info addAction:[UIAlertAction actionWithTitle:@"确定"
+                                                    style:UIAlertActionStyleDefault
+                                                  handler:^(__unused UIAlertAction *a) {
+                presentRespring();
+            }]];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self presentViewController:info animated:YES completion:nil];
+            });
+        } else {
+            presentRespring();
+        }
+    }
 }
 
 - (void)commonColorTapped:(UIButton *)sender {
