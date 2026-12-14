@@ -1638,6 +1638,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (row.detail.length > 0) {
         CGFloat width = CGRectGetWidth(tableView.bounds);
         if (width < 1.0) width = CGRectGetWidth(UIScreen.mainScreen.bounds);
+        if ([row.extras[@"bcTimeSwitchLayout"] boolValue]) {
+            return [BCCardCell heightForTimeSwitchSubtitle:row.detail width:width];
+        }
         BOOL hasIcon = self.rootPane && ([self iconForRow:row] != nil || row.emoji.length > 0);
         return [BCCardCell heightForSubtitle:row.detail width:width hasIcon:hasIcon];
     }
@@ -1808,6 +1811,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         (row.titles.count > 2 || row.pushesMultiValuePage)) {
         wantsChevron = YES;
     }
+    // 复用 cell 时必须显式同步，避免时间页紧凑排版残留到其它页面。
+    [cell setTimeSwitchLayout:[row.extras[@"bcTimeSwitchLayout"] boolValue]];
     [cell applyIcon:rowIcon
               emoji:rowEmoji
               title:[self resolveVersionPlaceholder:row.label]

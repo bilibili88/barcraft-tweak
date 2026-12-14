@@ -33,6 +33,8 @@
 /// 卡片上下两角是否圆角（中间行直角）
 @property (nonatomic, assign) BOOL roundsTop;
 @property (nonatomic, assign) BOOL roundsBottom;
+/// 原包时间开关行：副标题紧贴标题
+@property (nonatomic, assign) BOOL timeSwitchLayout;
 
 @end
 
@@ -335,6 +337,28 @@
     return MAX(58.0, 46.0 + ceil(measured.size.height) + 10.0);
 }
 
+// Reference time switches: title then subtitle directly beneath it. Keep the
+// subtitle's full measured width (it may wrap to two lines on narrow screens).
++ (CGFloat)heightForTimeSwitchSubtitle:(NSString *)subtitle width:(CGFloat)width {
+    if (!subtitle.length) return 56.0;
+    CGFloat left = BCCardSideMargin + BCCardInnerPadding;
+    CGFloat right = BCCardRightPadding + 62.0; // space for the UISwitch
+    CGFloat available = MAX(60.0, width - left - right);
+    CGRect measured = [subtitle boundingRectWithSize:CGSizeMake(available, CGFLOAT_MAX)
+        options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
+        attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:13.0]} context:nil];
+    // 10pt title top + 22pt title + 1pt gap + subtitle + 10pt bottom
+    return ceil(10.0 + 22.0 + 1.0 + MAX(18.0, measured.size.height) + 10.0);
+}
+
+- (void)setTimeSwitchLayout:(BOOL)enabled {
+    if (_timeSwitchLayout == enabled) return;
+    _timeSwitchLayout = enabled;
+    self.titleLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightRegular];
+    self.subtitleLabel.font = [UIFont systemFontOfSize:enabled ? 13.0 : 12.0];
+    [self setNeedsLayout];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     [self bc_hideSystemSeparator];
@@ -426,15 +450,17 @@
     CGFloat chevronWidth = self.chevronView.hidden ? 0.0 : 8.0;
     CGFloat gap = (accessoryWidth > 0.0 && chevronWidth > 0.0) ? 8.0 : 0.0;
     CGFloat groupRight = CGRectGetMaxX(cardFrame) - BCCardRightPadding;
+    // 原包时间开关：附件（开关）在整行垂直居中，而不是顶行 46pt 内居中。
+    CGFloat accessoryBaseline = self.timeSwitchLayout ? height : controlHeight;
     if (chevronWidth > 0.0) {
         self.chevronView.frame = CGRectMake(groupRight - chevronWidth,
-                                             (controlHeight - 15.0) / 2.0,
+                                             (accessoryBaseline - 15.0) / 2.0,
                                              chevronWidth, 15.0);
     }
     if (accessoryWidth > 0.0) {
         CGFloat accessoryRight = groupRight - chevronWidth - gap;
         self.accessoryContainer.frame = CGRectMake(accessoryRight - accessoryWidth,
-                                                    (controlHeight - accessoryHeight) / 2.0,
+                                                    (accessoryBaseline - accessoryHeight) / 2.0,
                                                     accessoryWidth, accessoryHeight);
     }
     rightUsed = accessoryWidth + chevronWidth + gap;
@@ -443,7 +469,18 @@
     CGFloat textWidth = CGRectGetMaxX(cardFrame) - BCCardRightPadding - textLeft - rightUsed;
     if (textWidth < 40.0) textWidth = 40.0;
 
-    if (self.subtitleLabel.hidden) {
+    if (self.timeSwitchLayout) {
+        // 原包时间开关：标题在上，副标题紧贴其下，开关垂直居中。
+        self.titleLabel.frame = CGRectMake(textLeft, 8.0, textWidth, 22.0);
+        if (self.subtitleLabel.hidden) {
+            self.subtitleLabel.frame = CGRectZero;
+        } else {
+            CGFloat subTop = 31.0;
+            CGFloat subH = MAX(18.0, height - subTop - 8.0);
+            CGFloat subW = MAX(textWidth, CGRectGetMaxX(cardFrame) - BCCardRightPadding - textLeft);
+            self.subtitleLabel.frame = CGRectMake(textLeft, subTop, subW, subH);
+        }
+    } else if (self.subtitleLabel.hidden) {
         self.titleLabel.frame = CGRectMake(textLeft, 0.0, textWidth, height);
         self.subtitleLabel.frame = CGRectZero;
     } else {

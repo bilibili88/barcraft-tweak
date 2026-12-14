@@ -38,4 +38,8 @@
 /// 中间行四个角都是直角，看起来才是一整张连续的卡片。
 - (void)setCardRoundsTop:(BOOL)roundsTop bottom:(BOOL)roundsBottom;
 
+/// 原包时间开关行：副标题紧贴标题、系统字号，区别于普通两行卡片。
+- (void)setTimeSwitchLayout:(BOOL)enabled;
++ (CGFloat)heightForTimeSwitchSubtitle:(NSString *)subtitle width:(CGFloat)width;
+
 @end

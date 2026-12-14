@@ -7,8 +7,14 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string></string>
+			<key>label</key>
+			<string></string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -23,6 +29,8 @@
 			<string>支持显示星期,日期,农历,等信息</string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -38,9 +46,11 @@
 			<key>label</key>
 			<string>每秒刷新一次</string>
 			<key>sub</key>
-			<string>时间代码里加入 HH:mm:ss 可以显示秒钟</string>
+			<string>时间代码里加入HH:mm:ss可以显示秒钟</string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -59,6 +69,28 @@
 			<string>在锁屏界面将运营商名字替换为时间</string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>minotaurpointon</string>
+			<key>label</key>
+			<string>铃铛图标位置</string>
+			<key>sub</key>
+			<string>自定义第三方插件Minotaur的铃铛图标位置</string>
+		</dict>
+		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -77,6 +109,54 @@
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>adaptiveX</string>
+			<key>label</key>
+			<string>水平自动适应</string>
+			<key>sub</key>
+			<string>开启后模块水平位置和模块宽度将由系统控制,可自适应灵动岛或在时间后面显示原生勿扰模式等图标</string>
+		</dict>
+		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>Time_showlcicon</string>
+			<key>label</key>
+			<string>显示系统图标</string>
+			<key>sub</key>
+			<string>在时间后面显示定位,勿扰模式,等图标</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>字体样式选择等宽字体后时间样式不会因为时间的改变而变形 如 11:11 和 22:22 所占宽度是相同的</string>
+			<key>label</key>
+			<string>设置模块的位置/宽度/高度/字体等信息</string>
+		</dict>
+		<dict>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_showwactivity</string>
 			<key>bcVisibleWhenValue</key>
@@ -93,14 +173,6 @@
 			<string>自定尺寸位置</string>
 			<key>sub</key>
 			<string>活动视图时间使用自定义位置与尺寸</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>活动视图时间开启后，可自定义其位置与尺寸。</string>
-			<key>label</key>
-			<string>活动视图尺寸位置</string>
 		</dict>
 		<dict>
 			<key>bcCompositeComponent</key>
@@ -270,63 +342,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>adaptiveX</string>
-			<key>label</key>
-			<string>水平自动适应</string>
-			<key>sub</key>
-			<string>模块水平位置和宽度由系统控制；纵向位置、高度使用 timeframe</string>
-		</dict>
-		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>Time_showlcicon</string>
-			<key>label</key>
-			<string>显示系统图标</string>
-			<key>sub</key>
-			<string>在时间后面显示定位,勿扰模式,等图标</string>
-		</dict>
-		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
 			<string>aperturebugfix</string>
 			<key>label</key>
 			<string>灵动岛Bug修复</string>
 			<key>sub</key>
 			<string>灵动岛设备上修正系统图标与时间布局冲突</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>字体样式选择等宽字体后时间样式不会因为时间的改变而变形 如 11:11 和 22:22 所占宽度是相同的</string>
-			<key>label</key>
-			<string>设置模块的位置/宽度/高度/字体等信息</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>仅在「显示系统图标」开启时接管原生定位图标；关闭时完全交给 UIKit。</string>
-			<key>label</key>
-			<string>系统图标位置与比例</string>
 		</dict>
 		<dict>
 			<key>bcCompositeComponent</key>
@@ -543,30 +563,6 @@
 			<string>图标比例 X:Y</string>
 			<key>sub</key>
 			<string>1.0:1.0用来自定义图标比例,可以手动修改</string>
-		</dict>
-		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>minotaurpointon</string>
-			<key>label</key>
-			<string>铃铛图标位置</string>
-			<key>sub</key>
-			<string>自定义第三方插件Minotaur的铃铛图标位置</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>Minotaur 铃铛图标</string>
 		</dict>
 		<dict>
 			<key>bcCompositeComponent</key>
@@ -1047,10 +1043,6 @@
 			</array>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-		</dict>
-		<dict>
 			<key>bcStyle</key>
 			<string>code</string>
 			<key>bcVisibleWhenKey</key>
@@ -1075,10 +1067,6 @@
 			<string>timecode</string>
 			<key>label</key>
 			<string>时间代码</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
 		</dict>
 		<dict>
 			<key>action</key>
@@ -1112,8 +1100,14 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string></string>
+			<key>label</key>
+			<string></string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -1128,6 +1122,8 @@
 			<string>支持显示星期,日期,农历,等信息</string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -1143,9 +1139,11 @@
 			<key>label</key>
 			<string>每秒刷新一次</string>
 			<key>sub</key>
-			<string>时间代码里加入 HH:mm:ss 可以显示秒钟</string>
+			<string>时间代码里加入HH:mm:ss可以显示秒钟</string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -1164,6 +1162,28 @@
 			<string>在锁屏界面将运营商名字替换为时间</string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>minotaurpointon</string>
+			<key>label</key>
+			<string>铃铛图标位置</string>
+			<key>sub</key>
+			<string>自定义第三方插件Minotaur的铃铛图标位置</string>
+		</dict>
+		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -1182,6 +1202,54 @@
 			<string>在导航,开启热点,通话时左上角任然显示自定义时间</string>
 		</dict>
 		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>adaptiveX</string>
+			<key>label</key>
+			<string>水平自动适应</string>
+			<key>sub</key>
+			<string>开启后模块水平位置和模块宽度将由系统控制,可自适应灵动岛或在时间后面显示原生勿扰模式等图标</string>
+		</dict>
+		<dict>
+			<key>bcTimeSwitchLayout</key>
+			<true/>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>Time_showlcicon</string>
+			<key>label</key>
+			<string>显示系统图标</string>
+			<key>sub</key>
+			<string>在时间后面显示定位,勿扰模式,等图标</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>字体样式选择等宽字体后时间样式不会因为时间的改变而变形 如 11:11 和 22:22 所占宽度是相同的</string>
+			<key>label</key>
+			<string>设置模块的位置/宽度/高度/字体等信息</string>
+		</dict>
+		<dict>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_showwactivity</string>
 			<key>bcVisibleWhenValue</key>
@@ -1198,14 +1266,6 @@
 			<string>自定尺寸位置</string>
 			<key>sub</key>
 			<string>活动视图时间使用自定义位置与尺寸</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>活动视图时间开启后，可自定义其位置与尺寸。</string>
-			<key>label</key>
-			<string>活动视图尺寸位置</string>
 		</dict>
 		<dict>
 			<key>bcCompositeComponent</key>
@@ -1375,63 +1435,11 @@
 			<key>defaults</key>
 			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>adaptiveX</string>
-			<key>label</key>
-			<string>水平自动适应</string>
-			<key>sub</key>
-			<string>模块水平位置和宽度由系统控制；纵向位置、高度使用 timeframe</string>
-		</dict>
-		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>Time_showlcicon</string>
-			<key>label</key>
-			<string>显示系统图标</string>
-			<key>sub</key>
-			<string>在时间后面显示定位,勿扰模式,等图标</string>
-		</dict>
-		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
 			<string>aperturebugfix</string>
 			<key>label</key>
 			<string>灵动岛Bug修复</string>
 			<key>sub</key>
 			<string>灵动岛设备上修正系统图标与时间布局冲突</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>字体样式选择等宽字体后时间样式不会因为时间的改变而变形 如 11:11 和 22:22 所占宽度是相同的</string>
-			<key>label</key>
-			<string>设置模块的位置/宽度/高度/字体等信息</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>仅在「显示系统图标」开启时接管原生定位图标；关闭时完全交给 UIKit。</string>
-			<key>label</key>
-			<string>系统图标位置与比例</string>
 		</dict>
 		<dict>
 			<key>bcCompositeComponent</key>
@@ -1648,30 +1656,6 @@
 			<string>图标比例 X:Y</string>
 			<key>sub</key>
 			<string>1.0:1.0用来自定义图标比例,可以手动修改</string>
-		</dict>
-		<dict>
-			<key>bcVisibleWhenKey</key>
-			<string>Time_Enable</string>
-			<key>bcVisibleWhenValue</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
-			<key>key</key>
-			<string>minotaurpointon</string>
-			<key>label</key>
-			<string>铃铛图标位置</string>
-			<key>sub</key>
-			<string>自定义第三方插件Minotaur的铃铛图标位置</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>Minotaur 铃铛图标</string>
 		</dict>
 		<dict>
 			<key>bcCompositeComponent</key>
@@ -2152,10 +2136,6 @@
 			</array>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-		</dict>
-		<dict>
 			<key>bcStyle</key>
 			<string>code</string>
 			<key>bcVisibleWhenKey</key>
@@ -2180,10 +2160,6 @@
 			<string>timecode</string>
 			<key>label</key>
 			<string>时间代码</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
 		</dict>
 		<dict>
 			<key>action</key>
