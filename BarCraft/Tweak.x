@@ -85,6 +85,9 @@ static NSString *BCString(NSString *key, NSString *def) {
 // v1.6.96: 最近一次滑块写入时刻。绝对坐标语义下滑块大跳是合法操作,
 // 跑飞钳制在滑块事件后的短窗口内豁免, 其余时间只拦远超滑块量程的污染跳变。
 static CFTimeInterval BCLastPrefsChangeAt = 0;
+// Recovery build: do not register, alter, reparent or pin location views.
+// This compile-time gate cannot be re-enabled by persisted preferences.
+static const BOOL BCLocationRecoveryDisabled = YES;
 
 // v1.6.98: 全局可信原生点。hook68 天气阶段实锤: 桌面 bar 的实例 native={88,25.7}
 // center={335} 正常(电池下), 同刻天气 bar 的实例 native={540,25.7} center={787}
@@ -578,16 +581,9 @@ static BCLocationLayout *BCLayout(UIView *bar) {
     }
     return layout;
 }
-static NSHashTable *BCIndicatorBars; // forward declaration for visible-host selection below
 static UIView *BCOwningBar(UIView *view) {
     for (UIView *p = view.superview; p; p = p.superview)
         if ([p isKindOfClass:NSClassFromString(@"_UIStatusBar")]) return p;
-    // v1.7.2: native indicator may be reparented above a transparent
-    // UIStatusBar_Modern into _UIStatusBarForegroundView. Preserve its owning
-    // bar association while it remains in the same window.
-    BCIndicatorState *s = BCIState(view);
-    UIView *owner = s.ownerBar;
-    if (owner && owner.window && owner.window == view.window) return owner;
     return nil;
 }
 static CGRect BCVisibleRect(UIView *v) {
@@ -600,27 +596,7 @@ static CGRect BCVisibleRect(UIView *v) {
     }
     return r;
 }
-// v1.7.2: find a live status bar in a visible window. Never adopt into a
-// UIStatusBar_Modern(alpha=0) subtree or SBStatusBarReusePoolWindow(hidden=1).
-static UIView *BCVisibleLocationHostBar(UIView *currentBar) {
-    UIScreen *screen = currentBar.window.screen;
-    for (UIView *candidate in BCIndicatorBars.allObjects) {
-        if (![candidate isKindOfClass:UIView.class] || candidate == currentBar) continue;
-        UIWindow *w = candidate.window;
-        if (!w || w.hidden || w.alpha <= 0.01 || (screen && w.screen != screen)) continue;
-        BOOL visibleChain = YES;
-        for (UIView *p = candidate; p; p = p.superview) {
-            if (p.hidden || p.alpha <= 0.01 || p.layer.hidden || p.layer.opacity <= 0.01) {
-                visibleChain = NO;
-                break;
-            }
-            if (p == w) break;
-        }
-        if (visibleChain && !CGRectIsNull(BCVisibleRect(candidate)) && !CGRectIsEmpty(BCVisibleRect(candidate)))
-            return candidate;
-    }
-    return nil;
-}
+// Cross-window location host selection intentionally absent in recovery builds.
 // Narrow phase: inspect alpha in the overlapping patch only. This bitmap is
 // never added to the view tree. Do not count borders, shadows or empty glyphs.
 static BOOL BCInkOverlapsIcon(CTFrameRef frame, CGFloat flipY, CGRect target,
@@ -783,7 +759,7 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
 static CGPoint BCINativePoint(UIView *v, BCIndicatorState *s, CGPoint point);
 static void BCIApply(UIView *view) {
     BCIndicatorState *s = BCIState(view);
-    if (!s || s.applying) return;
+    if (!s || s.applying || (BCLocationRecoveryDisabled && s.location)) return;
     s.applying = YES;
     @try {
         if (s.location && !s.selected && BCOwningBar(view)) {
@@ -820,71 +796,8 @@ static void BCIApply(UIView *view) {
                 s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
             }
             s.adjusted = active;
-            // v1.7.1: 功能关闭时把搬进 bar 的视图还回系统原位(restore)。
-            if (!active && s.borrowed) {
-                UIView *ownerBar = BCOwningBar(view) ?: s.ownerBar;
-                s.applying = YES;
-                @try {
-                    if (s.borrowedFrom) {
-                        NSUInteger idx = s.originalIndex;
-                        if (idx == NSNotFound || idx > s.borrowedFrom.subviews.count) idx = s.borrowedFrom.subviews.count;
-                        [s.borrowedFrom insertSubview:view atIndex:idx];
-                    } else {
-                        [view removeFromSuperview];
-                    }
-                    view.bounds = s.nativeBounds;
-                    view.center = s.nativeCenter;
-                } @finally { s.applying = NO; }
-                s.borrowed = NO;
-                s.borrowedFrom = nil;
-                s.ownerBar = ownerBar;
-                s.hasOutput = s.hasSize = s.hasBarOutput = NO;
-                BCIApply(view);
-                return;
-            }
-            // v1.7.2: hook72 证明 owningBar 自身可能位于 UIStatusBar_Modern
-            // alpha=0 下，直接 addSubview 到该 bar 仍然不可见。沿 bar->window
-            // 向上找第一个「自身及所有祖先均可见」的宿主，典型是
-            // _UIStatusBarForegroundView；只搬运系统原生 view，不创建副本。
-            UIView *ownerBar = BCOwningBar(view);
-            UIView *host = nil;
-            UIWindow *win = view.window;
-            if (ownerBar && win && !win.hidden && win.alpha > 0.01) {
-                // Find the first visible ancestor within this window. A status
-                // bar whose modern subtree is alpha=0 must be lifted above it.
-                for (UIView *p = ownerBar; p; p = p.superview) {
-                    BOOL chainVisible = YES;
-                    for (UIView *q = p; q; q = q.superview) {
-                        if (q.hidden || q.alpha <= 0.01 || q.layer.hidden || q.layer.opacity <= 0.01) {
-                            chainVisible = NO;
-                            break;
-                        }
-                        if (q == win) break;
-                    }
-                    if (chainVisible) { host = p; break; }
-                    if (p == win) break;
-                }
-            }
-            // Hidden/reuse-pool window: use another live status bar in the same
-            // screen. This is still the original system UIImageView, reparented.
-            if (!host || host == win) host = BCVisibleLocationHostBar(ownerBar);
-            if (active && ownerBar && host && view.superview != host && CGRectIsNull(BCVisibleRect(view))) {
-                if (!s.borrowed) {
-                    s.borrowedFrom = view.superview;
-                    s.originalIndex = view.superview ? [view.superview.subviews indexOfObjectIdenticalTo:view] : NSNotFound;
-                }
-                s.borrowed = YES;
-                UIView *hostBar = [host isKindOfClass:NSClassFromString(@"_UIStatusBar")] ? host : ownerBar;
-                s.ownerBar = hostBar;
-                s.applying = YES;
-                @try { [host addSubview:view]; } @finally { s.applying = NO; }
-                BCLog([[NSString stringWithFormat:@"location adopt: view=%p role=%@ from=%p -> host=%@/%p bar=%p window=%p hostVisible=%@",
-                    view, s.locationRole ?: @"?", s.borrowedFrom, NSStringFromClass(host.class), host,
-                    ownerBar, win, NSStringFromCGRect(BCVisibleRect(view))] UTF8String]);
-                BCIApply(view);
-                return;
-            }
-            s.adjusted = active;
+            // v1.7.3 recovery: all synchronous adopt/restore and cross-window
+            // host selection removed. UIKit retains ownership of location views.
             // 常驻诊断: 记录系统是否真的把原生定位视图设为可见, 用于确认
             // "天气app里该显示却没显示" 到底是系统行为还是接管残留。
             if (active && view.window && !view.window.hidden && BCOwningBar(view)) {
@@ -903,7 +816,7 @@ static void BCIApply(UIView *view) {
                 } else {
                     ancIssue = NSStringFromCGRect(vr);
                 }
-                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f anc=%@ window=%d build=1.7.2",
+                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f anc=%@ window=%d build=1.7.3",
                     view, s.locationRole ?: @"?",
                     NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
                     NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
@@ -951,6 +864,7 @@ static void BCIApply(UIView *view) {
     } @finally { s.applying = NO; }
 }
 static void BCITag(id object, BOOL location) {
+    if (BCLocationRecoveryDisabled && location) return;
     if (![object isKindOfClass:[UIView class]]) return;
     UIView *view = object;
     BCIndicatorState *s = BCIState(view);
@@ -975,6 +889,7 @@ static void BCITag(id object, BOOL location) {
 static void BCIRegisterItem(id item, id owner) {
     NSString *name = NSStringFromClass([item class]);
     BOOL location = [name isEqualToString:@"_UIStatusBarIndicatorLocationItem"];
+    if (BCLocationRecoveryDisabled && location) return;
     BOOL quiet = [name containsString:@"QuietModeItem"];
     if (!location && !quiet) return;
     // 原包0x49074/0x49298/0x49358，仅标记附加图标，绝不碰电池/Wi-Fi/蜂窝。
@@ -1095,6 +1010,7 @@ static UIImage *BCILocationImage(BCIndicatorState *s, BOOL debugPin) {
     return s.customImageCache ?: original;
 }
 static BOOL BCILocationFeatureActive(void) {
+    if (BCLocationRecoveryDisabled) return NO;
     // v1.6.96 原包 1:1: 「显示系统图标」(原版 SHOW_NAV_ICON) 是定位等原生图标的
     // 显隐总开关 —— 打开才显示和搬移, 关闭就交还系统。用户实测原版打开
     // 「水平自适应」+「显示系统图标」两个开关即正常显示定位图标。
@@ -1267,6 +1183,7 @@ static void BCIReleasePin(UIView *bar, BCLocationLayout *layout) {
     BCLog([[NSString stringWithFormat:@"location pin: release bar=%p view=%p parent=%p hidden=%d alpha=%.2f",bar,v,v.superview,s.systemHidden,s.systemAlpha] UTF8String]);
 }
 static void BCIReconcilePins(void) {
+    if (BCLocationRecoveryDisabled) return;
     BOOL active = BCILocationFeatureActive();
     BOOL debug = active && BCBool(@"bcIndicatorDebugBorder", NO);
     NSArray *views = BCIndicatorViews.allObjects;
@@ -1354,6 +1271,7 @@ static void BCIReconcilePins(void) {
     }
 }
 static void BCIQueuePins(void) {
+    if (BCLocationRecoveryDisabled) return;
     static BOOL queued;
     if (queued) return;
     queued = YES;
@@ -1527,7 +1445,7 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
             CGSize spec = BCILocationScale();
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.2",
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.3",
                 view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
                 spec.width, spec.height, s.nativeAnchor.x, s.nativeAnchor.y, s.hasNativeAnchor,
@@ -2740,7 +2658,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.2 choose visible status-bar host (avoid alpha-zero Modern and hidden reuse-pool window); dylib loaded");
+    BCLog("hook build: 1.7.3 recovery: location interception disabled; synchronous adopt and cross-window host selection removed; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
