@@ -274,6 +274,19 @@ static UIFont *BCTimeFont(NSDictionary *module) {
 }
 static NSAttributedString *BCTimeText(UIColor *color) {
     NSString *code=BCString(@"timecode",BCTimeDefaultCode);
+    // Formatting is shared by all time views in this process, not re-created for
+    // every layout callback. Geometry is intentionally excluded from this cache.
+    static NSMutableDictionary *cache;
+    static long long cacheSecond=-1;
+    long long second=(long long)[NSDate date].timeIntervalSince1970;
+    if (!cache || cacheSecond!=second) { cache=[NSMutableDictionary dictionary]; cacheSecond=second; }
+    NSArray *cacheKey=@[code,color ?: NSNull.null,@(BCDouble(@"timelinespace",6)),
+        @(BCInt(@"timeAlignment",1)),@(BCInt(@"timefontstyle",0)),
+        @(BCBool(@"timelocaleon",NO)),BCString(@"timelocaletext",@"zh_CN"),
+        @(BCBool(@"weekdayenable",NO)),BCString(@"weekdaysymbols",@"Sun,Mon,Tue,Wed,Thu,Fri,Sat"),
+        NSLocale.currentLocale.localeIdentifier,NSTimeZone.localTimeZone.name];
+    NSAttributedString *cached=cache[cacheKey];
+    if (cached) return cached;
     NSMutableAttributedString *result=[NSMutableAttributedString new];
     NSDate *date=[NSDate date];
     for (NSDictionary *module in BCTimeParse(code)) {
@@ -307,7 +320,45 @@ static NSAttributedString *BCTimeText(UIColor *color) {
     NSInteger alignment=BCInt(@"timeAlignment",1);
     paragraph.alignment=alignment==0?NSTextAlignmentLeft:alignment==2?NSTextAlignmentRight:NSTextAlignmentCenter;
     if (result.length) [result addAttribute:NSParagraphStyleAttributeName value:paragraph range:NSMakeRange(0,result.length)];
-    return result;
+    NSAttributedString *snapshot=[result copy];
+    if (cache.count>=64) [cache removeAllObjects];
+    cache[cacheKey]=snapshot;
+    return snapshot;
+}
+static void BCTimeLogEffectiveSettings(void) {
+    NSMutableDictionary *settings=[NSMutableDictionary dictionary];
+    for (NSString *key in @[@"Time_Enable",@"Time_frashsec",@"Time_showlocked",@"Time_showwactivity",
+        @"adaptiveX",@"timeframe",@"timefontstyle",@"timelinespace",@"timeAlignment",@"timecode",
+        @"timelocaleon",@"timelocaletext",@"weekdayenable",@"weekdaysymbols"]) {
+        id value=[BCDefaults() objectForKey:key];
+        if (value) settings[key]=value;
+    }
+    settings[@"effectiveTimeframe"]=NSStringFromCGRect(BCTimeReadFrame(BCDefaults()));
+    settings[@"effectiveCode"]=BCString(@"timecode",BCTimeDefaultCode);
+    settings[@"effectiveFontMode"]=@(BCInt(@"timefontstyle",0));
+    settings[@"horizontalPolicy"]=BCBool(@"adaptiveX",NO)?@"UIKit center/width; timeframe y/height":@"manual timeframe";
+    static NSDictionary *previous;
+    if ([previous isEqualToDictionary:settings]) return;
+    previous=[settings copy];
+    NSAttributedString *text=BCTimeText(nil);
+    NSMutableArray *runs=[NSMutableArray array];
+    [text enumerateAttributesInRange:NSMakeRange(0,text.length) options:0 usingBlock:^(NSDictionary *attributes,NSRange range,BOOL *stop) {
+        UIFont *font=attributes[NSFontAttributeName];
+        if (!font) return;
+        NSMutableDictionary *run=[@{@"range":NSStringFromRange(range),
+            @"text":[text.string substringWithRange:range],@"font":font.fontName,
+            @"family":font.familyName,@"size":@(font.pointSize)} mutableCopy];
+        if (attributes[NSBaselineOffsetAttributeName]) run[@"baselineOffset"]=attributes[NSBaselineOffsetAttributeName];
+        if (attributes[@"bc.time.offsetX"]) run[@"offsetX"]=attributes[@"bc.time.offsetX"];
+        [runs addObject:run];
+    }];
+    NSDictionary *record=@{@"settings":settings,@"runs":runs};
+    NSError *error=nil;
+    NSData *json=[NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:&error];
+    if (json) {
+        NSString *line=[@"native time effective settings: " stringByAppendingString:[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];
+        BCLog(line.UTF8String);
+    }
 }
 static BOOL BCTimeDrawOffsetRuns(UILabel *label, CGRect rect) {
     NSAttributedString *text=label.attributedText;
@@ -1002,6 +1053,7 @@ static void BCPrefsChangedCallback(CFNotificationCenterRef center, void *observe
     dispatch_async(dispatch_get_main_queue(), ^{
         @synchronized (BCDefaults()) { pending = NO; }
         [BCDefaults() synchronize];
+        BCTimeLogEffectiveSettings();
         BCLog([[NSString stringWithFormat:@"native time prefs: enabled=%d adaptive=%d timeframe=%@ iconPolicy=UIKit", BCBool(@"Time_Enable",YES), BCBool(@"adaptiveX",NO), NSStringFromCGRect(BCTimeReadFrame(BCDefaults()))] UTF8String]);
         // 拖动只重绘自定义模块，不对每个事件执行全量原生数据刷新。
         [[BCTimeManager shared] refreshNativeStatusBars];
@@ -1017,11 +1069,12 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.7.11 native time reconstruction; no replacement view; iconPolicy=UIKit; dylib loaded");
+    BCLog("hook build: 1.7.12 reference time slider audit; no replacement view; iconPolicy=UIKit; dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
     BCLog("BCTimeManager started");
+    BCTimeLogEffectiveSettings();
     // Preferences 进程仅运行时间管理；后台清理/应用枚举保持 SpringBoard 专属。
     if (![[NSProcessInfo processInfo].processName isEqualToString:@"SpringBoard"]) return;
     // 充电小窗提示：hook SBUIController ACPowerChanged 触发；这里只注册偏好补弹

@@ -1616,6 +1616,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         case BCPaneRowStyleButton:
             return 44.0;
         case BCPaneRowStyleSlider:
+            if ([row.extras[@"bcReferenceTimeSlider"] boolValue]) {
+                return ceil(5+[UIFont systemFontOfSize:12].lineHeight+5+20+2+5);
+            }
             return 78.0;
         case BCPaneRowStyleCode: {
             CGFloat width = CGRectGetWidth(tableView.bounds);
@@ -1703,6 +1706,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (row != nil && row.rowStyle == BCPaneRowStyleSlider) {
         BCSliderCell *sliderCell = [tableView dequeueReusableCellWithIdentifier:@"BCSliderCell"
                                                                    forIndexPath:indexPath];
+        sliderCell.referenceTimeAppearance=[row.extras[@"bcReferenceTimeSlider"] boolValue];
         sliderCell.unitSuffix = row.extras[@"unitSuffix"];
         CGFloat min = [row.extras[@"min"] doubleValue];
         CGFloat max = [row.extras[@"max"] doubleValue];

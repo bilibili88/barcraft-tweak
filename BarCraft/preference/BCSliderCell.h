@@ -12,6 +12,9 @@
 /// 数值后缀单位（如 "s" → 显示 0.0s；nil/空 = 无单位）
 @property (nonatomic, copy) NSString *unitSuffix;
 
+/// Use the reference time component, without restyling other plugin pages.
+@property (nonatomic, assign) BOOL referenceTimeAppearance;
+
 /// 配置一行滑块
 /// @param title      标题
 /// @param value       当前值

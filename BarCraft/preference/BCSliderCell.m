@@ -33,6 +33,9 @@ __attribute__((used)) static const char BCSliderAdaptiveLabelMarker[] =
 @property (nonatomic, weak) UIButton *repeatButton;
 @property (nonatomic, assign) BOOL suppressRelease;
 @property (nonatomic, assign) CGFloat valueLabelWidth;
+@property (nonatomic, strong) UIView *referenceContainer;
+@property (nonatomic, strong) UILabel *referenceDetail;
+@property (nonatomic, copy) NSArray<NSLayoutConstraint *> *referenceConstraints;
 
 @end
 
@@ -176,11 +179,99 @@ __attribute__((used)) static const char BCSliderAdaptiveLabelMarker[] =
     [self setNeedsLayout];
 }
 
+
+// Verified original typography: title/detail system 12, numeric label Helvetica 10,
+// button system 15. Original thumb asset is loaded from the supplied reference deb.
+- (void)setReferenceTimeAppearance:(BOOL)enabled {
+    if (_referenceTimeAppearance==enabled) return;
+    _referenceTimeAppearance=enabled;
+    NSArray *views=@[self.titleLabel,self.leftButton,self.slider,self.valueLabel,self.rightButton];
+    if (enabled) {
+        if (!self.referenceContainer) {
+            self.referenceContainer=[UIView new];
+            self.referenceDetail=[UILabel new];
+            self.referenceDetail.font=[UIFont systemFontOfSize:12];
+            self.referenceDetail.translatesAutoresizingMaskIntoConstraints=NO;
+            [self.referenceContainer addSubview:self.referenceDetail];
+            [self.cardView addSubview:self.referenceContainer];
+        }
+        for (UIView *view in views) {
+            [view removeFromSuperview];
+            view.translatesAutoresizingMaskIntoConstraints=NO;
+            [self.referenceContainer addSubview:view];
+        }
+        self.referenceContainer.hidden=NO;
+        self.titleLabel.font=[UIFont systemFontOfSize:12];
+        self.valueLabel.font=[UIFont fontWithName:@"Helvetica" size:10] ?: [UIFont systemFontOfSize:10];
+        self.valueLabel.textAlignment=NSTextAlignmentRight;
+        self.leftButton.titleLabel.font=[UIFont systemFontOfSize:15];
+        self.rightButton.titleLabel.font=[UIFont systemFontOfSize:15];
+        self.titleLabel.textColor=UIColor.secondaryLabelColor;
+        self.leftButton.backgroundColor=UIColor.clearColor;
+        self.rightButton.backgroundColor=UIColor.clearColor;
+        self.slider.minimumTrackTintColor=UIColor.systemGrayColor;
+        self.slider.maximumTrackTintColor=UIColor.systemGray3Color;
+        NSBundle *bundle=[NSBundle bundleForClass:self.class];
+        UIImage *thumb=[UIImage imageNamed:@"bc_time_reference_thumb" inBundle:bundle compatibleWithTraitCollection:self.traitCollection];
+        if (thumb) [self.slider setThumbImage:thumb forState:UIControlStateNormal];
+        if (!self.referenceConstraints) {
+            NSDictionary *items=@{@"titleLabel":self.titleLabel,@"leftbutton":self.leftButton,
+                @"slider":self.slider,@"tipLabel":self.valueLabel,@"rightbutton":self.rightButton,
+                @"detailLabel":self.referenceDetail};
+            NSMutableArray *constraints=[NSMutableArray array];
+            // Reference VFL literals at 0x20ec08 / 0x20ec28 / 0x20ec48 / 0x20ec88.
+            for (NSString *format in @[@"H:|[leftbutton]-2-[slider]-2-[tipLabel]-2-[rightbutton]|",
+                @"V:|-5-[titleLabel]-5-[leftbutton]-2-[detailLabel]-5-|",
+                @"H:|[titleLabel]|",@"H:|[detailLabel]|"]) {
+                [constraints addObjectsFromArray:[NSLayoutConstraint constraintsWithVisualFormat:format options:0 metrics:nil views:items]];
+            }
+            [constraints addObjectsFromArray:@[
+                [self.leftButton.heightAnchor constraintEqualToConstant:20],
+                [self.leftButton.widthAnchor constraintEqualToConstant:20],
+                [self.rightButton.widthAnchor constraintEqualToConstant:20],
+                [self.rightButton.heightAnchor constraintEqualToAnchor:self.leftButton.heightAnchor],
+                [self.rightButton.centerYAnchor constraintEqualToAnchor:self.leftButton.centerYAnchor],
+                [self.slider.centerYAnchor constraintEqualToAnchor:self.leftButton.centerYAnchor],
+                [self.slider.heightAnchor constraintEqualToConstant:20],
+                [self.valueLabel.centerYAnchor constraintEqualToAnchor:self.leftButton.centerYAnchor],
+                [self.referenceDetail.heightAnchor constraintEqualToConstant:0]
+            ]];
+            [self.valueLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+            [self.valueLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+            self.referenceConstraints=constraints;
+        }
+        [NSLayoutConstraint activateConstraints:self.referenceConstraints];
+    } else {
+        [NSLayoutConstraint deactivateConstraints:self.referenceConstraints];
+        self.referenceContainer.hidden=YES;
+        for (UIView *view in views) {
+            [view removeFromSuperview];
+            view.translatesAutoresizingMaskIntoConstraints=YES;
+            [self.contentView addSubview:view];
+        }
+        self.titleLabel.font=[UIFont systemFontOfSize:16];
+        self.titleLabel.textColor=UIColor.labelColor;
+        self.valueLabel.font=[UIFont systemFontOfSize:14];
+        self.valueLabel.textAlignment=NSTextAlignmentCenter;
+        self.leftButton.titleLabel.font=[UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        self.rightButton.titleLabel.font=[UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        self.leftButton.backgroundColor=[self bc_buttonColor];
+        self.rightButton.backgroundColor=[self bc_buttonColor];
+        self.slider.minimumTrackTintColor=nil;
+        self.slider.maximumTrackTintColor=nil;
+        [self.slider setThumbImage:nil forState:UIControlStateNormal];
+    }
+    [self updateValueLabel];
+    [self setNeedsLayout];
+}
+
 - (void)updateValueLabel {
     // 整数步进显示整数（与 NiceBarX 一致），小数步进才显示一位小数。
     // 数值标签宽度按实际文字测量，避免 -50pt / 428pt 被截成 "-50..."。
     NSString *number;
-    if (fabs(self.currentValue - round(self.currentValue)) < 0.0005) {
+    if (self.referenceTimeAppearance) {
+        number=[NSString stringWithFormat:@"%.1f",self.currentValue];
+    } else if (fabs(self.currentValue - round(self.currentValue)) < 0.0005) {
         number = [NSString stringWithFormat:@"%.0f", self.currentValue];
     } else {
         number = [NSString stringWithFormat:@"%.1f", self.currentValue];
@@ -290,6 +381,7 @@ __attribute__((used)) static const char BCSliderAdaptiveLabelMarker[] =
     [self.repeatTimer invalidate];
     self.repeatTimer = nil;
     self.repeatButton = nil;
+    self.referenceTimeAppearance=NO;
     self.lastFeedbackValue = nil;
     self.valueLabelWidth = 44.0;
     self.eventTarget = nil;
@@ -331,6 +423,13 @@ __attribute__((used)) static const char BCSliderAdaptiveLabelMarker[] =
         self.separatorLine.frame = CGRectMake(lineLeft, height - 0.5, lineRight - lineLeft, 0.5);
     }
 
+    if (self.referenceTimeAppearance) {
+        CGFloat inset=BCCardInnerPadding;
+        self.referenceContainer.frame=CGRectMake(inset,0,MAX(0,card.size.width-2*inset),height);
+        [self.referenceContainer layoutIfNeeded];
+        return;
+    }
+
     CGFloat pad = BCCardInnerPadding;
     CGFloat innerLeft = card.origin.x + pad;
     CGFloat innerRight = CGRectGetMaxX(card) - BCCardRightPadding;
@@ -367,8 +466,8 @@ __attribute__((used)) static const char BCSliderAdaptiveLabelMarker[] =
     if (@available(iOS 13.0, *)) {
         if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
             self.cardView.backgroundColor = [self bc_cardColor];
-            self.leftButton.backgroundColor = [self bc_buttonColor];
-            self.rightButton.backgroundColor = [self bc_buttonColor];
+            self.leftButton.backgroundColor = self.referenceTimeAppearance ? UIColor.clearColor : [self bc_buttonColor];
+            self.rightButton.backgroundColor = self.referenceTimeAppearance ? UIColor.clearColor : [self bc_buttonColor];
         }
     }
 }

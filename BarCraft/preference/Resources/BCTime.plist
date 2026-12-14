@@ -7,8 +7,6 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>时间样式</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -108,7 +106,7 @@
 			<key>footerText</key>
 			<string>字体样式选择等宽字体后时间样式不会因为时间的改变而变形 如 11:11 和 22:22 所占宽度是相同的</string>
 			<key>label</key>
-			<string>设置模块的位置 / 宽度 / 高度 / 字体等信息</string>
+			<string>设置模块的位置/宽度/高度/字体等信息</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -139,6 +137,8 @@
 			<real>0.1</real>
 			<key>bcTimeFrameComponent</key>
 			<string>x</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -169,6 +169,8 @@
 			<real>0.1</real>
 			<key>bcTimeFrameComponent</key>
 			<string>y</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -199,6 +201,8 @@
 			<real>0.1</real>
 			<key>bcTimeFrameComponent</key>
 			<string>width</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -229,6 +233,8 @@
 			<real>0.1</real>
 			<key>bcTimeFrameComponent</key>
 			<string>height</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -259,6 +265,8 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -289,6 +297,8 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -319,6 +329,8 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
@@ -536,8 +548,6 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>时间样式</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -637,7 +647,7 @@
 			<key>footerText</key>
 			<string>字体样式选择等宽字体后时间样式不会因为时间的改变而变形 如 11:11 和 22:22 所占宽度是相同的</string>
 			<key>label</key>
-			<string>设置模块的位置 / 宽度 / 高度 / 字体等信息</string>
+			<string>设置模块的位置/宽度/高度/字体等信息</string>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -668,6 +678,8 @@
 			<real>0.1</real>
 			<key>bcTimeFrameComponent</key>
 			<string>x</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -698,6 +710,8 @@
 			<real>0.1</real>
 			<key>bcTimeFrameComponent</key>
 			<string>y</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -728,6 +742,8 @@
 			<real>0.1</real>
 			<key>bcTimeFrameComponent</key>
 			<string>width</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -758,6 +774,8 @@
 			<real>0.1</real>
 			<key>bcTimeFrameComponent</key>
 			<string>height</string>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -788,6 +806,8 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -818,6 +838,8 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcStyle</key>
@@ -848,6 +870,8 @@
 			<true/>
 			<key>step</key>
 			<real>0.1</real>
+			<key>bcReferenceTimeSlider</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>bcVisibleWhenKey</key>
