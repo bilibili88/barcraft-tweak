@@ -184,7 +184,7 @@ static void BCPostPrefsChanged(void) {
         UIStackView *row = [[UIStackView alloc] init]; row.spacing = 10; row.distribution = UIStackViewDistributionFillEqually;
         for (NSUInteger i=start; i<start+4; i++) {
             if (i>=self.savedColors.count) { [row addArrangedSubview:[[UIView alloc] init]]; continue; }
-            NSDictionary *entry = self.savedColors[i]; UIButton *button = [self button:@"" action:@selector(paletteTapped:)];
+            NSDictionary *entry = self.savedColors[i]; UIButton *button = [self button:@"" action:@selector(paletteTapped:) icon:nil];
             [button setTitle:[NSString stringWithFormat:@"%@%@\n%@", self.editingColors ? @"删除 " : @"", entry[@"name"], entry[@"hex"]] forState:UIControlStateNormal];
             button.titleLabel.numberOfLines = 2; button.titleLabel.textAlignment = NSTextAlignmentCenter; button.titleLabel.font = [UIFont systemFontOfSize:12];
             button.backgroundColor = [self colorFromHex:entry[@"hex"]];
