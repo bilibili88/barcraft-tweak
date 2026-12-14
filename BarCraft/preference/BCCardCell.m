@@ -477,7 +477,8 @@
         } else {
             CGFloat subTop = 31.0;
             CGFloat subH = MAX(18.0, height - subTop - 8.0);
-            CGFloat subW = MAX(textWidth, CGRectGetMaxX(cardFrame) - BCCardRightPadding - textLeft);
+            // 副标题不能压到右侧开关：与 heightForTimeSwitchSubtitle 使用同一可用宽度。
+            CGFloat subW = MAX(40.0, textWidth);
             self.subtitleLabel.frame = CGRectMake(textLeft, subTop, subW, subH);
         }
     } else if (self.subtitleLabel.hidden) {

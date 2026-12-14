@@ -45,6 +45,18 @@ static void BCLog(const char *stage) {
     }
 }
 
+/// 每个 Hook 分支只记录一次可观测证据，避免状态栏刷新把日志刷爆。
+static void BCLogOnce(NSString *key, NSString *message) {
+    static NSMutableSet *seen = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ seen = [NSMutableSet set]; });
+    @synchronized (seen) {
+        if ([seen containsObject:key]) return;
+        [seen addObject:key];
+    }
+    BCLog(message.UTF8String);
+}
+
 #pragma mark - 偏好读取
 
 static NSUserDefaults *BCDefaults(void) {
@@ -111,6 +123,7 @@ static BOOL BCTimeFrameValid(CGRect f) {
 @property(nonatomic) NSUInteger writing;
 @property(nonatomic) BOOL styled;
 @property(nonatomic) BOOL textOnlyOverridden;
+@property(nonatomic) BOOL activityGeometryApplied;
 @property(nonatomic) CGPoint center;
 @property(nonatomic) CGRect bounds;
 @property(nonatomic,strong) UIFont *font;
@@ -157,7 +170,9 @@ static BOOL BCTimeInLockScreen(UIView *view) {
 }
 static BOOL BCTimeIsStyled(UILabel *label) {
     BCTimeNativeState *state = BCTimeState(label);
-    return state && state.role == 1 && BCBool(@"Time_Enable", YES) && !BCTimeInLockScreen(label);
+    BOOL styled = state && state.role == 1 && BCBool(@"Time_Enable", YES) && !BCTimeInLockScreen(label);
+    if (styled) BCLogOnce(@"hook7.Time_Enable", @"hook7 Time_Enable: native short time view styled");
+    return styled;
 }
 static UIColor *BCTimeColor(NSString *raw, UIColor *system) {
     if (![raw isKindOfClass:NSString.class] || raw.length == 0) return system;
@@ -398,8 +413,11 @@ static NSAttributedString *BCTimeText(UIColor *color) {
 static void BCTimeLogEffectiveSettings(void) {
     NSMutableDictionary *settings=[NSMutableDictionary dictionary];
     for (NSString *key in @[@"Time_Enable",@"Time_frashsec",@"Time_showlocked",@"Time_showwactivity",
-        @"adaptiveX",@"timeframe",@"timefontstyle",@"timelinespace",@"timeAlignment",@"timecode",
-        @"timelocaleon",@"timelocaletext",@"weekdayenable",@"weekdaysymbols"]) {
+        @"minotaurpointon",@"adaptiveX",@"Time_showlcicon",@"customactivityps",@"aperturebugfix",
+        @"minotaurpoint",@"indicatorpoint",@"indicatoradppos",@"indicatorscale",
+        @"tm_activity_point",@"tm_activity_size",@"timeframe",@"timefontstyle",@"timelinespace",
+        @"timeAlignment",@"timecode",@"lunarcdtype",@"timelocaleon",@"timelocaletext",
+        @"weekdayenable",@"weekdaysymbols"]) {
         id value=[BCDefaults() objectForKey:key];
         if (value) settings[key]=value;
     }
@@ -542,6 +560,10 @@ static void BCTimeRestore(UILabel *label) {
             label.layer.cornerRadius=state.radius;
             label.bounds=state.bounds; label.center=state.center;
         }
+        if (state.activityGeometryApplied) {
+            label.bounds=state.bounds; label.center=state.center;
+            state.activityGeometryApplied=NO;
+        }
         if (state.attributed) label.attributedText=state.attributed; else { label.attributedText=nil; label.text=state.text; }
         state.styled=NO; state.textOnlyOverridden=NO;
         state.diagnostic=nil; state.drawDiagnostic=nil;
@@ -563,6 +585,7 @@ static void BCTimeApplyGeometry(UILabel *label, CGPoint center) {
             colorWithAlphaComponent:MAX(0,MIN(1,BCDouble(@"tm_mode_alpha",0)))];
         if (![label.backgroundColor isEqual:background]) label.backgroundColor=background;
         if (BCBool(@"adaptiveX",NO)) {
+            BCLogOnce(@"hook7.adaptiveX.on", @"hook7 adaptiveX=1: UIKit width/center retained, y/height from timeframe");
             // 0x1a42c: preserve the system width; height/y come from timeframe.
             CGFloat width=CGRectGetWidth(state.bounds);
             CGRect bounds=CGRectMake(0,0,width,frame.size.height);
@@ -570,6 +593,7 @@ static void BCTimeApplyGeometry(UILabel *label, CGPoint center) {
             if (!CGRectEqualToRect(label.bounds,bounds)) label.bounds=bounds;
             if (!CGPointEqualToPoint(label.center,adaptedCenter)) label.center=adaptedCenter;
         } else {
+            BCLogOnce(@"hook7.adaptiveX.off", @"hook7 adaptiveX=0: native label uses manual timeframe frame");
             // 0x1a3a0: the receiver is the native label, not its parent (Unicorn trace).
             if (!CGRectEqualToRect(label.frame,frame)) label.frame=frame;
         }
@@ -637,12 +661,53 @@ static void BCTimeApply(UILabel *label) {
 static char BCIndicatorStateKey;
 static char BCMinotaurStateKey;
 
+static NSHashTable *BCIndicatorViews;
+static NSHashTable *BCMinotaurViews;
 @interface BCAuxState : NSObject
 @property(nonatomic) NSUInteger writing;
-@property BOOL applied;
+@property(nonatomic) BOOL applied;
+@property(nonatomic) NSInteger kind;
+@property(nonatomic) CGPoint systemCenter;
+@property(nonatomic) CGRect systemBounds;
+@property(nonatomic) CGAffineTransform systemTransform;
 @end
 @implementation BCAuxState
 @end
+
+// icontype is ADDED BY THE REFERENCE TWEAK (0xE8E4/0xE934), not a UIKit API.
+// Keep our tag private: do not depend on NiceBarX being installed or register its selectors.
+static void BCBindIndicator(id object) {
+    Class nativeClass=NSClassFromString(@"_UIStatusBarImageView");
+    if (!nativeClass || ![object isKindOfClass:nativeClass]) return;
+    UIView *view=object;
+    BCAuxState *aux=objc_getAssociatedObject(view,&BCIndicatorStateKey);
+    if (!aux) {
+        aux=[BCAuxState new]; aux.kind=2;
+        aux.systemCenter=view.center; aux.systemBounds=view.bounds;
+        aux.systemTransform=view.transform;
+        objc_setAssociatedObject(view,&BCIndicatorStateKey,aux,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!BCIndicatorViews) BCIndicatorViews=[NSHashTable weakObjectsHashTable];
+        [BCIndicatorViews addObject:view];
+        BCLogOnce(@"hook7.Time_showlcicon.bound", @"hook7 Time_showlcicon: native indicator views tagged from status-bar item getters");
+        if (BCBool(@"Time_Enable",YES) && BCBool(@"Time_showlcicon",NO)) view.center=aux.systemCenter;
+    }
+}
+
+static void BCBindStatusBarIndicators(id bar) {
+    SEL itemsSel=NSSelectorFromString(@"items");
+    if (![bar respondsToSelector:itemsSel]) return;
+    id items=[bar performSelector:itemsSel];
+    if (![items isKindOfClass:NSDictionary.class]) return;
+    for (id item in [items allValues]) {
+        // The original enumeration (0x49058..0x49364) tags the indicator image,
+        // prominent image and emphasized image with type 2. No radio/battery views.
+        if (![NSStringFromClass([item class]) hasPrefix:@"_UIStatusBarIndicator"]) continue;
+        for (NSString *name in @[@"imageView",@"prominentImageView",@"emphasizedImageView"]) {
+            SEL getter=NSSelectorFromString(name);
+            if ([item respondsToSelector:getter]) BCBindIndicator([item performSelector:getter]);
+        }
+    }
+}
 
 static BOOL BCSystemUILocked(void) {
     Class ui = NSClassFromString(@"UIApplication");
@@ -681,6 +746,7 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
 }
 - (void)registerStatusBar:(id)bar {
     if (bar) [_bars addObject:bar];
+    BCBindStatusBarIndicators(bar);
     id item=[self timeItem:bar];
     for (NSString *name in @[@"shortTimeView",@"pillTimeView"]) {
         SEL sel=NSSelectorFromString(name);
@@ -699,6 +765,7 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
     _refreshing=YES;
     @try {
         BOOL seconds=BCBool(@"Time_Enable",YES)&&BCBool(@"Time_frashsec",NO);
+        if (seconds) BCLogOnce(@"hook7.Time_frashsec.on", @"hook7 Time_frashsec=1: 1s refresh timer armed");
         if (!seconds) { [self.timer invalidate]; self.timer=nil; }
         else if (!self.timer) {
             __weak typeof(self) weakSelf=self;
@@ -714,21 +781,33 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
             if (state.role==1) BCTimeApply(label);
             else if (state.textOnlyOverridden && (state.role!=2 || !BCBool(@"Time_Enable",YES) || !BCBool(@"Time_showwactivity",NO))) BCTimeRestore(label);
             if (state.role==2 && BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showwactivity",NO)) {
+                BCLogOnce(@"hook7.Time_showwactivity", @"hook7 Time_showwactivity=1: pill time label overridden");
                 state.writing++;
                 @try {
                     label.text=BCTimeText(state.color).string; state.textOnlyOverridden=YES;
                     // 原包 0x63E54：活动视图时间开启且 customactivityps 时用自定义位置/尺寸。
                     if (BCBool(@"customactivityps",NO)) {
+                        BCLogOnce(@"hook7.customactivityps", @"hook7 customactivityps=1: activity pill frame from tm_activity_point/size");
                         CGPoint p=BCAuxPoint(@"tm_activity_point",CGPointMake(25,5));
                         CGPoint s=BCAuxPoint(@"tm_activity_size",CGPointMake(10,10));
                         CGRect f=CGRectMake(p.x,p.y,MAX(0,s.x),MAX(0,s.y));
-                        if (BCTimeFrameValid(f) && !CGRectEqualToRect(label.frame,f)) label.frame=f;
+                        if (BCTimeFrameValid(f)) {
+                            if (!state.activityGeometryApplied) {
+                                state.bounds=label.bounds; state.center=label.center;
+                                state.activityGeometryApplied=YES;
+                            }
+                            if (!CGRectEqualToRect(label.frame,f)) label.frame=f;
+                        }
+                    } else if (state.activityGeometryApplied) {
+                        label.bounds=state.bounds; label.center=state.center;
+                        state.activityGeometryApplied=NO;
                     }
                 }
                 @finally { state.writing--; }
             }
         }
         if (BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showlocked",NO)) {
+            BCLogOnce(@"hook7.Time_showlocked", @"hook7 Time_showlocked=1: lock-screen carrier label branch reached");
             for (UIView *bar in _bars.allObjects) {
                 if (!BCTimeInLockScreen(bar)) continue;
                 Class cls=NSClassFromString(@"_UIStatusBarCellularCondensedItem");
@@ -750,6 +829,15 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
     } @finally { _refreshing=NO; }
 }
 - (void)refreshNativeStatusBars {
+    // Replay the last UIKit inputs, not already-adjusted centers: no offset accumulation.
+    for (UIView *view in BCIndicatorViews.allObjects) {
+        BCAuxState *aux=objc_getAssociatedObject(view,&BCIndicatorStateKey);
+        if (aux && !aux.writing) view.center=aux.systemCenter;
+    }
+    for (UIView *view in BCMinotaurViews.allObjects) {
+        BCAuxState *aux=objc_getAssociatedObject(view,&BCMinotaurStateKey);
+        if (aux && !aux.writing) view.center=aux.systemCenter;
+    }
     for (UILabel *label in BCTimeLabels.allObjects) if (!BCTimeIsStyled(label)) BCTimeRestore(label);
     for (id bar in _bars.allObjects) {
         SEL getter=NSSelectorFromString(@"currentData");
@@ -854,66 +942,83 @@ static CGPoint BCStatusBarTouchBegin;
 - (void)didMoveToWindow { %orig; if (BCTimeState((UILabel *)self)) [[BCTimeManager shared] scheduleRefresh]; }
 %end
 
-// 系统图标：原包只接管 icontype==2（定位类）且 Time_showlcicon 开启的原生图标。
-// 通过 runtime 读取私有 icontype，避免依赖私有头文件；其余图标一律走原始实现。
-// 默认开关关闭，定位图标完全由 UIKit 管理。
+// The reference adds icontype itself; our private tag is bound to native item views.
+// No copied images, cross-parent movement or forced visibility.
 %hook _UIStatusBarImageView
 static NSInteger BCIIconType(id view) {
-    SEL sel=NSSelectorFromString(@"icontype");
-    if (![view respondsToSelector:sel]) return -1;
-    NSInteger value=-1;
-    @try { value=((NSInteger (*)(id,SEL))objc_msgSend)(view,sel); } @catch (__unused NSException *e) {}
-    return value;
+    BCAuxState *aux=objc_getAssociatedObject(view,&BCIndicatorStateKey);
+    return aux ? aux.kind : -1;
 }
 - (void)setCenter:(CGPoint)center {
+    BCAuxState *aux=objc_getAssociatedObject(self,&BCIndicatorStateKey);
+    if (!aux || aux.writing) { %orig; return; }
+    aux.systemCenter=center;
+    UIView *view=(UIView *)self;
     if (BCBool(@"Time_Enable",YES) && BCBool(@"Time_showlcicon",NO) && BCIIconType(self)==2) {
-        BCAuxState *aux=objc_getAssociatedObject(self,&BCIndicatorStateKey);
-        if (!aux) { aux=[BCAuxState new]; objc_setAssociatedObject(self,&BCIndicatorStateKey,aux,OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-        CGPoint target=BCBool(@"adaptiveX",NO)
-            ? CGPointMake(center.x+BCAuxPoint(@"indicatoradppos",CGPointMake(0,20)).x,
-                          center.y+BCAuxPoint(@"indicatoradppos",CGPointMake(0,20)).y)
-            : BCAuxPoint(@"indicatorpoint",CGPointMake(70,20));
+        BOOL adaptive=BCBool(@"adaptiveX",NO);
+        CGPoint p=adaptive ? BCAuxPoint(@"indicatoradppos",CGPointMake(0,20))
+                           : BCAuxPoint(@"indicatorpoint",CGPointMake(70,20));
+        // Original ARM64 trace 0x164C0: adaptive adds X only; Y is absolute.
+        CGPoint target=CGPointMake(adaptive ? center.x+p.x : p.x,p.y);
+        CGRect scale=BCTimeReadIconScale(BCDefaults());
+        CGFloat factor=scale.size.width/100.0;
+        CGRect bounds=aux.systemBounds;
+        bounds.size.width*=scale.origin.x*factor;
+        bounds.size.height*=scale.origin.y*factor;
         aux.writing++;
-        @try { %orig(target); } @finally { aux.writing--; }
+        @try {
+            // 0x16004 enforces identity/aspect-fit; 0x164C0 sizes the native view.
+            if (!CGAffineTransformIsIdentity(view.transform)) view.transform=CGAffineTransformIdentity;
+            view.contentMode=UIViewContentModeScaleAspectFit;
+            if (BCTimeFrameValid(bounds) && !CGRectEqualToRect(view.bounds,bounds)) view.bounds=bounds;
+            %orig(target);
+        } @finally { aux.writing--; }
         aux.applied=YES;
-        NSString *msg=[NSString stringWithFormat:@"sys icon setCenter: type=%ld req=%@ -> %@",
-            (long)BCIIconType(self),NSStringFromCGPoint(center),NSStringFromCGPoint(target)];
-        BCLog(msg.UTF8String);
+        BCLogOnce(@"hook7.Time_showlcicon.center", @"hook7 Time_showlcicon=1: icontype=2 setCenter branch reached");
         return;
+    }
+    if (aux.applied) {
+        aux.writing++;
+        @try { view.bounds=aux.systemBounds; view.transform=aux.systemTransform; }
+        @finally { aux.writing--; }
+        aux.applied=NO;
     }
     %orig;
 }
 - (void)setTransform:(CGAffineTransform)t {
+    BCAuxState *aux=objc_getAssociatedObject(self,&BCIndicatorStateKey);
+    if (!aux || aux.writing) { %orig; return; }
+    aux.systemTransform=t;
     if (BCBool(@"Time_Enable",YES) && BCBool(@"Time_showlcicon",NO) && BCIIconType(self)==2) {
-        CGRect scale=BCTimeReadIconScale(BCDefaults());
-        CGFloat percent=scale.size.width;
-        CGFloat sx=scale.origin.x>0?scale.origin.x:1, sy=scale.origin.y>0?scale.origin.y:1;
-        CGFloat factor=(isfinite(percent)&&percent>0)?percent/100.0:1.0;
-        CGAffineTransform target=CGAffineTransformScale(CGAffineTransformIdentity,factor*sx,factor*sy);
-        BCAuxState *aux=objc_getAssociatedObject(self,&BCIndicatorStateKey);
-        aux.writing++;
-        @try { %orig(target); } @finally { aux.writing--; }
+        BCLogOnce(@"hook7.Time_showlcicon.scale", @"hook7 Time_showlcicon=1: native bounds scaling, identity transform");
+        %orig(CGAffineTransformIdentity);
         return;
     }
     %orig;
 }
 %end
 
-// 铃铛（第三方 Minotaur）：原包 0xD074，minotaurpointon && Time_Enable && !isUILocked。
-// 只 hook 明确的 MIItemView，不触碰任何系统状态栏图标。
+// Minotaur is an optional third-party class. Retain system center for live restore.
 %hook MIItemView
 - (void)setCenter:(CGPoint)center {
+    BCAuxState *aux=objc_getAssociatedObject(self,&BCMinotaurStateKey);
+    if (aux.writing) { %orig; return; }
+    if (!aux) {
+        aux=[BCAuxState new];
+        objc_setAssociatedObject(self,&BCMinotaurStateKey,aux,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!BCMinotaurViews) BCMinotaurViews=[NSHashTable weakObjectsHashTable];
+        [BCMinotaurViews addObject:self];
+    }
+    aux.systemCenter=center;
     if (BCBool(@"Time_Enable",YES) && BCBool(@"minotaurpointon",NO) && !BCSystemUILocked()) {
         CGPoint target=BCAuxPoint(@"minotaurpoint",CGPointMake(40,40));
-        BCAuxState *aux=objc_getAssociatedObject(self,&BCMinotaurStateKey);
-        if (!aux) { aux=[BCAuxState new]; objc_setAssociatedObject(self,&BCMinotaurStateKey,aux,OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         aux.writing++;
         @try { %orig(target); } @finally { aux.writing--; }
         aux.applied=YES;
-        NSString *msg=[NSString stringWithFormat:@"minotaur setCenter: %@ -> %@",NSStringFromCGPoint(center),NSStringFromCGPoint(target)];
-        BCLog(msg.UTF8String);
+        BCLogOnce(@"hook7.minotaurpointon", @"hook7 minotaurpointon=1: MIItemView setCenter branch reached");
         return;
     }
+    aux.applied=NO;
     %orig;
 }
 %end

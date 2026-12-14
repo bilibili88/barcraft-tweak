@@ -1619,11 +1619,15 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         case BCPaneRowStyleInfoLeft:
         case BCPaneRowStyleButton:
             return 44.0;
-        case BCPaneRowStyleSlider:
+        case BCPaneRowStyleSlider: {
+            NSString *mode = row.extras[@"bcSliderMode"];
+            if ([mode isEqualToString:@"xy"]) return 96.0;
+            if ([mode isEqualToString:@"ratio"]) return 76.0;
             if ([row.extras[@"bcReferenceTimeSlider"] boolValue]) {
                 return ceil(5+[UIFont systemFontOfSize:12].lineHeight+5+20+2+5);
             }
             return 78.0;
+        }
         case BCPaneRowStyleCode: {
             CGFloat width = CGRectGetWidth(tableView.bounds);
             if (width < 1.0) width = [UIScreen mainScreen].bounds.size.width;
@@ -1729,6 +1733,52 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         NSString *rightSymbol = row.extras[@"rightSymbol"];
         if (leftSymbol.length == 0 && row.extras[@"directional"] == nil) leftSymbol = @"-";
         if (rightSymbol.length == 0 && row.extras[@"directional"] == nil) rightSymbol = @"+";
+        NSString *sliderMode = row.extras[@"bcSliderMode"];
+        NSUserDefaults *sliderDefaults = [self defaultsForRow:row];
+        NSString *compositeKey = row.extras[@"bcCompositeKey"];
+        NSInteger cellTag = [self tagForIndexPath:indexPath];
+        BCPaneSection *sliderSectionForCell = [self sectionAtIndex:indexPath.section];
+        BOOL firstForCell = (indexPath.row == 0);
+        BOOL lastForCell = (sliderSectionForCell == nil) ||
+                           (indexPath.row >= (NSInteger)sliderSectionForCell.rows.count - 1);
+
+        if ([sliderMode isEqualToString:@"xy"]) {
+            CGPoint p = CGPointMake([BCTimeCompositeValue(sliderDefaults, compositeKey, @"x") doubleValue],
+                                    [BCTimeCompositeValue(sliderDefaults, compositeKey, @"y") doubleValue]);
+            [sliderCell applyXYTitle:row.label
+                               point:p
+                                 min:min
+                                 max:max
+                                step:step
+                      leftSymbolOne:leftSymbol
+                     rightSymbolOne:rightSymbol
+                      leftSymbolTwo:row.extras[@"leftSymbol2"]
+                     rightSymbolTwo:row.extras[@"rightSymbol2"]
+                              target:self
+                              action:@selector(sliderCellChanged:)
+                                 tag:cellTag];
+            [sliderCell setCardRoundsTop:firstForCell bottom:lastForCell];
+            [sliderCell setShowsSeparator:!lastForCell];
+            return sliderCell;
+        }
+        if ([sliderMode isEqualToString:@"ratio"]) {
+            CGFloat scale = [BCTimeCompositeValue(sliderDefaults, compositeKey, @"scale") doubleValue];
+            NSString *ratio = BCTimeCompositeValue(sliderDefaults, compositeKey, @"ratio");
+            [sliderCell applyRatioValue:scale
+                                  ratio:ratio
+                                    min:min
+                                    max:max
+                                   step:step
+                                 detail:row.detail
+                                 target:self
+                                 action:@selector(sliderCellChanged:)
+                            textAction:@selector(ratioTextChanged:)
+                                   tag:cellTag];
+            [sliderCell setCardRoundsTop:firstForCell bottom:lastForCell];
+            [sliderCell setShowsSeparator:!lastForCell];
+            return sliderCell;
+        }
+
         [sliderCell applyTitle:row.label
                          value:[[self storedValueForRow:row] doubleValue]
                            min:min
@@ -1738,7 +1788,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
                   rightSymbol:rightSymbol
                         target:self
                         action:@selector(sliderCellChanged:)
-                           tag:[self tagForIndexPath:indexPath]];
+                           tag:cellTag];
 
         // 7 个滑块行连成一张卡片：首尾圆角衔接。
         // 全局统一：每个非末行之间都画一条淡灰细线（和图二参考线一致），
@@ -1850,7 +1900,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         UITextField *field = [[UITextField alloc] initWithFrame:CGRectZero];
         field.tag = [self tagForIndexPath:indexPath];
         field.text = [self stringForRow:row];
-        field.placeholder = row.defaultValue != nil ? [row.defaultValue description] : @"";
+        NSString *placeholder = row.extras[@"bcPlaceholder"];
+        field.placeholder = placeholder.length ? placeholder :
+                            (row.defaultValue != nil ? [row.defaultValue description] : @"");
         field.textAlignment = NSTextAlignmentRight;
         field.font = [UIFont systemFontOfSize:15.0];
         field.textColor = [UIColor secondaryLabelColor];
@@ -1946,6 +1998,23 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         // reloadData 与 present 放同一帧会互相打断，下一轮主队列再弹保证稳定出现
         dispatch_async(dispatch_get_main_queue(), ^{
             [self presentViewController:alert animated:YES completion:nil];
+        });
+    }
+
+    // 原包 ADAPTIVE_X_CODE_TIP：开启水平自动适应时的单次「提示 / 确定」弹窗。
+    NSString *adaptiveMessage = row.extras[@"bcAlertMessage"];
+    if (sender.isOn && adaptiveMessage.length > 0) {
+        NSString *title = row.extras[@"bcAlertTitle"] ?: @"提示";
+        NSString *button = row.extras[@"bcAlertButton"] ?: @"确定";
+        UIAlertController *adaptiveAlert =
+            [UIAlertController alertControllerWithTitle:title
+                                                message:adaptiveMessage
+                                         preferredStyle:UIAlertControllerStyleAlert];
+        [adaptiveAlert addAction:[UIAlertAction actionWithTitle:button
+                                                          style:UIAlertActionStyleDefault
+                                                        handler:nil]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self presentViewController:adaptiveAlert animated:YES completion:nil];
         });
     }
 }
@@ -2101,16 +2170,44 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if (row == nil || row.key.length == 0) return;
     NSUserDefaults *d = [self defaultsForRow:row];
     NSString *component = row.extras[@"bcTimeFrameComponent"];
-    NSString *compositeKey=row.extras[@"bcCompositeKey"];
-    NSString *compositeComponent=row.extras[@"bcCompositeComponent"];
-    if (component.length) {
+    NSString *compositeKey = row.extras[@"bcCompositeKey"];
+    NSString *compositeComponent = row.extras[@"bcCompositeComponent"];
+    NSString *sliderMode = row.extras[@"bcSliderMode"];
+    NSString *writeDescription = nil;
+
+    if ([sliderMode isEqualToString:@"xy"]) {
+        NSString *part = sender.componentIndex == 2 ? @"y" : @"x";
+        CGFloat value = sender.componentIndex == 2 ? sender.currentPoint.y : sender.currentPoint.x;
+        if (!BCTimeWriteComposite(d, compositeKey, part, @(value))) return;
+        writeDescription = [NSString stringWithFormat:@"%@.%@=%.1f", compositeKey, part, value];
+    } else if ([sliderMode isEqualToString:@"ratio"]) {
+        if (!BCTimeWriteComposite(d, compositeKey, @"scale", @(sender.currentValue))) return;
+        writeDescription = [NSString stringWithFormat:@"%@.scale=%.1f", compositeKey, sender.currentValue];
+    } else if (component.length) {
         if (!BCTimeWriteFrameComponent(d, component, sender.currentValue)) return;
+        writeDescription = [NSString stringWithFormat:@"%@=%.1f", row.key, sender.currentValue];
     } else if (compositeKey.length && compositeComponent.length) {
-        if (!BCTimeWriteComposite(d,compositeKey,compositeComponent,@(sender.currentValue))) return;
-    } else [d setObject:@(sender.currentValue) forKey:row.key];
-    NSLog(@"BarCraft slider write: key=%@ value=%.1f suite=%@", row.key, sender.currentValue, row.suite);
+        if (!BCTimeWriteComposite(d, compositeKey, compositeComponent, @(sender.currentValue))) return;
+        writeDescription = [NSString stringWithFormat:@"%@.%@=%.1f", compositeKey, compositeComponent, sender.currentValue];
+    } else {
+        [d setObject:@(sender.currentValue) forKey:row.key];
+        writeDescription = [NSString stringWithFormat:@"%@=%.1f", row.key, sender.currentValue];
+    }
+    NSLog(@"BarCraft slider write: %@ suite=%@", writeDescription, row.suite);
     [d synchronize];
     // 本项目使用同 suite + Darwin 通知传递实时值。
+    BCPostPrefsChanged();
+}
+
+- (void)ratioTextChanged:(BCSliderCell *)sender {
+    BCPaneRow *row = [self rowForTag:sender.tag];
+    if (row == nil || row.key.length == 0) return;
+    NSUserDefaults *d = [self defaultsForRow:row];
+    NSString *compositeKey = row.extras[@"bcCompositeKey"];
+    NSString *ratio = [sender.ratioText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!BCTimeWriteComposite(d, compositeKey, @"ratio", ratio ?: @"")) return;
+    NSLog(@"BarCraft ratio write: %@.ratio=%@ suite=%@", compositeKey, ratio, row.suite);
+    [d synchronize];
     BCPostPrefsChanged();
 }
 

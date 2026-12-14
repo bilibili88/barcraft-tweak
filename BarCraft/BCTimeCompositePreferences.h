@@ -32,14 +32,14 @@ static inline CGRect BCTimeReadIconScale(NSUserDefaults *defaults) {
 static inline NSString *BCTimeCompositeDefault(NSString *key) {
     // Values mirror the reference package's specifier defaults, not inferred geometry.
     return @{@"minotaurpoint":@"{40,40}",@"indicatorpoint":@"{70,20}",
-        @"indicatoradppos":@"{0,20}",@"indicatorscale":@"{{1,1},{50,0}}",
+        @"indicatoradppos":@"{0,20}",@"indicatorscale":@"{{1.0,1.0},{50,0}}",
         @"tm_activity_point":@"{25,5}",@"tm_activity_size":@"{10,10}"}[key];
 }
 static inline id BCTimeCompositeValue(NSUserDefaults *defaults, NSString *key, NSString *component) {
     if ([key isEqualToString:@"indicatorscale"]) {
         CGRect f=BCTimeReadIconScale(defaults);
         if ([component isEqualToString:@"scale"]) return @(f.size.width);
-        if ([component isEqualToString:@"ratio"]) return [NSString stringWithFormat:@"%g:%g",f.origin.x,f.origin.y];
+        if ([component isEqualToString:@"ratio"]) return [NSString stringWithFormat:@"%.1f:%.1f",f.origin.x,f.origin.y];
         return nil;
     }
     CGPoint fallback=CGPointFromString(BCTimeCompositeDefault(key) ?: @"{0,0}");
