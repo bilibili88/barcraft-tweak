@@ -796,7 +796,7 @@ static void BCIApply(UIView *view) {
             // "天气app里该显示却没显示" 到底是系统行为还是接管残留。
             if (active && view.window && !view.window.hidden && BCOwningBar(view)) {
                 UIImageView *diagIV = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
-                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f window=%d build=1.6.99",
+                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f window=%d build=1.7.0",
                     view, s.locationRole ?: @"?",
                     NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
                     NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
@@ -1075,17 +1075,28 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
     }
     // v1.6.96: 纯原版几何 —— BCILocationTarget 按原包公式出 bar 坐标。
     // 移除 v1.6.94 自创的锁定应用/捕获, 用户要求与原版行为完全一致。
-    CGPoint target = [parent convertPoint:BCILocationTarget(s, base) fromView:bar];
+    CGPoint target = BCILocationTarget(s, base);
+    // v1.7.0: X 钳制。hook70 实证: 原版 X=-200/Y=154.2/比例18.8% 图标在屏内,
+    // 而我们同样输入算出 x=-111 甩出屏幕左缘。原包 getindicatoricon: 路径
+    // 反汇编抓到 x0.01 百分比常量, 说明原包点值参与缩放, 不会出屏; 在精确
+    // 缩放公式还原前, 先把图标中心钳制在 bar 可见带内 —— 已校准位置
+    // (0..428) 完全不受影响, 只有出屏输入被拉回边缘。
+    CGFloat barWidth = bar.bounds.size.width;
+    if (barWidth > 0 && isfinite(barWidth)) {
+        if (target.x < 0) target.x = 0;
+        else if (target.x > barWidth) target.x = barWidth;
+    }
+    CGPoint targetWin = [parent convertPoint:target fromView:bar];
     // v1.6.95 跑飞兜底保留: 滑块事件后 0.6s 内豁免(绝对坐标大跳合法);
     // 其余时间偏离上次输出 >400pt(超出滑块量程的跳变)视为污染, 保持原位。
     if (!s.selected && s.hasOutput) {
         BOOL sliderMoving = [NSDate date].timeIntervalSince1970 - BCLastPrefsChangeAt < 0.6;
-        CGFloat ddx = target.x - s.lastOutput.x, ddy = target.y - s.lastOutput.y;
+        CGFloat ddx = targetWin.x - s.lastOutput.x, ddy = targetWin.y - s.lastOutput.y;
         if (!sliderMoving && ddx * ddx + ddy * ddy > 400.0 * 400.0) {
-            target = isfinite(s.lastOutput.x) && isfinite(s.lastOutput.y) ? s.lastOutput : native;
+            targetWin = isfinite(s.lastOutput.x) && isfinite(s.lastOutput.y) ? s.lastOutput : native;
         }
     }
-    return isfinite(target.x) && isfinite(target.y) ? target : native;
+    return isfinite(targetWin.x) && isfinite(targetWin.y) ? targetWin : native;
 }
 static CGFloat BCILocationSide(BOOL *customSize) {
     NSDictionary *item = BCILocationItem();
@@ -1409,7 +1420,7 @@ static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
         else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
         if (active && view.window && !view.window.hidden) {
             CGSize spec = BCILocationScale();
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.6.99",
+            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.0",
                 view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
                 NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
                 spec.width, spec.height, s.nativeAnchor.x, s.nativeAnchor.y, s.hasNativeAnchor,
@@ -2622,7 +2633,7 @@ static void BCRegisterPrefsObserver(void) {
 }
 
 %ctor {
-    BCLog("hook build: 1.6.99 global good native size + basefix diag (zero-size zombie instances now render; version fingerprint in location diags); dylib loaded");
+    BCLog("hook build: 1.7.0 bar-width X clamp + prefs dialogs port (X=-200 no longer flung offscreen; original alert+respring prompts); dylib loaded");
     BCRegisterPrefsObserver();
     // 启动定时管理器：_UIStatusBar 出现后会注册进来，由定时器统一刷新时间
     (void)[BCTimeManager shared];
