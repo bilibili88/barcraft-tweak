@@ -798,8 +798,36 @@
 			</array>
 		</dict>
 		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
 			<key>bcStyle</key>
 			<string>code</string>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>(text=HH:mm,size=19,weight=7)</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>timecode</string>
+			<key>label</key>
+			<string>时间代码</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
+			<key>bcSkipSave</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>buttons</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -812,14 +840,8 @@
 				<string>视频教程</string>
 				<string>通用图标</string>
 			</array>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string>(text=HH:mm,size=19,weight=7)</string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timecode</string>
+			<string>bc.timecodebuttons</string>
 			<key>label</key>
 			<string>时间代码</string>
 		</dict>
@@ -1646,8 +1668,36 @@
 			</array>
 		</dict>
 		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
 			<key>bcStyle</key>
 			<string>code</string>
+			<key>bcVisibleWhenKey</key>
+			<string>Time_Enable</string>
+			<key>bcVisibleWhenValue</key>
+			<true/>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>(text=HH:mm,size=19,weight=7)</string>
+			<key>defaults</key>
+			<string>com.research.barcraft.prefs</string>
+			<key>key</key>
+			<string>timecode</string>
+			<key>label</key>
+			<string>时间代码</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
+			<key>bcSkipSave</key>
+			<true/>
+			<key>bcStyle</key>
+			<string>buttons</string>
 			<key>bcVisibleWhenKey</key>
 			<string>Time_Enable</string>
 			<key>bcVisibleWhenValue</key>
@@ -1660,14 +1710,8 @@
 				<string>视频教程</string>
 				<string>通用图标</string>
 			</array>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string>(text=HH:mm,size=19,weight=7)</string>
-			<key>defaults</key>
-			<string>com.research.barcraft.prefs</string>
 			<key>key</key>
-			<string>timecode</string>
+			<string>bc.timecodebuttons</string>
 			<key>label</key>
 			<string>时间代码</string>
 		</dict>

@@ -86,6 +86,9 @@
            action:(SEL)action
               tag:(NSInteger)tag {
     self.currentCode = code ?: @"";
+    // 原版版式（图3）：时间代码独立卡片，按钮组在另一张卡片（code 传 nil）。
+    BOOL buttonsOnly = (code == nil);
+    _textView.hidden = buttonsOnly;
     if (![_textView.text isEqualToString:self.currentCode]) {
         _textView.text = self.currentCode;
     }
@@ -162,6 +165,12 @@
     CGFloat textW = cardW - BCCardInnerPadding * 2.0;
     if (textW < 60.0) textW = 60.0;
 
+    CGFloat buttonsH = 84.0;
+    if (code == nil) {
+        // 原版版式：纯按钮卡片（时间代码按钮组独立板块）。
+        return buttonsH + 24.0;
+    }
+
     NSString *text = code.length > 0 ? code : @" ";
     CGRect bounds = [text boundingRectWithSize:CGSizeMake(textW, CGFLOAT_MAX)
                                        options:NSStringDrawingUsesLineFragmentOrigin
@@ -170,8 +179,8 @@
     CGFloat textH = ceil(bounds.size.height) + 8.0;
     if (textH < 60.0) textH = 60.0;
 
-    // 按钮区：两行按钮 + 间距，加上下内边距
-    return textH + 16.0 + 84.0 + 12.0;
+    // 原版：时间代码卡片不再内嵌按钮，代码文本独立撑高。
+    return textH + 24.0;
 }
 
 - (void)prepareForReuse {
@@ -194,12 +203,16 @@
     self.cardView.layer.cornerRadius = BCCardCornerRadius;
 
     CGFloat pad = BCCardInnerPadding;
+    BOOL buttonsOnly = _textView.hidden;
     CGFloat buttonsH = 84.0;
-    self.textView.frame = CGRectMake(card.origin.x + pad, 8.0,
-                                     CGRectGetWidth(card) - pad * 2.0,
-                                     height - buttonsH - 16.0);
+    if (!buttonsOnly) {
+        // 原版：代码卡片只有代码文本，无按钮区。
+        self.textView.frame = CGRectMake(card.origin.x + pad, 12.0,
+                                         CGRectGetWidth(card) - pad * 2.0,
+                                         height - 24.0);
+    }
     self.buttonArea.frame = CGRectMake(card.origin.x + pad,
-                                       height - buttonsH - 6.0,
+                                       buttonsOnly ? 12.0 : height - buttonsH - 12.0,
                                        CGRectGetWidth(card) - pad * 2.0,
                                        buttonsH);
 

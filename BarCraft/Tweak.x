@@ -593,9 +593,16 @@ static void BCTimeApplyGeometry(UILabel *label, CGPoint center) {
             if (!CGRectEqualToRect(label.bounds,bounds)) label.bounds=bounds;
             if (!CGPointEqualToPoint(label.center,adaptedCenter)) label.center=adaptedCenter;
         } else {
-            BCLogOnce(@"hook7.adaptiveX.off", @"hook7 adaptiveX=0: native label uses manual timeframe frame");
-            // 0x1a3a0: the receiver is the native label, not its parent (Unicorn trace).
-            if (!CGRectEqualToRect(label.frame,frame)) label.frame=frame;
+            BCLogOnce(@"hook7.adaptiveX.off", @"hook7 adaptiveX=0: manual timeframe via bounds+center");
+            // hook84/85/86 证据：手动模式下 setFrame 大幅偏离系统期望会触发系统把
+            // time item 摘出视图树（no-window 占 41%），而 adaptive 的
+            // setBounds+setCenter 路径从不触发摘除（0x1a42c 同路径）。
+            // 这里保持原包手动几何语义（x/y/宽/高全部来自 timeframe），只换写入路径。
+            CGRect bounds=CGRectMake(0,0,frame.size.width,frame.size.height);
+            CGPoint manualCenter=CGPointMake(frame.origin.x+frame.size.width*0.5,
+                                             frame.origin.y+frame.size.height*0.5);
+            if (!CGRectEqualToRect(label.bounds,bounds)) label.bounds=bounds;
+            if (!CGPointEqualToPoint(label.center,manualCenter)) label.center=manualCenter;
         }
     } @finally { state.writing--; }
 }

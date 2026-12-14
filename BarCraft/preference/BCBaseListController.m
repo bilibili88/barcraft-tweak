@@ -1645,7 +1645,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         case BCPaneRowStyleCode: {
             CGFloat width = CGRectGetWidth(tableView.bounds);
             if (width < 1.0) width = [UIScreen mainScreen].bounds.size.width;
-            NSString *code = [self stringForRow:row];
+            // bcStyle=buttons 为纯按钮卡：code 传 nil 走 buttonsOnly 布局
+            BOOL buttonsOnly = [row.extras[@"bcStyle"] isEqualToString:@"buttons"];
+            NSString *code = buttonsOnly ? nil : [self stringForRow:row];
             return [BCCodeCell heightForCode:code width:width];
         }
         case BCPaneRowStyleCard:
@@ -1834,7 +1836,9 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
         BCCodeCell *codeCell = [tableView dequeueReusableCellWithIdentifier:@"BCCodeCell"
                                                                forIndexPath:indexPath];
         NSArray *titles = row.extras[@"buttons"];
-        [codeCell applyCode:[self stringForRow:row]
+        // bcStyle=buttons 为纯按钮卡：code 传 nil 隐藏文本框，只保留按钮组
+        BOOL buttonsOnly = [row.extras[@"bcStyle"] isEqualToString:@"buttons"];
+        [codeCell applyCode:(buttonsOnly ? nil : [self stringForRow:row])
                      titles:titles
                      actions:nil
                      target:self
@@ -2275,7 +2279,8 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
     if ([sender isKindOfClass:[BCCodeCell class]]) {
         BCCodeCell *cell = (BCCodeCell *)sender;
         BCPaneRow *row = [self rowForTag:cell.cellTag];
-        if (row != nil && row.key.length > 0) {
+        // 纯按钮卡（bcSkipSave）无代码可存，避免把空串写进虚拟键
+        if (row != nil && row.key.length > 0 && row.extras[@"bcSkipSave"] == nil) {
             NSUserDefaults *defaults = [self defaultsForRow:row];
             [defaults setObject:(cell.currentCode ?: @"") forKey:row.key];
             [defaults synchronize];
@@ -2517,7 +2522,7 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
             // Composite rows only define a virtual key for cell layout. Writing the
             // component value back to it would corrupt preferences; the real backing
             // key was already updated by sliderCellChanged:/textFieldChanged:.
-            if (row.extras[@"bcTimeFrameComponent"] || row.extras[@"bcCompositeKey"]) continue;
+            if (row.extras[@"bcTimeFrameComponent"] || row.extras[@"bcCompositeKey"] || row.extras[@"bcSkipSave"]) continue;
             id value = [self storedValueForRow:row];
             if (value != nil) {
                 [defaults setObject:value forKey:row.key];

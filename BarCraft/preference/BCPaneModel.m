@@ -19,6 +19,9 @@
     if ([style isEqualToString:@"button"]) return BCPaneRowStyleButton;
     if ([style isEqualToString:@"slider"]) return BCPaneRowStyleSlider;
     if ([style isEqualToString:@"code"]) return BCPaneRowStyleCode;
+    // 纯按钮卡（时间代码板块拆分）：按钮组独立成行，复用 Code 行渲染，
+    // 由 BCBaseListController 按 bcStyle==buttons 传 nil code 走 buttonsOnly 布局。
+    if ([style isEqualToString:@"buttons"]) return BCPaneRowStyleCode;
 
     // 按钮行默认按居中蓝字渲染
     if ([dict[@"cell"] isEqualToString:@"PSButtonCell"]) return BCPaneRowStyleButton;
@@ -53,7 +56,7 @@
             [key isEqualToString:@"bcChild"] || [key isEqualToString:@"controller"] ||
             [key isEqualToString:@"icon"] || [key isEqualToString:@"titles"] ||
             [key isEqualToString:@"values"] || [key isEqualToString:@"footerText"] ||
-            [key isEqualToString:@"bcEmoji"] || [key isEqualToString:@"bcStyle"]) {
+            [key isEqualToString:@"bcEmoji"]) {
             continue;
         }
         extras[key] = dict[key];
