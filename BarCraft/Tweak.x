@@ -90,18 +90,8 @@ static CFTimeInterval BCLastPrefsChangeAt = 0;
 static const BOOL BCLocationRecoveryDisabled = NO;
 static const BOOL BCLocationDebugPinDisabled = YES;
 
-// v1.6.98: 全局可信原生点。hook68 天气阶段实锤: 桌面 bar 的实例 native={88,25.7}
-// center={335} 正常(电池下), 同刻天气 bar 的实例 native={540,25.7} center={787}
-// 以及过渡实例 native={2712,0} —— 图标被甩出屏幕, 天气里就"不显示"。
-// 原版是常驻自绘层所以跨窗口永远正常; 我们搬移各窗口的系统 view, 必须把
-// 污染原生点挡掉: 只有落在状态栏合理带内的原生点才可信并全局共享。
-static CGPoint BCGoodNativePoint = {0, 0};
-static BOOL BCHasGoodNativePoint = NO;
-// v1.6.99: 全局可信原生尺寸。零尺寸僵尸实例(hook69 实测 view=0x99f8580a0
-// prominentImageView image=1 蓝色 center 已到位但 size={0,0} visible={{inf,inf},{0,0}})
-// 有图无尺寸, 渲染不出来。健康实例的 bounds 在此共享, 僵尸实例补齐后即可显示。
-static CGSize BCGoodNativeSize = {0, 0};
-static BOOL BCHasGoodNativeSize = NO;
+// v1.7.5: native geometry belongs to each UIKit view. Never share a point
+// or an already-scaled size across status bars, windows or preview instances.
 
 static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
     if (hex.length == 0 || [hex characterAtIndex:0] != '#') return fallback;
@@ -763,76 +753,14 @@ static void BCIApply(UIView *view) {
     if (!s || s.applying || (BCLocationRecoveryDisabled && s.location)) return;
     s.applying = YES;
     @try {
-        if (s.location && !s.selected && BCOwningBar(view)) {
-            // v1.6.90: 只搬位置。图片样式与显隐完全交还系统 —— 不再因为
-            // systemHidden/image 缺失而跳过几何,也不在这里强制显示图标。
-            BOOL active = BCILocationFeatureActive();
-            CGPoint native = s.nativeCenter;
-            if (active) {
-                // v1.6.99: 采集健康实例的原生尺寸供零尺寸僵尸实例共享。
-                CGSize nb = view.bounds.size;
-                if (nb.width > 8 && nb.width < 80 && nb.height > 8 && nb.height < 80) {
-                    BCGoodNativeSize = nb;
-                    BCHasGoodNativeSize = YES;
-                }
-                // v1.6.93: 不用 BCINativePoint。天气/定位图标是短命 view, 每帧重建,
-                // s.lastOutput 来自上一个实例(不同坐标系), 直接用系统原生点。
-                native = BCILocationCenter(view, s, s.nativeCenter);
-            }
-            CGSize size = s.nativeBounds.size;
-            if (active && size.width > 0 && size.height > 0) {
-                size = BCILocationSize(size);
-            } else if (active && BCHasGoodNativeSize) {
-                // v1.6.99: 零尺寸实例补齐可信尺寸 —— 有图无尺寸时系统不会渲染
-                // (hook69: center=336 已到位但 size={0,0} 屏幕上什么都看不见)。
-                size = BCILocationSize(BCGoodNativeSize);
-            }
-            if (size.width > 0 && size.height > 0 && isfinite(size.width) && isfinite(size.height)) {
-                CGRect b = view.bounds; b.size = size;
-                if (!CGRectEqualToRect(view.bounds,b)) view.bounds=b;
-            }
-            if (isfinite(native.x) && isfinite(native.y) && !CGPointEqualToPoint(view.center,native)) {
-                view.center=native;
-                // v1.6.95: 记录写入时刻, 供 BCINativePoint 的动画回馈窗判定。
-                s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
-            }
-            s.adjusted = active;
-            // v1.7.4: keep UIKit's hierarchy intact; native center/bounds hooks
-            // above continue applying X/Y/scale in place without reparenting.
-            // 常驻诊断: 记录系统是否真的把原生定位视图设为可见, 用于确认
-            // "天气app里该显示却没显示" 到底是系统行为还是接管残留。
-            if (active && view.window && !view.window.hidden && BCOwningBar(view)) {
-                UIImageView *diagIV = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
-                // v1.7.1: 祖先可见性 —— 叶子全对但子树不渲染时的决定性字段。
-                NSString *ancIssue = @"none";
-                CGRect vr = BCVisibleRect(view);
-                if (CGRectIsNull(vr)) {
-                    for (UIView *p = view.superview; p; p = p.superview) {
-                        if (p.hidden || p.alpha <= 0.01 || p.layer.opacity <= 0.01) {
-                            ancIssue = [NSString stringWithFormat:@"%@ hidden=%d alpha=%.2f", p.class, p.hidden, p.alpha];
-                            break;
-                        }
-                    }
-                    if ([ancIssue isEqualToString:@"none"]) ancIssue = @"nullRect";
-                } else {
-                    ancIssue = NSStringFromCGRect(vr);
-                }
-                NSString *diag = [NSString stringWithFormat:@"location redirect: view=%p role=%@ native=%@ center=%@ size=%@ image=%d tint=%@ sysHidden=%d sysAlpha=%.2f hidden=%d alpha=%.2f anc=%@ window=%d build=1.7.4",
-                    view, s.locationRole ?: @"?",
-                    NSStringFromCGPoint([view.superview convertPoint:s.nativeCenter toView:view.window]),
-                    NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
-                    NSStringFromCGSize(view.bounds.size), diagIV.image != nil, diagIV.tintColor,
-                    s.systemHidden, s.systemAlpha, view.hidden, view.alpha, ancIssue, view.window != nil];
-                if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
-            }
+        if (s.location) {
+            // One path for layout and preference updates. Never sample our scaled
+            // bounds as another view's native geometry or bypass output tracking.
+            BCILocationRefresh(view, s);
             return;
         }
         BOOL custom = BCBool(@"timeCustomStyle", YES);
         BOOL show = BCBool(@"timeShowSystemIcons", NO);
-        if (s.location) {
-            BCILocationRefresh(view, s);
-            return;
-        }
         CGPoint center = s.nativeCenter;
         CGRect bounds = s.nativeBounds;
         BOOL active = custom ? show :
@@ -1060,31 +988,14 @@ static CGPoint BCILocationCenter(UIView *view, BCIndicatorState *s, CGPoint nati
     UIView *parent = view.superview;
     if (!parent || !view.window) return native;
     UIView *bar = BCOwningBar(view);
-    // v1.6.99: 零尺寸实例在拿到全局可信尺寸后也走几何 —— 否则补了尺寸而
-    // center 还停在 {0,0}, 图标会跑到左上角。
-    if (!bar || (!s.selected && CGRectIsEmpty(s.nativeBounds) && !BCHasGoodNativeSize)) return native;
+    if (!bar || CGRectIsEmpty(s.nativeBounds)) return native;
     CGPoint base = [parent convertPoint:native toView:bar];
-    // v1.6.98: 原生点污染过滤(先于 anchor 缓存)。系统原生定位点应在状态栏带内
-    // (hook68 实测健康值 ~{86-88, 25}); 540/2712 这类值是布局污染, 会把图标
-    // 甩到屏幕外。可信点全局共享, 污染实例直接采用, 保证天气等新窗口的
-    // 实例与桌面落在同一位置。
-    CGPoint rawBase = base;
-    if (isfinite(base.x) && isfinite(base.y) && base.x > 5 && base.x < 520 && base.y > -10 && base.y < 120) {
-        BCGoodNativePoint = base;
-        BCHasGoodNativePoint = YES;
-        if (s.lastBaseReplaced) { s.lastBaseReplaced = NO; s.lastDiag = nil; }
-    } else if (BCHasGoodNativePoint) {
-        base = BCGoodNativePoint;
-        // v1.6.99: 替换决策打点(仅决策翻转时记一条, 避免动画刷屏)。天气阶段
-        // 的下一轮日志要靠这条确认污染实例确实被纠正到可信点。
-        if (!s.lastBaseReplaced) {
-            s.lastBaseReplaced = YES;
-            s.lastDiag = nil;
-            BCLog([[NSString stringWithFormat:@"location basefix: view=%p native=%@ rawBase=%@ -> good={%.2f, %.2f}",
-                view, NSStringFromCGPoint(native), NSStringFromCGPoint(rawBase), base.x, base.y] UTF8String]);
-        }
-    } else {
-        return native;
+    if (!isfinite(base.x) || !isfinite(base.y)) return native;
+    // Recover only this view's anchor in this bar. Do not turn a dormant
+    // zero-size view into a visible icon using another window's geometry.
+    if (!CGRectContainsPoint(CGRectInset(bar.bounds, -4, -4), base)) {
+        if (s.hasNativeAnchor && CGRectContainsPoint(bar.bounds, s.nativeAnchor)) base = s.nativeAnchor;
+        else return native;
     }
     // v1.6.90: 锚点缓存只看几何有效性, 不看显隐/图片。系统在隐藏阶段给出的
     // 原生坐标同样有效, 缓存下来定位激活时才有正确基准。
@@ -1129,7 +1040,8 @@ static CGFloat BCILocationSide(BOOL *customSize) {
 }
 static void BCILocationDebugBorder(UIView *view) {
     BCIndicatorState *s = BCIState(view);
-    BOOL on = s.selected && s.location && BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
+    if (!s || !s.location) return;
+    BOOL on = BCILocationFeatureActive() && BCBool(@"bcIndicatorDebugBorder", NO);
     if (on == s.hasBorder) return;
     if (on) {
         s.savedBorderWidth = view.layer.borderWidth;
@@ -1388,81 +1300,50 @@ static CGPoint BCILocationBase(UIView *v, BCIndicatorState *s, BOOL pin, CGSize 
 // from the last system input, never the transformed view's current size/center.
 static void BCILocationRefresh(UIView *view, BCIndicatorState *s) {
     BOOL active = BCILocationFeatureActive();
-    BOOL debugPref = BCBool(@"bcIndicatorDebugBorder", NO);
-    BOOL debugPin = active && debugPref && s.selected;
-    BOOL restoring = s.geometryActive || s.wasPinned || s.hasBorder;
+    BOOL restoring = s.geometryActive || s.adjusted || s.hasBorder;
     if (!active && !restoring) return;
-    if (debugPin && !BCIDebugPinTimer) BCIDebugPinTimerStart();
-    UIImageView *iv = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
-    UIImage *image = BCILocationImage(s, debugPin);
-    // v1.6.97: debugSymbol 也是接管内容(原版 location.fill 常驻), 不只调试预览。
-    BOOL override = debugPin || (image && (image == s.customImageCache || image == s.debugSymbol));
-    if (iv && (override || s.imageOverridden) && iv.image != image) {
-        s.applying = YES;
-        @try { iv.image = image; } @finally { s.applying = NO; }
-    }
-    s.imageOverridden = override;
-    // v1.6.97 原版 1:1: 接管期间定位图标染系统定位蓝(原版天气 app 打开时
-    // 显示的蓝色定位箭头); 「显示系统图标」关闭后恢复系统 tint。
-    if (iv && override) {
-        if (!s.tintChanged) { s.savedTint = iv.tintColor; s.tintChanged = YES; }
-        UIColor *locBlue = [UIColor systemBlueColor];
-        if (![iv.tintColor isEqual:locBlue]) {
-            s.applying = YES;
-            @try { iv.tintColor = locBlue; } @finally { s.applying = NO; }
-        }
-    } else if (iv && s.tintChanged) {
-        s.applying = YES;
-        @try { iv.tintColor = s.savedTint; } @finally { s.applying = NO; }
-        s.tintChanged = NO;
-        s.savedTint = nil;
-    }
-    if (debugPin || s.wasPinned) {
-        // v1.6.97 原版 1:1: 「显示系统图标」打开时定位图标本来就常驻,
-        // 恢复值不是系统隐藏值; 只有关闭开关后才交还系统显隐。
-        BOOL persist = BCILocationFeatureActive();
-        BOOL hidden = (debugPin || persist) ? NO : s.systemHidden;
-        if (view.hidden != hidden) view.hidden = hidden;
-        CGFloat alpha = (debugPin || persist) ? 1 : s.systemAlpha;
-        if (fabs(view.alpha - alpha) > 0.001) view.alpha = alpha;
-        CGAffineTransform transform = debugPin ? CGAffineTransformIdentity : s.nativeTransform;
-        if (!CGAffineTransformEqualToTransform(view.transform, transform)) view.transform = transform;
-    }
-    s.wasPinned = debugPin;
+    // UIKit owns image, tint, visibility, transform and hierarchy. Debug is
+    // only a border on this same view, never a synthetic or borrowed icon.
     BCILocationDebugBorder(view);
-    if ((view.window && BCOwningBar(view)) || !active || s.geometryActive) {
-        CGRect bounds = s.nativeBounds;
-        CGSize base = bounds.size;
-        // v1.6.92: 调试边框只负责画框/强制显隐, 绝不参与坐标。
-        // pass pin=NO -> BCILocationBase 永远走原生几何, 不再用 anchor+24 兜底,
-        // 否则开着「显示边框」时滑块 X/Y 被兜底坐标覆盖, 图标停在错误位置。
-        CGPoint native = active ? BCILocationBase(view, s, NO, &base) : s.nativeCenter;
-        CGPoint center = active ? BCILocationCenter(view, s, native) : native;
-        if (active && base.width > 0 && base.height > 0) {
-            CGSize size = BCILocationSize(base);
-            if (isfinite(size.width) && isfinite(size.height) && size.width > 0.5 && size.height > 0.5) bounds.size = size;
-        }
-        if (!CGRectEqualToRect(view.bounds, bounds)) view.bounds = bounds;
-        if (!CGPointEqualToPoint(view.center, center)) {
-            view.center = center;
-            // v1.6.95: 记录写入时刻, 供 BCINativePoint 的动画回馈窗判定。
-            s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
-        }
-        if (active && view.window && BCOwningBar(view)) BCIRememberOutput(view, s, YES, YES);
-        else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
-        if (active && view.window && !view.window.hidden) {
-            CGSize spec = BCILocationScale();
-            NSString *diag = [NSString stringWithFormat:@"location live: window=%p view=%p nativeWin=%@ center=%@ size=%@ scale=%.3f,%.3f anchor={%.2f,%.2f} hasAnchor=%d image=%d override=%d pin=%d hidden=%d preview=%d bar=%p borrowed=%d systemAlpha=%.2f visible=%@ actualHidden=%d actualAlpha=%.2f role=%@ parent=%@ tint=%@ mode=%ld build=1.7.4",
-                view.window, view, NSStringFromCGPoint([view.superview convertPoint:native toView:view.window]),
-                NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]), NSStringFromCGSize(view.bounds.size),
-                spec.width, spec.height, s.nativeAnchor.x, s.nativeAnchor.y, s.hasNativeAnchor,
-                image != nil, image != nil && image == s.customImageCache, debugPin, s.systemHidden, image != nil && image == s.debugSymbol,
-                BCOwningBar(view), s.borrowed, s.systemAlpha, NSStringFromCGRect(BCVisibleRect(view)),
-                view.hidden, view.alpha, s.locationRole, NSStringFromClass(view.superview.class), iv.tintColor, (long)iv.image.renderingMode];
-            if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
-        } else s.lastDiag = nil;
+    UIView *bar = BCOwningBar(view);
+    BOOL attached = view.window && view.superview && bar;
+    if (!attached && active) return;
+    CGRect bounds = s.nativeBounds;
+    CGPoint center = s.nativeCenter;
+    if (active) {
+        center = BCILocationCenter(view, s, s.nativeCenter);
+        CGSize size = BCILocationSize(bounds.size);
+        if (isfinite(size.width) && isfinite(size.height) && size.width > 0 && size.height > 0)
+            bounds.size = size;
     }
-    s.geometryActive = active;
+    if (!CGRectEqualToRect(view.bounds, bounds)) view.bounds = bounds;
+    if (isfinite(center.x) && isfinite(center.y) && !CGPointEqualToPoint(view.center, center)) {
+        view.center = center;
+        s.lastGeomWrite = [NSDate date].timeIntervalSince1970;
+    }
+    // Preference writes must participate in the same feedback filter as UIKit
+    // setters; otherwise a subsequent layout treats our output as native input.
+    if (active && attached) BCIRememberOutput(view, s, YES, YES);
+    else s.hasOutput = s.hasSize = s.hasBarOutput = NO;
+    s.geometryActive = s.adjusted = active;
+    if (active && attached) {
+        UIImageView *iv = [view isKindOfClass:UIImageView.class] ? (UIImageView *)view : nil;
+        CGSize spec = BCILocationScale();
+        CGRect visible = BCVisibleRect(view);
+        NSString *blocker = @"none";
+        for (UIView *p = view; p; p = p.superview) {
+            if (p.hidden || p.alpha <= 0.01 || p.layer.opacity <= 0.01) {
+                blocker = [NSString stringWithFormat:@"%@ hidden=%d alpha=%.2f opacity=%.2f",p.class,p.hidden,p.alpha,p.layer.opacity];
+                break;
+            }
+        }
+        NSString *diag = [NSString stringWithFormat:@"location native: view=%p role=%@ native=%@ nativeSize=%@ center=%@ size=%@ scale=%.3f,%.3f image=%d hidden=%d alpha=%.2f border=%d visible=%@ blocker=%@ build=1.7.5",
+            view, s.locationRole ?: @"?", NSStringFromCGPoint(s.nativeCenter), NSStringFromCGSize(s.nativeBounds.size),
+            NSStringFromCGPoint([view.superview convertPoint:view.center toView:view.window]),
+            NSStringFromCGSize(view.bounds.size), spec.width, spec.height, iv.image != nil,
+            view.hidden, view.alpha, s.hasBorder, NSStringFromCGRect(visible), blocker];
+        if (![diag isEqual:s.lastDiag]) { s.lastDiag = diag; BCLog(diag.UTF8String); }
+    } else s.lastDiag = nil;
 }
 static void BCILocationMoved(UIView *v) {
     BCIndicatorState *s = BCIState(v);
@@ -1576,13 +1457,8 @@ static void BCILocationMoved(UIView *v) {
     BOOL changed = image != s.nativeImage;
     s.nativeImage = image;
     if (image) s.lastSystemImage = image;
-    if (BCILocationIntercept(s)) {
-        UIWindow *window = ((UIView *)self).window;
-        BOOL debugPin = s.selected && window && !window.hidden && BCBool(@"bcIndicatorDebugBorder", NO);
-        image = BCILocationImage(s, debugPin);
-        s.imageOverridden = image != s.nativeImage;
-        s.geometryActive = YES;
-    }
+    // Preserve nil and the exact system image; no stale image or SF Symbol fallback.
+    s.imageOverridden = NO;
     s.applying = YES;
     @try { %orig(image); } @finally { s.applying = NO; }
     BCILocationDebugBorder(self);
@@ -1616,9 +1492,7 @@ static void BCILocationMoved(UIView *v) {
         BOOL after = !hidden && s.systemAlpha > 0.01;
         if (before != after)
             BCLog([[NSString stringWithFormat:@"location system visibility: view=%p visible=%d hidden=%d alpha=%.2f",self,after,hidden,s.systemAlpha] UTF8String]);
-        // v1.6.97 原版 1:1: 「显示系统图标」打开时定位图标常驻显示 —— 原版在
-        // 天气 app 打开几秒系统隐藏后仍持续显示蓝色定位箭头。
-        if (BCILocationFeatureActive()) hidden = NO;
+        // Leave the system's visibility decision untouched.
         if (BCIDebugPinTimer) BCIQueuePins();
     }
     %orig(hidden);
@@ -1631,8 +1505,7 @@ static void BCILocationMoved(UIView *v) {
         BOOL after = !s.systemHidden && alpha > 0.01;
         if (before != after)
             BCLog([[NSString stringWithFormat:@"location system visibility: view=%p visible=%d hidden=%d alpha=%.2f",self,after,s.systemHidden,alpha] UTF8String]);
-        // v1.6.97 原版 1:1: 「显示系统图标」打开时常驻, alpha 保持 1。
-        if (BCILocationFeatureActive()) alpha = 1;
+        // Preserve the exact system alpha; the tweak only controls geometry.
         if (BCIDebugPinTimer) BCIQueuePins();
     }
     %orig(alpha);

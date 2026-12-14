@@ -155,8 +155,6 @@
 			<dict>
 				<key>timeCustomStyle</key>
 				<true/>
-				<key>timeShowSystemIcons</key>
-				<true/>
 				<key>timeAutoFit</key>
 				<false/>
 			</dict>
@@ -195,8 +193,6 @@
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>timeCustomStyle</key>
-				<true/>
-				<key>timeShowSystemIcons</key>
 				<true/>
 				<key>timeAutoFit</key>
 				<false/>
@@ -237,8 +233,6 @@
 			<dict>
 				<key>timeCustomStyle</key>
 				<true/>
-				<key>timeShowSystemIcons</key>
-				<true/>
 				<key>timeAutoFit</key>
 				<true/>
 			</dict>
@@ -277,8 +271,6 @@
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>timeCustomStyle</key>
-				<true/>
-				<key>timeShowSystemIcons</key>
 				<true/>
 				<key>timeAutoFit</key>
 				<true/>
@@ -319,8 +311,6 @@
 			<dict>
 				<key>timeCustomStyle</key>
 				<true/>
-				<key>timeShowSystemIcons</key>
-				<true/>
 			</dict>
 			<key>bcCompositeKey</key>
 			<string>indicatorscale</string>
@@ -348,8 +338,6 @@
 			<dict>
 				<key>timeCustomStyle</key>
 				<true/>
-				<key>timeShowSystemIcons</key>
-				<true/>
 			</dict>
 			<key>bcCompositeKey</key>
 			<string>indicatorscale</string>
@@ -357,6 +345,14 @@
 			<string>{{1,1},{50,0}}</string>
 			<key>bcComponent</key>
 			<string>ratio</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>仅重置定位图标位置和比例</string>
+			<key>action</key>
+			<string>resetLocation</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -370,11 +366,9 @@
 			<key>default</key>
 			<false/>
 			<key>detail</key>
-			<string>在调整显示系统图标位置大小时建议打开此选项,能够精确显示边框;调试期间定位图标会固定显示,调试完关闭后仅在定位启用时显示</string>
+			<string>只在系统原生图标本体上显示红框，不强制显示定位图标；系统隐藏时仍可保存位置和比例，恢复定位后应用</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
-				<key>timeShowSystemIcons</key>
-				<true/>
 			</dict>
 		</dict>
 		<dict>
@@ -941,8 +935,6 @@
 			<dict>
 				<key>timeCustomStyle</key>
 				<true/>
-				<key>timeShowSystemIcons</key>
-				<true/>
 				<key>timeAutoFit</key>
 				<false/>
 			</dict>
@@ -981,8 +973,6 @@
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>timeCustomStyle</key>
-				<true/>
-				<key>timeShowSystemIcons</key>
 				<true/>
 				<key>timeAutoFit</key>
 				<false/>
@@ -1023,8 +1013,6 @@
 			<dict>
 				<key>timeCustomStyle</key>
 				<true/>
-				<key>timeShowSystemIcons</key>
-				<true/>
 				<key>timeAutoFit</key>
 				<true/>
 			</dict>
@@ -1063,8 +1051,6 @@
 			<key>bcVisibleWhenAll</key>
 			<dict>
 				<key>timeCustomStyle</key>
-				<true/>
-				<key>timeShowSystemIcons</key>
 				<true/>
 				<key>timeAutoFit</key>
 				<true/>
@@ -1105,8 +1091,6 @@
 			<dict>
 				<key>timeCustomStyle</key>
 				<true/>
-				<key>timeShowSystemIcons</key>
-				<true/>
 			</dict>
 			<key>bcCompositeKey</key>
 			<string>indicatorscale</string>
@@ -1134,8 +1118,6 @@
 			<dict>
 				<key>timeCustomStyle</key>
 				<true/>
-				<key>timeShowSystemIcons</key>
-				<true/>
 			</dict>
 			<key>bcCompositeKey</key>
 			<string>indicatorscale</string>
@@ -1143,6 +1125,14 @@
 			<string>{{1,1},{50,0}}</string>
 			<key>bcComponent</key>
 			<string>ratio</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>仅重置定位图标位置和比例</string>
+			<key>action</key>
+			<string>resetLocation</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -1156,11 +1146,9 @@
 			<key>default</key>
 			<false/>
 			<key>detail</key>
-			<string>在调整显示系统图标位置大小时建议打开此选项,能够精确显示边框;调试期间定位图标会固定显示,调试完关闭后仅在定位启用时显示</string>
+			<string>只在系统原生图标本体上显示红框，不强制显示定位图标；系统隐藏时仍可保存位置和比例，恢复定位后应用</string>
 			<key>bcVisibleWhenAll</key>
 			<dict>
-				<key>timeShowSystemIcons</key>
-				<true/>
 			</dict>
 		</dict>
 		<dict>

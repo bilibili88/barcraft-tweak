@@ -2546,6 +2546,16 @@ static NSInteger const BCPlaceholderSpecifiers = 64;
 - (void)resetEscape         { [self resetPage]; }
 - (void)resetFloating       { [self resetPage]; }
 - (void)resetTime           { [self resetPage]; }
+- (void)resetLocation {
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:BCPreferenceSuite];
+    [defaults setObject:@"{70,20}" forKey:@"indicatorpoint"];
+    [defaults setObject:@"{0,20}" forKey:@"indicatoradppos"];
+    [defaults setObject:@"{{1,1},{50,0}}" forKey:@"indicatorscale"];
+    [defaults setBool:NO forKey:@"bcIndicatorDebugBorder"];
+    [defaults synchronize];
+    BCPostPrefsChanged();
+    [self showMessageWithTitle:@"定位图标" message:@"位置和比例已恢复默认值。"]; 
+}
 - (void)resetBattery        { [self resetPage]; }
 - (void)resetExtras         { [self resetPage]; }
 - (void)resetSpeed          { [self resetPage]; }
