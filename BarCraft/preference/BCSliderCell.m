@@ -425,15 +425,16 @@ __attribute__((used)) static const char BCSliderAdaptiveLabelMarker[] =
             [self.referenceContainer addSubview:view];
         }
         self.referenceContainer.hidden=NO;
+        // 原包截图实测：标题黑色 12pt，数值黑色 14pt，±/方向键浅灰圆角底，滑轨蓝色。
         self.titleLabel.font=[UIFont systemFontOfSize:12];
-        self.valueLabel.font=[UIFont fontWithName:@"Helvetica" size:10] ?: [UIFont systemFontOfSize:10];
+        self.valueLabel.font=[UIFont systemFontOfSize:14];
         self.valueLabel.textAlignment=NSTextAlignmentRight;
         self.leftButton.titleLabel.font=[UIFont systemFontOfSize:15];
         self.rightButton.titleLabel.font=[UIFont systemFontOfSize:15];
-        self.titleLabel.textColor=UIColor.secondaryLabelColor;
-        self.leftButton.backgroundColor=UIColor.clearColor;
-        self.rightButton.backgroundColor=UIColor.clearColor;
-        self.slider.minimumTrackTintColor=UIColor.systemGrayColor;
+        self.titleLabel.textColor=UIColor.labelColor;
+        self.leftButton.backgroundColor=[self bc_buttonColor];
+        self.rightButton.backgroundColor=[self bc_buttonColor];
+        self.slider.minimumTrackTintColor=UIColor.systemBlueColor;
         self.slider.maximumTrackTintColor=UIColor.systemGray3Color;
         NSBundle *bundle=[NSBundle bundleForClass:self.class];
         UIImage *thumb=[UIImage imageNamed:@"bc_time_reference_thumb" inBundle:bundle compatibleWithTraitCollection:self.traitCollection];
@@ -796,8 +797,8 @@ __attribute__((used)) static const char BCSliderAdaptiveLabelMarker[] =
     if (@available(iOS 13.0, *)) {
         if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
             self.cardView.backgroundColor = [self bc_cardColor];
-            self.leftButton.backgroundColor = self.referenceTimeAppearance ? UIColor.clearColor : [self bc_buttonColor];
-            self.rightButton.backgroundColor = self.referenceTimeAppearance ? UIColor.clearColor : [self bc_buttonColor];
+            self.leftButton.backgroundColor = [self bc_buttonColor];
+            self.rightButton.backgroundColor = [self bc_buttonColor];
         }
     }
 }

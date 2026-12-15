@@ -31,7 +31,7 @@ static CGFloat const BCFooterRightInset = BCCardSideMargin;
     _label = [[UILabel alloc] initWithFrame:CGRectZero];
     _label.numberOfLines = 0;
     _label.text = _text;
-    _label.font = [UIFont systemFontOfSize:13.0];
+    _label.font = [UIFont systemFontOfSize:12.0];
     _label.textColor = [UIColor secondaryLabelColor];
     _label.textAlignment = NSTextAlignmentLeft;
     _label.backgroundColor = [UIColor clearColor];
@@ -49,7 +49,7 @@ static CGFloat const BCFooterRightInset = BCCardSideMargin;
 
     CGRect bounds = [text boundingRectWithSize:CGSizeMake(textWidth, CGFLOAT_MAX)
                                        options:NSStringDrawingUsesLineFragmentOrigin
-                                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13.0]}
+                                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12.0]}
                                        context:nil];
     return ceil(bounds.size.height) + BCFooterVerticalInset * 2.0;
 }
@@ -66,7 +66,7 @@ static CGFloat const BCFooterRightInset = BCCardSideMargin;
 
     CGRect bounds = [_text boundingRectWithSize:CGSizeMake(textWidth, CGFLOAT_MAX)
                                          options:NSStringDrawingUsesLineFragmentOrigin
-                                      attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13.0]}
+                                      attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12.0]}
                                          context:nil];
     CGFloat textHeight = ceil(bounds.size.height);
 

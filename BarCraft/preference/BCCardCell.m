@@ -95,7 +95,7 @@
     [self.contentView addSubview:_emojiLabel];
 
     _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _titleLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightRegular];
+    _titleLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular];
     _titleLabel.textColor = [UIColor labelColor];
     _titleLabel.numberOfLines = 1;
     // 长标题（例如「系统图标,运营商,蜂窝,WIFI显示设置」）自动缩小，避免被截断
@@ -347,7 +347,7 @@
     CGFloat available = MAX(60.0, width - left - right);
     CGRect measured = [subtitle boundingRectWithSize:CGSizeMake(available, CGFLOAT_MAX)
         options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
-        attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:13.0]} context:nil];
+        attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:12.0]} context:nil];
     // 10pt title top + 22pt title + 1pt gap + subtitle + 10pt bottom
     return ceil(10.0 + 22.0 + 1.0 + MAX(18.0, measured.size.height) + 10.0);
 }
@@ -355,8 +355,9 @@
 - (void)setTimeSwitchLayout:(BOOL)enabled {
     if (_timeSwitchLayout == enabled) return;
     _timeSwitchLayout = enabled;
-    self.titleLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightRegular];
-    self.subtitleLabel.font = [UIFont systemFontOfSize:enabled ? 13.0 : 12.0];
+    // 原包偏好二进制字体常量：标题 17pt / 说明 12pt。
+    self.titleLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular];
+    self.subtitleLabel.font = [UIFont systemFontOfSize:12.0];
     [self setNeedsLayout];
 }
 

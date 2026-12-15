@@ -10,9 +10,13 @@
 @implementation CLASS_NAME \
 - (NSString *)paneName { return PANE_NAME; } \
 - (NSString *)paneTitle { return PANE_TITLE; } \
+- (void)viewDidLoad { \
+    [super viewDidLoad]; \
+    self.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"返回" style:UIBarButtonItemStylePlain target:nil action:nil]; \
+} \
 @end
 
-BC_DEFINE_PANE(BCTimeListController,         @"Time",         @"时间显示设置")
+BC_DEFINE_PANE(BCTimeListController,         @"Time",         @"时间设置")
 BC_DEFINE_PANE(BCWeatherListController,       @"Weather",      @"天气显示设置")
 BC_DEFINE_PANE(BCBatteryListController,       @"Battery",      @"电池显示设置")
 BC_DEFINE_PANE(BCExtrasListController,        @"Extras",       @"网速显示设置")

@@ -25,15 +25,15 @@
 /// 卡片行左侧图标边长（用户反馈偏小，从 22 调到 26）
 #define BCCardIconSize 26.0
 
-/// 图标距卡片左边缘（对齐 NiceBarX 的 ~19pt）
-#define BCCardInnerPadding 18.0
+/// 原包截图实测：卡片左缘 16pt，分隔线左缘 36pt → 内边距 20pt。
+#define BCCardInnerPadding 20.0
 
 /// 图标与文字之间的间距
 #define BCCardIconTextGap 14.0
 
-/// 卡片左右边距。系统 grouped table 自带约 18pt 的 section inset，
-/// 这里再补 6pt，屏幕上的实际边距就接近 NiceBarX 的 ~19pt。
-#define BCCardSideMargin 6.0
+/// 原包截图实测卡片左右各 16pt；本实现把 cell/table 的 layoutMargins 清零，
+/// 因此这里直接写 16pt（不再依赖系统 grouped 的隐式 inset）。
+#define BCCardSideMargin 16.0
 
 /// 卡片内右侧留白（箭头 / 附件距卡片右边缘）
 #define BCCardRightPadding 13.0

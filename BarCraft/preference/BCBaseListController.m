@@ -1076,6 +1076,9 @@ static void BCPostPrefsChanged(void) {
     // 所以不能靠 table.style = UITableViewStyleInsetGrouped 来拿卡片样式，
     // 必须在 cell 里自己画（见 BCCardCell）。
     table.backgroundColor = [UIColor systemGroupedBackgroundColor];
+    // 原包卡片左右各 16pt；清掉系统 grouped table 的隐式 20pt cell inset，
+    // 否则 BCCardSideMargin=16 会再叠加成 36pt。
+    table.layoutMargins = UIEdgeInsetsZero;
 
     table.rowHeight = 44.0;
     table.estimatedRowHeight = 0.0;
@@ -1086,6 +1089,12 @@ static void BCPostPrefsChanged(void) {
     [table registerClass:[BCCardCell class] forCellReuseIdentifier:@"BCCardCell"];
     [table registerClass:[BCSliderCell class] forCellReuseIdentifier:@"BCSliderCell"];
     [table registerClass:[BCCodeCell class] forCellReuseIdentifier:@"BCCodeCell"];
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    cell.layoutMargins = UIEdgeInsetsZero;
+    cell.contentView.layoutMargins = UIEdgeInsetsZero;
+    cell.preservesSuperviewLayoutMargins = NO;
 }
 
 #pragma mark - 大标题与版本号
@@ -1104,7 +1113,8 @@ static void BCPostPrefsChanged(void) {
     UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16.0, 24.0, width - 32.0, 42.0)];
     title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     title.text = self.paneTitle;
-    title.font = [UIFont systemFontOfSize:34.0 weight:UIFontWeightRegular];
+    // 原包偏好 bundle 二进制常量 0x52154：boldSystemFontOfSize: 24.0
+    title.font = [UIFont boldSystemFontOfSize:24.0];
     // 系统动态色：浅色模式浅灰、暗黑模式浅灰白，不会在切换主题时发白刺眼
     if (@available(iOS 13.0, *)) {
         title.textColor = [UIColor secondaryLabelColor];
