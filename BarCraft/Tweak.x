@@ -124,6 +124,7 @@ static BOOL BCTimeFrameValid(CGRect f) {
 @property(nonatomic) BOOL styled;
 @property(nonatomic) BOOL textOnlyOverridden;
 @property(nonatomic) BOOL activityGeometryApplied;
+@property(nonatomic) BOOL transformApplied;
 @property(nonatomic) CGPoint center;
 @property(nonatomic) CGRect bounds;
 @property(nonatomic,strong) UIFont *font;
@@ -564,6 +565,10 @@ static void BCTimeRestore(UILabel *label) {
             label.bounds=state.bounds; label.center=state.center;
             state.activityGeometryApplied=NO;
         }
+        if (state.transformApplied) {
+            label.transform=CGAffineTransformIdentity;
+            state.transformApplied=NO;
+        }
         if (state.attributed) label.attributedText=state.attributed; else { label.attributedText=nil; label.text=state.text; }
         state.styled=NO; state.textOnlyOverridden=NO;
         state.diagnostic=nil; state.drawDiagnostic=nil;
@@ -573,49 +578,49 @@ static void BCTimeRestore(UILabel *label) {
 static void BCTimeApplyGeometry(UILabel *label, CGPoint center) {
     BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !BCTimeIsStyled(label)) return;
-    CGRect frame=BCTimeReadFrame(BCDefaults());
+    // hook88 反汇编证据（BarXSBoard.dylib arm64）：原包 setTimeframe: IMP @0x7a6d0
+    // 只把 CGRect 写进 self+0x828 ivar 后直接 ret，从不写 label 的 frame/bounds/center。
+    // 原包时间位置靠 CoreText 的 offsetx/offsety 绘制偏移（NBXAttributedEngine），
+    // label 几何始终由 UIKit 决定。hook83~87 主动写/注入几何均导致系统把 time
+    // item 摘进 SBStatusBarReusePoolWindow（no-window 41%~76%），here 全部撤销。
+    // 本函数只设置不影响 UIKit 布局事务的样式属性。
     state.writing++;
     @try {
         state.styled=YES;
         if (label.numberOfLines!=0) label.numberOfLines=0;
-        if (!label.clipsToBounds) label.clipsToBounds=YES;
         CGFloat radius=MAX(0,BCDouble(@"tm_mode_mradius",0));
         if (label.layer.cornerRadius!=radius) label.layer.cornerRadius=radius;
         UIColor *background=[BCTimeColor(BCString(@"tm_mode_mclolor",@"#CDCDCD"),UIColor.clearColor)
             colorWithAlphaComponent:MAX(0,MIN(1,BCDouble(@"tm_mode_alpha",0)))];
         if (![label.backgroundColor isEqual:background]) label.backgroundColor=background;
-        // hook87 证据：主动写几何（setFrame 或 bounds+center 都一样）在偏离系统
-        // 期望时会触发系统把 time item 摘出视图树（822→824 同实例摘除）。
-        // 几何主路径已改为 setter 注入（BCTimeInjectedFrame，原包 0x19B6C 语义），
-        // 这里仅作为系统无布局活动时的兜底，写入值与注入值一致。
-        if (BCBool(@"adaptiveX",NO)) {
-            BCLogOnce(@"hook7.adaptiveX.on", @"hook7 adaptiveX=1: UIKit width/center retained, y/height from timeframe");
-            CGFloat width=CGRectGetWidth(state.bounds);
-            CGRect bounds=CGRectMake(0,0,width,frame.size.height);
-            CGPoint adaptedCenter=CGPointMake(center.x,frame.origin.y+frame.size.height*0.5);
-            if (!CGRectEqualToRect(label.bounds,bounds)) label.bounds=bounds;
-            if (!CGPointEqualToPoint(label.center,adaptedCenter)) label.center=adaptedCenter;
-        } else {
-            BCLogOnce(@"hook7.adaptiveX.off", @"hook7 adaptiveX=0: manual timeframe (injected setters, layout-fallback via bounds+center)");
-            CGRect bounds=CGRectMake(0,0,frame.size.width,frame.size.height);
-            CGPoint manualCenter=CGPointMake(frame.origin.x+frame.size.width*0.5,
-                                             frame.origin.y+frame.size.height*0.5);
-            if (!CGRectEqualToRect(label.bounds,bounds)) label.bounds=bounds;
-            if (!CGPointEqualToPoint(label.center,manualCenter)) label.center=manualCenter;
+        // 位置只通过 transform 平移：transform 不改变 bounds/center，UIKit 状态栏
+        // 布局仍认为 item 在原生位置，不会把它收进 SBStatusBarReusePoolWindow。
+        // 目标原点来自 timeframe；系统原生原点由记录的 bounds/center 推导。
+        CGRect tf=BCTimeReadFrame(BCDefaults());
+        CGRect native=CGRectMake(center.x-CGRectGetWidth(state.bounds)*0.5,
+                                 center.y-CGRectGetHeight(state.bounds)*0.5,
+                                 CGRectGetWidth(state.bounds),CGRectGetHeight(state.bounds));
+        if (BCTimeFrameValid(native) && BCTimeFrameValid(tf)) {
+            CGFloat dx=tf.origin.x-native.origin.x, dy=tf.origin.y-native.origin.y;
+            if (isfinite(dx)&&isfinite(dy)&&(fabs(dx)>0.5||fabs(dy)>0.5)) {
+                CGAffineTransform wanted=CGAffineTransformMakeTranslation(dx,dy);
+                if (!CGAffineTransformEqualToTransform(label.transform,wanted)) label.transform=wanted;
+                state.transformApplied=YES;
+            }
         }
+        BOOL adaptive=BCBool(@"adaptiveX",NO);
+        BCLogOnce(adaptive?@"hook7.geometry.transform.adaptive":@"hook7.geometry.transform.manual",
+            adaptive?@"hook7: timeframe via transform offset; native bounds/center kept (adaptive)"
+                    :@"hook7: timeframe via transform offset; native bounds/center kept (manual)");
     } @finally { state.writing--; }
 }
 // 原包 0x19B6C 注入语义：不主动发起几何写入，而是在系统对 styled 时间视图调用
 // setFrame:/setBounds:/setCenter: 时改写入参再 %orig。系统视角始终是它自己在布局，
 // 触发不了摘除/复用池逻辑。这就是原包手动模式常驻而 hook85/86 主动写会消失的机理。
 static CGRect BCTimeInjectedFrame(CGRect frame) {
-    CGRect tf=BCTimeReadFrame(BCDefaults());
-    if (BCBool(@"adaptiveX",NO)) {
-        // 0x1a42c：水平/宽度由 UIKit 控制，y/高来自 timeframe。
-        return CGRectMake(frame.origin.x, tf.origin.y, frame.size.width, tf.size.height);
-    }
-    // 手动：x/y/宽/高全部来自 timeframe（原包手动语义）。
-    return tf;
+    // hook88：原包 setTimeframe: 只写 ivar，不写几何。此函数保留供回归测试引用，
+    // 但三个 setter 不再调用它——label 几何完全交给 UIKit，位置由 CoreText offset 完成。
+    return frame;
 }
 static void BCTimeLogVisibility(UILabel *label, BOOL drawing) {
     BCTimeNativeState *state=BCTimeState(label);
@@ -939,41 +944,23 @@ static CGPoint BCStatusBarTouchBegin;
 - (void)setFrame:(CGRect)frame {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !BCTimeFrameValid(frame)) { %orig; return; }
-    // 记录原生值（注入前的系统入参），供关闭自定义时间时 BCTimeRestore 与
-    // adaptive 模式取系统宽度使用。
+    // 只记录系统原生值；不改写。几何与系统一致，UIKit 就不会把 time item 收进复用池。
     state.bounds=CGRectMake(0,0,frame.size.width,frame.size.height);
     state.center=CGPointMake(frame.origin.x+frame.size.width*0.5,
                              frame.origin.y+frame.size.height*0.5);
-    if (!BCTimeIsStyled(label)) { %orig; return; }
-    // 原包 0x19B6C 注入语义：改写入参后 %orig。hook87 证据：主动写几何会被系统
-    // 摘除（822→824 同实例 intersects→no-window），注入式不触发。
-    CGRect injected=BCTimeInjectedFrame(frame);
-    state.writing++;
-    @try { %orig(injected); } @finally { state.writing--; }
+    %orig;
 }
 - (void)setBounds:(CGRect)bounds {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !BCTimeFrameValid(bounds)) { %orig; return; }
     state.bounds=bounds;
-    if (!BCTimeIsStyled(label)) { %orig; return; }
-    CGRect tf=BCTimeReadFrame(BCDefaults());
-    CGRect injected=BCBool(@"adaptiveX",NO)
-        ? CGRectMake(0,0,bounds.size.width,tf.size.height)
-        : CGRectMake(0,0,tf.size.width,tf.size.height);
-    state.writing++;
-    @try { %orig(injected); } @finally { state.writing--; }
+    %orig;
 }
 - (void)setCenter:(CGPoint)center {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !isfinite(center.x) || !isfinite(center.y)) { %orig; return; }
     state.center=center;
-    if (!BCTimeIsStyled(label)) { %orig; return; }
-    CGRect tf=BCTimeReadFrame(BCDefaults());
-    CGPoint injected=BCBool(@"adaptiveX",NO)
-        ? CGPointMake(center.x, tf.origin.y+tf.size.height*0.5)
-        : CGPointMake(tf.origin.x+tf.size.width*0.5, tf.origin.y+tf.size.height*0.5);
-    state.writing++;
-    @try { %orig(injected); } @finally { state.writing--; }
+    %orig;
 }
 - (void)setHidden:(BOOL)hidden {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
@@ -1002,15 +989,23 @@ static CGPoint BCStatusBarTouchBegin;
 }
 - (void)willMoveToWindow:(UIWindow *)newWindow {
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
-    // hook87 证据：styled 时间视图从树上被摘除（intersects→no-window，同实例），
-    // 摘除者未知。记录调用栈定位源头（全局仅一次，防刷屏）。
+    // hook88 证据：CoverSheet 触发 SpringBoard 把 styled 时间视图收进复用池
+    // （SBStatusBarReusePoolWindow，no-window 7 次）。原包 0x1BE70 在
+    // updatedDisplayItemsWithData: 里重新装回，这里记录摘除并在下一 runloop 恢复。
     if (state && !state.writing && newWindow==nil && label.window!=nil && BCTimeIsStyled(label)) {
         NSArray *frames=[NSThread callStackSymbols];
         NSMutableString *stack=[NSMutableString stringWithCapacity:512];
-        NSInteger count=MIN((NSInteger)frames.count,16);
+        NSInteger count=MIN((NSInteger)frames.count,10);
         for (NSInteger i=2;i<count;i++) [stack appendFormat:@"\n%@", frames[i]];
         BCLogOnce(@"hook7.detach.stack", [NSString stringWithFormat:
             @"hook7 detach stack for %p:%@", (void *)label, stack]);
+        // 原生几何未被改写时系统本不应摘除；若仍发生，下一 runloop 触发重绘。
+        dispatch_async(dispatch_get_main_queue(),^{
+            if (label.window==nil && BCTimeIsStyled(label)) {
+                [label setNeedsDisplay];
+                [[BCTimeManager shared] scheduleRefresh];
+            }
+        });
     }
     %orig;
 }

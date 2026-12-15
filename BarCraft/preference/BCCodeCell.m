@@ -206,15 +206,20 @@
     BOOL buttonsOnly = _textView.hidden;
     CGFloat buttonsH = 84.0;
     if (!buttonsOnly) {
-        // 原版：代码卡片只有代码文本，无按钮区。
+        // 原版：代码卡片只有代码文本，无按钮区。buttonArea 即使无按钮也不能
+        // 留在 textView 之上占底部 84pt——它会拦截触摸，导致代码无法手动填写。
         self.textView.frame = CGRectMake(card.origin.x + pad, 12.0,
                                          CGRectGetWidth(card) - pad * 2.0,
                                          height - 24.0);
+        self.buttonArea.frame = CGRectZero;
+        self.buttonArea.hidden = YES;
+        [self bringSubviewToFront:self.textView];
+    } else {
+        self.buttonArea.hidden = NO;
+        self.buttonArea.frame = CGRectMake(card.origin.x + pad, 12.0,
+                                           CGRectGetWidth(card) - pad * 2.0,
+                                           buttonsH);
     }
-    self.buttonArea.frame = CGRectMake(card.origin.x + pad,
-                                       buttonsOnly ? 12.0 : height - buttonsH - 12.0,
-                                       CGRectGetWidth(card) - pad * 2.0,
-                                       buttonsH);
 
     [self layoutToolButtons];
 }
