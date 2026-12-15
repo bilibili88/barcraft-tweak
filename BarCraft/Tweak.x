@@ -664,8 +664,7 @@ static void BCTimeApply(UILabel *label) {
     BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing) return;
     if (!BCTimeIsStyled(label)) { BCTimeRestore(label); return; }
-    // 原包 0x1BE70 在 updatedDisplayItemsWithData: 里直接 setFrame/setBounds/setCenter，
-    // 与窗口挂载状态解耦：label 在复用池/隐藏窗口里也写入几何，挂回后即为正确位置。
+    // 样式与位置应用（BCTimeApplyGeometry 只走样式+transform，不写原生几何）。
     BCTimeApplyGeometry(label,state.center);
     NSAttributedString *styled=BCTimeText(state.color ?: label.textColor);
     state.writing++;
@@ -893,22 +892,34 @@ static CGPoint BCStatusBarTouchBegin;
 - (id)pillTimeView { id view=%orig; BCTimeBind(view,2); return view; }
 - (id)updatedDisplayItemsWithData:(id)data {
     id result=%orig;
-    // 原包 0x1BE70 在本方法内同步应用时间几何（模拟证据：custom=1 setFrame；
-    // adaptive=1 setBounds+setCenter）。异步调度赶不上系统同帧布局，导致
-    // label 在分钟重建/场景切换时被复用池或隐藏窗口吞掉：这里同步补一次。
-    BOOL enable=BCBool(@"Time_Enable",YES);
-    for (UILabel *label in BCTimeLabels.allObjects) {
-        BCTimeNativeState *state=BCTimeState(label);
-        if (state.role==1) {
-            // 原包 0x1c188：isEnabled 分支对 shortTimeView 显式 setHidden:NO。
-            if (enable && label.hidden && !state.writing) {
-                state.writing++;
-                @try { label.hidden=NO; } @finally { state.writing--; }
+    // 原包 BarXSBoard.dylib 0x1BE70 逐 selector 1:1（lief+capstone 解析实证）：
+    //   0x1bf08 [[Prefs shared] Time_Enable]
+    //   0x1c084 [self displayItems]
+    //   0x1c0c8 [self pillTimeDisplayIdentifier]
+    //   0x1c0e0 [displayItems objectForKeyedSubscript:pillIdentifier]
+    //   0x1c144 [item isEnabled]
+    //   0x1c170 [self shortTimeView]
+    //   0x1c190 w2=0 / 0x1c1d4 w2=1 → [shortTimeView setHidden:!enabled]
+    //   0x1c2d0 ret
+    // 原包在此方法里除了这条 setHidden 链不做任何事：不改几何、不写文本、
+    // 不遍历 label、不调度刷新。hook84~88 自创的 hidden=NO 兜底、BCTimeApply
+    // 与异步刷新调度全部移除，严格按原包对齐。
+    if (BCBool(@"Time_Enable",YES)) {
+        SEL sItems=NSSelectorFromString(@"displayItems");
+        SEL sPill=NSSelectorFromString(@"pillTimeDisplayIdentifier");
+        SEL sEnabled=NSSelectorFromString(@"isEnabled");
+        if ([self respondsToSelector:sItems] && [self respondsToSelector:sPill]) {
+            id items=[self performSelector:sItems];
+            id pill=[self performSelector:sPill];
+            id item=nil;
+            if (pill && [items respondsToSelector:@selector(objectForKeyedSubscript:)]) {
+                item=[items objectForKeyedSubscript:pill];
             }
-            BCTimeApply(label);
-        }        else if (state.role==2 && enable && BCBool(@"Time_showwactivity",NO)) BCTimeApply(label);
+            BOOL enabled=[item respondsToSelector:sEnabled] ? (BOOL)[item performSelector:sEnabled] : NO;
+            UIView *view=[self shortTimeView];
+            if ([view isKindOfClass:UIView.class]) [view setHidden:!enabled];
+        }
     }
-    [[BCTimeManager shared] scheduleRefresh];
     return result;
 }
 %end
@@ -960,17 +971,6 @@ static CGPoint BCStatusBarTouchBegin;
     UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
     if (!state || state.writing || !isfinite(center.x) || !isfinite(center.y)) { %orig; return; }
     state.center=center;
-    %orig;
-}
-- (void)setHidden:(BOOL)hidden {
-    UILabel *label=(UILabel *)self; BCTimeNativeState *state=BCTimeState(label);
-    // 原包 0x1c188 语义：自定义时间开启时时间视图常驻。hook84 证据：系统在分钟
-    // 更新后约十几秒重新调 setHidden:YES，label 一直 hidden 到下个分钟更新。
-    // styled 时拒绝隐藏；关闭自定义时间（未 styled）放行系统行为。
-    if (state && !state.writing && hidden && BCTimeIsStyled(label)) {
-        BCLogOnce(@"hook7.hidden.blocked", @"hook7: system setHidden:YES on styled time view blocked (0x1c188 semantics)");
-        return;
-    }
     %orig;
 }
 - (void)drawTextInRect:(CGRect)rect {
