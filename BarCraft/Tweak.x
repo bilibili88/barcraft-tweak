@@ -905,18 +905,20 @@ static CGPoint BCStatusBarTouchBegin;
     // 不遍历 label、不调度刷新。hook84~88 自创的 hidden=NO 兜底、BCTimeApply
     // 与异步刷新调度全部移除，严格按原包对齐。
     if (BCBool(@"Time_Enable",YES)) {
+        id itemSelf=(id)self;  // 前向声明类型不能直接 msgSend，转 id
         SEL sItems=NSSelectorFromString(@"displayItems");
         SEL sPill=NSSelectorFromString(@"pillTimeDisplayIdentifier");
         SEL sEnabled=NSSelectorFromString(@"isEnabled");
-        if ([self respondsToSelector:sItems] && [self respondsToSelector:sPill]) {
-            id items=[self performSelector:sItems];
-            id pill=[self performSelector:sPill];
+        SEL sView=NSSelectorFromString(@"shortTimeView");
+        if ([itemSelf respondsToSelector:sItems] && [itemSelf respondsToSelector:sPill]) {
+            id items=[itemSelf performSelector:sItems];
+            id pill=[itemSelf performSelector:sPill];
             id item=nil;
             if (pill && [items respondsToSelector:@selector(objectForKeyedSubscript:)]) {
                 item=[items objectForKeyedSubscript:pill];
             }
             BOOL enabled=[item respondsToSelector:sEnabled] ? (BOOL)[item performSelector:sEnabled] : NO;
-            UIView *view=[self shortTimeView];
+            UIView *view=[itemSelf respondsToSelector:sView] ? [itemSelf performSelector:sView] : nil;
             if ([view isKindOfClass:UIView.class]) [view setHidden:!enabled];
         }
     }
