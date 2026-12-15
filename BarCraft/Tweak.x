@@ -114,6 +114,10 @@ static UIColor *BCColorFromHex(NSString *hex, UIColor *fallback) {
 static NSString *const BCTimeDefaultCode = @"(text=HH:mm,size=19,weight=7)";
 static char BCTimeStateKey;
 static NSHashTable *BCTimeLabels;
+// 原包 0x48614..0x487ac 的 cellular serviceNameView 绑定是事件驱动重试（0x47b04
+// helper 由 jump-table 分支反复进入）；这里记录"已绑到至少一个 cellular 视图"，
+// 未绑上时 refresh 每轮对已知状态栏重跑绑定，等价原包的重试语义。
+static BOOL BCTimeCarrierBound = NO;
 static BOOL BCTimeFrameValid(CGRect f) {
     return isfinite(f.origin.x) && isfinite(f.origin.y) && isfinite(f.size.width) &&
         isfinite(f.size.height) && f.size.width >= 0 && f.size.height >= 0;
@@ -793,18 +797,23 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
     // 原包 0x48614..0x487ac：Time_Enable && Time_showlocked 时对 cellular item 的 serviceNameView 做绑定
     // （原包 setNbxtype:1 + setNbxstatusbar:self；此处等价于 BCTimeBind(label,3)）。不在每秒 refresh 里重复判定。
     if (BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showlocked",NO)) {
-        SEL itemsSel=NSSelectorFromString(@"items");
-        if ([bar respondsToSelector:itemsSel]) {
-            NSDictionary *items=[bar performSelector:itemsSel];
-            for (id carrierItem in items.allValues) {
-                if (![NSStringFromClass([carrierItem class]) containsString:@"_UIStatusBarCellular"]) continue;
-                SEL getter=NSSelectorFromString(@"serviceNameView");
-                id carrier=[carrierItem respondsToSelector:getter] ? [carrierItem performSelector:getter] : nil;
-                if (carrier) BCTimeBind(carrier,3);
-            }
-        }
+        [self bindCarrierViews:bar];
     }
     [self scheduleRefresh];
+}
+// cellular 运营商 label 绑定（原包 0x47b04 helper 0x485e8..0x487ac 分支等价实现）。
+// 状态栏初建时 items 里可能还没有 cellular item，由 refresh 按 BCTimeCarrierBound 重试。
+- (void)bindCarrierViews:(id)bar {
+    SEL itemsSel=NSSelectorFromString(@"items");
+    if (bar == nil || ![bar respondsToSelector:itemsSel]) return;
+    NSDictionary *items=[bar performSelector:itemsSel];
+    if (![items isKindOfClass:NSDictionary.class]) return;
+    SEL getter=NSSelectorFromString(@"serviceNameView");
+    for (id carrierItem in items.allValues) {
+        if (![NSStringFromClass([carrierItem class]) containsString:@"_UIStatusBarCellular"]) continue;
+        id carrier=[carrierItem respondsToSelector:getter] ? [carrierItem performSelector:getter] : nil;
+        if (carrier) { BCTimeBind(carrier,3); BCTimeCarrierBound=YES; }
+    }
 }
 - (void)scheduleRefresh {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(),^{[self scheduleRefresh];}); return; }
@@ -818,8 +827,17 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
     @try {
         // 原包开关链：Time_Enable && Time_frashsec → sectimeupdate:；不再在刷新路径内联自创 timer。
         [self sectimeupdate:BCBool(@"Time_Enable",YES)&&BCBool(@"Time_frashsec",NO)];
+        // 开关关闭即清除绑定标志：下次开启时对新 cellular 实例重新绑定。
+        if (!(BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showlocked",NO))) BCTimeCarrierBound=NO;
+        // 原包 0x47b04 绑定是事件驱动重试：还没绑到 cellular 视图时每轮重绑（含 items 迟到场景）。
+        if (BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showlocked",NO)&&!BCTimeCarrierBound) {
+            for (id bar in _bars.allObjects) [self bindCarrierViews:bar];
+        }
         for (UILabel *label in BCTimeLabels.allObjects) {
             BCTimeNativeState *state=BCTimeState(label);
+            // 系统回收的 stale label（不在任何窗口）无法显示，跳过 apply，
+            // 等系统重建后由 registerStatusBar / shortTimeView getter 绑到新实例。
+            if (label.window == nil && state.role != 3) continue;
             // 原包 updatetimebysecond_action: 0x14337c 对已绑定的 serviceNameView 直接 setText:，不在此处复查开关。
             if (state.role==3) {
                 state.writing++;

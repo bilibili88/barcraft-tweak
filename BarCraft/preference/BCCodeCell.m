@@ -46,7 +46,8 @@
     [self.contentView addSubview:_cardView];
 
     _textView = [[UITextView alloc] initWithFrame:CGRectZero];
-    _textView.font = [UIFont systemFontOfSize:15.0];
+    // 原包 NiceBarX.bundle fmov 常量集（pref_codepage 实证）：代码编辑字号 17。
+    _textView.font = [UIFont systemFontOfSize:17.0];
     _textView.textColor = [UIColor labelColor];
     _textView.backgroundColor = [UIColor clearColor];
     _textView.delegate = self;
@@ -117,7 +118,8 @@
             UIImage *icon = [UIImage systemImageNamed:iconNames[title] ?: @"wrench"
                                      withConfiguration:config];
             if (icon) {
-                b.tintColor = UIColor.whiteColor;
+                // 原版按钮图标与文字同色（深色可见）；白色图标在浅灰底上不可见。
+                b.tintColor = [UIColor labelColor];
                 [b setImage:[icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
                     forState:UIControlStateNormal];
                 b.imageEdgeInsets = UIEdgeInsetsMake(0, -3, 0, 3);
@@ -127,7 +129,7 @@
         [b setTitleColor:[UIColor labelColor] forState:UIControlStateNormal];
         b.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
         b.backgroundColor = [self bc_buttonColor];
-        b.layer.cornerRadius = 7.0;
+        b.layer.cornerRadius = 10.0;
         // tag = baseTag + 序号；actions 序号 == titles 序号（action 名由控制器按 tag 取）
         b.tag = tag + i;
         [b addTarget:self action:@selector(buttonTapped:)
@@ -174,10 +176,11 @@
     NSString *text = code.length > 0 ? code : @" ";
     CGRect bounds = [text boundingRectWithSize:CGSizeMake(textW, CGFLOAT_MAX)
                                        options:NSStringDrawingUsesLineFragmentOrigin
-                                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15.0]}
+                                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:17.0]}
                                        context:nil];
     CGFloat textH = ceil(bounds.size.height) + 8.0;
-    if (textH < 60.0) textH = 60.0;
+    // 原版截图实测：代码编辑框最小高 84pt（单行时代码区保持原版高度）。
+    if (textH < 84.0) textH = 84.0;
 
     // 原版：时间代码卡片不再内嵌按钮，代码文本独立撑高。
     return textH + 24.0;
