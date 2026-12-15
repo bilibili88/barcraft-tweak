@@ -792,6 +792,20 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
         SEL sel=NSSelectorFromString(name);
         if ([item respondsToSelector:sel]) BCTimeBind([item performSelector:sel],[name isEqualToString:@"shortTimeView"]?1:2);
     }
+    // 原包 0x48614..0x487ac：Time_Enable && Time_showlocked 时对 cellular item 的 serviceNameView 做绑定
+    // （原包 setNbxtype:1 + setNbxstatusbar:self；此处等价于 BCTimeBind(label,3)）。不在每秒 refresh 里重复判定。
+    if (BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showlocked",NO)) {
+        SEL itemsSel=NSSelectorFromString(@"items");
+        if ([bar respondsToSelector:itemsSel]) {
+            NSDictionary *items=[bar performSelector:itemsSel];
+            for (id carrierItem in items.allValues) {
+                if (![NSStringFromClass([carrierItem class]) containsString:@"_UIStatusBarCellular"]) continue;
+                SEL getter=NSSelectorFromString(@"serviceNameView");
+                id carrier=[carrierItem respondsToSelector:getter] ? [carrierItem performSelector:getter] : nil;
+                if (carrier) BCTimeBind(carrier,3);
+            }
+        }
+    }
     [self scheduleRefresh];
 }
 - (void)scheduleRefresh {
@@ -807,12 +821,15 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
         // 原包开关链：Time_Enable && Time_frashsec → sectimeupdate:；不再在刷新路径内联自创 timer。
         [self sectimeupdate:BCBool(@"Time_Enable",YES)&&BCBool(@"Time_frashsec",NO)];
         for (UILabel *label in BCTimeLabels.allObjects) {
-            if (BCTimeInLockScreen(label)) {
-                BCTimeNativeState *lockState=BCTimeState(label);
-                if (lockState.role!=3 || !BCBool(@"Time_Enable",YES) || !BCBool(@"Time_showlocked",NO)) BCTimeRestore(label);
+            BCTimeNativeState *state=BCTimeState(label);
+            // 原包 updatetimebysecond_action: 0x14337c 对已绑定的 serviceNameView 直接 setText:，不在此处复查开关。
+            if (state.role==3) {
+                state.writing++;
+                @try { label.text=BCTimeText(nil).string; state.textOnlyOverridden=YES; }
+                @finally { state.writing--; }
                 continue;
             }
-            BCTimeNativeState *state=BCTimeState(label);
+            if (BCTimeInLockScreen(label)) { BCTimeRestore(label); continue; }
             if (state.role==1) BCTimeApply(label);
             else if (state.textOnlyOverridden && (state.role!=2 || !BCBool(@"Time_Enable",YES) || !BCBool(@"Time_showwactivity",NO))) BCTimeRestore(label);
             if (state.role==2 && BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showwactivity",NO)) {
@@ -839,26 +856,6 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
                     }
                 }
                 @finally { state.writing--; }
-            }
-        }
-        if (BCBool(@"Time_Enable",YES)&&BCBool(@"Time_showlocked",NO)) {
-            BCLogOnce(@"hook7.Time_showlocked", @"hook7 Time_showlocked=1: lock-screen carrier label branch reached");
-            for (UIView *bar in _bars.allObjects) {
-                if (!BCTimeInLockScreen(bar)) continue;
-                Class cls=NSClassFromString(@"_UIStatusBarCellularCondensedItem");
-                SEL itemsSel=NSSelectorFromString(@"items"), idSel=NSSelectorFromString(@"identifier");
-                if (![cls respondsToSelector:idSel]||![bar respondsToSelector:itemsSel]) continue;
-                id values=[bar performSelector:itemsSel], identifier=[cls performSelector:idSel];
-                if (!identifier||![values respondsToSelector:@selector(objectForKeyedSubscript:)]) continue;
-                id item=[values objectForKeyedSubscript:identifier]; SEL getter=NSSelectorFromString(@"serviceNameView");
-                if (![item respondsToSelector:getter]) continue;
-                id label=[item performSelector:getter];
-                if ([label isKindOfClass:UILabel.class]) {
-                    BCTimeNativeState *state=BCTimeBind(label,3);
-                    state.writing++;
-                    @try { [label setText:BCTimeText(nil).string]; state.textOnlyOverridden=YES; }
-                    @finally { state.writing--; }
-                }
             }
         }
     } @finally { _refreshing=NO; }
