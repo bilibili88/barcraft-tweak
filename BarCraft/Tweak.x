@@ -746,10 +746,12 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
 }
 
 @interface BCTimeManager : NSObject
-@property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic,strong) NSTimer *timeupdatetimer;
 + (instancetype)shared;
 - (void)registerStatusBar:(id)bar;
+- (void)sectimeupdate:(BOOL)enabled;
 - (void)scheduleRefresh;
+- (void)refresh;
 - (void)refreshNativeStatusBars;
 @end
 @implementation BCTimeManager {
@@ -759,6 +761,21 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
 }
 + (instancetype)shared { static BCTimeManager *instance; static dispatch_once_t once; dispatch_once(&once,^{instance=[self new];}); return instance; }
 - (instancetype)init { if ((self=[super init])) { _bars=[NSHashTable weakObjectsHashTable]; BCTimeMigratePreferences(BCDefaults()); } return self; }
+// 原包 BarXSBoard.dylib 0x144b24 sectimeupdate: 1:1（trace_seconds_timer.py 用原 ARM64 控制流复现四条路径）：
+//   timeupdatetimer → enabled=NO：invalidate + setTimeupdatetimer:nil
+//   timeupdatetimer → enabled=YES 且已有 timer：直接返回
+//   timeupdatetimer → enabled=YES 且 timer=nil：scheduledTimerWithTimeInterval:1 repeats:YES block: + setTimeupdatetimer:
+// block 内调用原包 updatetimebysecond_action:；此处对应我方 -(void)refresh。
+- (void)sectimeupdate:(BOOL)enabled {
+    NSTimer *timer=self.timeupdatetimer;
+    if (!enabled) {
+        [timer invalidate];
+        self.timeupdatetimer=nil;
+    } else if (!timer) {
+        __weak typeof(self) weakSelf=self;
+        self.timeupdatetimer=[NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){[weakSelf refresh];}];
+    }
+}
 - (id)timeItem:(id)bar {
     Class cls=NSClassFromString(@"_UIStatusBarTimeItem");
     SEL identifier=NSSelectorFromString(@"identifier"), items=NSSelectorFromString(@"items");
@@ -787,13 +804,8 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
     if (_refreshing) return;
     _refreshing=YES;
     @try {
-        BOOL seconds=BCBool(@"Time_Enable",YES)&&BCBool(@"Time_frashsec",NO);
-        if (seconds) BCLogOnce(@"hook7.Time_frashsec.on", @"hook7 Time_frashsec=1: 1s refresh timer armed");
-        if (!seconds) { [self.timer invalidate]; self.timer=nil; }
-        else if (!self.timer) {
-            __weak typeof(self) weakSelf=self;
-            self.timer=[NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){[weakSelf scheduleRefresh];}];
-        }
+        // 原包开关链：Time_Enable && Time_frashsec → sectimeupdate:；不再在刷新路径内联自创 timer。
+        [self sectimeupdate:BCBool(@"Time_Enable",YES)&&BCBool(@"Time_frashsec",NO)];
         for (UILabel *label in BCTimeLabels.allObjects) {
             if (BCTimeInLockScreen(label)) {
                 BCTimeNativeState *lockState=BCTimeState(label);
