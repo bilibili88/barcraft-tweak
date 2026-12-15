@@ -677,15 +677,13 @@ static void BCTimeApply(UILabel *label) {
 // Evidence: reference BarXSBoard.dylib arm64
 //   0x164C0 _UIStatusBarImageView.setCenter: (icontype==2, Time_Enable && Time_showlcicon)
 //   0x16004 _UIStatusBarImageView.setTransform: (indicatorscale)
-//   0xD074  MIItemView.setCenter: (minotaurpointon && Time_Enable && !isUILocked)
+//   0xD074  MIItemView.setCenter: (minotaurpointon && Time_Enable && !Time_showlocked && !isUILocked)
 //   0x63E54 activity view geometry (customactivityps / tm_activity_point / tm_activity_size)
 // Only these concrete views are touched. Battery/WiFi/cellular icons and any
 // reparenting/hidden toggling are deliberately excluded.
 static char BCIndicatorStateKey;
-static char BCMinotaurStateKey;
 
 static NSHashTable *BCIndicatorViews;
-static NSHashTable *BCMinotaurViews;
 @interface BCAuxState : NSObject
 @property(nonatomic) NSUInteger writing;
 @property(nonatomic) BOOL applied;
@@ -864,10 +862,6 @@ static CGPoint BCAuxPoint(NSString *key, CGPoint fallback) {
     // Replay the last UIKit inputs, not already-adjusted centers: no offset accumulation.
     for (UIView *view in BCIndicatorViews.allObjects) {
         BCAuxState *aux=objc_getAssociatedObject(view,&BCIndicatorStateKey);
-        if (aux && !aux.writing) view.center=aux.systemCenter;
-    }
-    for (UIView *view in BCMinotaurViews.allObjects) {
-        BCAuxState *aux=objc_getAssociatedObject(view,&BCMinotaurStateKey);
         if (aux && !aux.writing) view.center=aux.systemCenter;
     }
     for (UILabel *label in BCTimeLabels.allObjects) if (!BCTimeIsStyled(label)) BCTimeRestore(label);
@@ -1079,28 +1073,16 @@ static NSInteger BCIIconType(id view) {
 }
 %end
 
-// Minotaur is an optional third-party class. Retain system center for live restore.
+// 原包 0xD074 MIItemView.setCenter: 1:1：先 %orig(center)，开关全开且未锁屏时再用 minotaurpoint 调 %orig(target)。
+// 跳转表实证：minotaurpointon=1(0x368278) / Time_Enable=1(0x3682e8) /
+// Time_showlocked=0(0x368338) / isUILocked=0(0x368368)。不做 ivar 记录、不做 live restore、不加日志。
 %hook MIItemView
 - (void)setCenter:(CGPoint)center {
-    BCAuxState *aux=objc_getAssociatedObject(self,&BCMinotaurStateKey);
-    if (aux.writing) { %orig; return; }
-    if (!aux) {
-        aux=[BCAuxState new];
-        objc_setAssociatedObject(self,&BCMinotaurStateKey,aux,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (!BCMinotaurViews) BCMinotaurViews=[NSHashTable weakObjectsHashTable];
-        [BCMinotaurViews addObject:self];
-    }
-    aux.systemCenter=center;
-    if (BCBool(@"Time_Enable",YES) && BCBool(@"minotaurpointon",NO) && !BCSystemUILocked()) {
-        CGPoint target=BCAuxPoint(@"minotaurpoint",CGPointMake(40,40));
-        aux.writing++;
-        @try { %orig(target); } @finally { aux.writing--; }
-        aux.applied=YES;
-        BCLogOnce(@"hook7.minotaurpointon", @"hook7 minotaurpointon=1: MIItemView setCenter branch reached");
-        return;
-    }
-    aux.applied=NO;
     %orig;
+    if (BCBool(@"minotaurpointon",NO) && BCBool(@"Time_Enable",YES) &&
+        !BCBool(@"Time_showlocked",NO) && !BCSystemUILocked()) {
+        %orig(BCAuxPoint(@"minotaurpoint",CGPointMake(40,40)));
+    }
 }
 %end
 
